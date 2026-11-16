@@ -54,6 +54,24 @@ export function isRecord(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function normalizeToolResultStatus(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.toLowerCase().replace(/^status_/, "");
+}
+
+function isSuccessfulToolResult(result: JsonObject): boolean {
+  return result.ok === true
+    || ["success", "completed", "deduplicated"].includes(normalizeToolResultStatus(result.status));
+}
+
+function getToolResultOutput(result: JsonObject, ok: boolean): unknown {
+  return result.output ?? result.data ?? result.result ?? result.error
+    ?? (ok ? {} : {
+      status: normalizeToolResultStatus(result.status) || "failed",
+      message: "The device tool did not complete successfully.",
+    });
+}
+
 export function getBody(req: VercelRequest): JsonObject {
   if (isRecord(req.body)) return req.body;
   if (typeof req.body === "string") {
@@ -637,11 +655,8 @@ export async function submitToolResults(args: {
       && pendingApproval.approvalId !== args.approvalId) {
       throw new Error("TOOL_RESULT_REQUIRES_APPROVAL");
     }
-    const reportedStatus = typeof result.status === "string" ? result.status.toLowerCase() : "";
-    const ok = result.ok === true
-      || ["success", "completed", "deduplicated"].includes(reportedStatus);
-    const output = result.output ?? result.data ?? result.result ?? result.error
-      ?? (ok ? {} : { status: reportedStatus || "failed", message: "The device tool did not complete successfully." });
+    const ok = isSuccessfulToolResult(result);
+    const output = getToolResultOutput(result, ok);
     resultSteps.push({
       type: "function_result",
       call_id: callId,
@@ -780,10 +795,7 @@ export async function submitApproval(args: {
       if (suppliedName !== undefined && suppliedName !== call.toolId) {
         throw new Error("APPROVAL_TOOL_RESULT_NAME_MISMATCH");
       }
-      const ok = args.toolResult.ok === true
-        || args.toolResult.status === "success"
-        || args.toolResult.status === "completed"
-        || args.toolResult.status === "deduplicated";
+      const ok = isSuccessfulToolResult(args.toolResult);
       const output = args.toolResult.output ?? args.toolResult.data ?? args.toolResult.result
         ?? args.toolResult.error ?? (ok ? {} : (args.userNote || "The approved device action did not complete."));
       return submitToolResults({
