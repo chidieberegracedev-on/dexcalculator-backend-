@@ -284,8 +284,7 @@ async function saveInteractionState(
     providerState?: JsonObject;
   },
 ): Promise<void> {
-  const privateDb = db.schema("private");
-  const { error } = await privateDb.from("agent_run_state").upsert({
+  const { error } = await db.from("agent_run_state").upsert({
     run_id: runId,
     provider: "gemini",
     provider_interaction_id: state.interactionId,
@@ -301,8 +300,7 @@ export async function getInteractionState(
   db: ReturnType<typeof createSupabaseAdminClient>,
   runId: string,
 ): Promise<JsonObject | null> {
-  const privateDb = db.schema("private");
-  const { data, error } = await privateDb.from("agent_run_state")
+  const { data, error } = await db.from("agent_run_state")
     .select("*").eq("run_id", runId).maybeSingle();
   if (error) throw new Error(`AGENT_STATE_READ_FAILED: ${error.message}`);
   return isRecord(data) ? data : null;
@@ -725,7 +723,7 @@ export async function beginRun(args: {
   }).select("id").single();
   if (error || !data) throw new Error(`AGENT_RUN_CREATE_FAILED: ${error?.message ?? "No run returned"}`);
   const runId = String(data.id);
-  const { error: stateError } = await args.db.schema("private").from("agent_run_state").insert({
+  const { error: stateError } = await args.db.from("agent_run_state").insert({
     run_id: runId,
     provider: "gemini",
     pending_tool_calls: [],
