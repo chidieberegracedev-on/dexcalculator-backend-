@@ -3,6 +3,7 @@ import {
   failRunSafely,
   getBody,
   getRunEvents,
+  getLatestThreadInteraction,
   handleAgentAuth,
   ensureThread,
   beginRun,
@@ -41,6 +42,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
+    const previousInteractionId = await getLatestThreadInteraction(
+      context.db,
+      thread.id,
+      context.user.id,
+    );
+
     runId = await beginRun({
       db: context.db,
       userId: context.user.id,
@@ -51,6 +58,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const interaction = await createGeminiInteraction({
       message,
       clientContext: body.clientContext,
+      previousInteractionId: previousInteractionId ?? undefined,
     });
 
     const result = await processInteraction({
