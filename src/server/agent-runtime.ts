@@ -414,9 +414,19 @@ export async function processInteraction(args: {
 
   if (status === "completed") {
     const text = extractText(args.interaction);
-    const assistant: JsonObject = {
+    let assistant: JsonObject = {
       blocks: [{ kind: "text", text: text || "Your request is complete." }],
     };
+    if (text.startsWith("{")) {
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (isRecord(parsed) && Array.isArray(parsed.blocks)) {
+          assistant = parsed;
+        }
+      } catch {
+        // Keep the plain-text block when the model output is not valid JSON.
+      }
+    }
     await saveInteractionState(args.db, args.runId, {
       interactionId,
       pendingToolCalls: [],
@@ -508,11 +518,7 @@ export async function submitToolResults(args: {
       call_id: callId,
       name: TOOL_CALL_NAME,
       is_error: !ok,
-      result: {
-        tool_id: pendingCall.toolId,
-        ok,
-        output,
-      },
+      result: { tool_id: pendingCall.toolId, ok, output },
     });
     seen.add(callId);
 
@@ -520,23 +526,75 @@ export async function submitToolResults(args: {
       thread_id: args.run.thread_id,
       user_id: args.userId,
       role: "tool",
-      content: {
-        toolCallId: callId,
-        toolId: pendingCall.toolId,
-        ok,
-        output,
-      },
+      content: { toolCallId: callId, toolId: pendingCall.toolId, ok, output },
     });
     await insertEvent(args.db, args.runId, args.userId, "tool_completed", {
+      toolCallId: callId,
       toolId: pendingCall.toolId,
       ok,
     });
   }
 
-  if (resultSteps.length !== pending.length) {
-    throw new Error("ALL_PENDING_TOOL_RESULTS_REQUIRED");
+  const remaining = pending.filter((call) => !seen.has(call.toolCallId));
+  if (remaining.length > 0) {
+    const nextDestructive = remaining.find((call) => DESTRUCTIVE_TOOL_IDS.has(call.toolId));
+    if (nextDestructive) {
+      const approval: PendingApproval = {
+        approvalId: randomUUID(),
+        toolCall: nextDestructive,
+        summary: `DexCalc needs your approval before ${nextDestructive.toolId} can run.`,
+      };
+      await saveInteractionState(args.db, args.runId, {
+        interactionId: state.provider_interaction_id,
+        pendingToolCalls: remaining,
+        pendingApproval: approval,
+        providerState: isRecord(state.provider_state) ? state.provider_state : {},
+      });
+      await updateRun(args.db, args.runId, { status: "awaiting_approval" });
+      await insertEvent(args.db, args.runId, args.userId, "awaiting_approval", {
+        label: "Waiting for your approval",
+        toolId: nextDestructive.toolId,
+      });
+      return {
+        status: "awaiting_approval",
+        toolRequests: [],
+        approval: {
+          approvalId: approval.approvalId,
+          toolCallId: nextDestructive.toolCallId,
+          name: nextDestructive.toolId,
+          arguments: nextDestructive.arguments,
+          summary: approval.summary,
+        },
+        assistant: null,
+        events: resultSteps.map((step) => ({
+          type: "tool_completed",
+          toolCallId: step.call_id,
+        })).concat([{ type: "awaiting_approval", label: "Waiting for your approval" }]),
+        interactionId: state.provider_interaction_id,
+      };
+    }
+
+    await saveInteractionState(args.db, args.runId, {
+      interactionId: state.provider_interaction_id,
+      pendingToolCalls: remaining,
+      pendingApproval: null,
+      providerState: isRecord(state.provider_state) ? state.provider_state : {},
+    });
+    await updateRun(args.db, args.runId, { status: "awaiting_tool" });
+    return {
+      status: "awaiting_tool",
+      toolRequests: remaining.map(toToolRequest),
+      approval: null,
+      assistant: null,
+      events: resultSteps.map((step) => ({
+        type: "tool_completed",
+        toolCallId: step.call_id,
+      })),
+      interactionId: state.provider_interaction_id,
+    };
   }
 
+  if (resultSteps.length === 0) throw new Error("NO_TOOL_RESULTS_RECEIVED");
   await updateRun(args.db, args.runId, { status: "running" });
   const interaction = await createGeminiInteraction({
     previousInteractionId: state.provider_interaction_id,
@@ -566,43 +624,43 @@ export async function submitApproval(args: {
   if (!state || !isRecord(state.pending_approval)) throw new Error("NO_PENDING_APPROVAL");
   const pendingApproval = state.pending_approval as unknown as PendingApproval;
   if (pendingApproval.approvalId !== args.approvalId) throw new Error("APPROVAL_ID_MISMATCH");
+  const allPending = Array.isArray(state.pending_tool_calls)
+    ? state.pending_tool_calls.filter(isRecord) as unknown as PendingAndroidTool[]
+    : [];
 
   if (args.approved) {
-    const pending = Array.isArray(state.pending_tool_calls)
-      ? state.pending_tool_calls.filter(isRecord) as unknown as PendingAndroidTool[]
-      : [];
-    const call = pending.find((item) => item.toolCallId === pendingApproval.toolCall.toolCallId);
+    const call = allPending.find((item) => item.toolCallId === pendingApproval.toolCall.toolCallId);
     if (!call) throw new Error("APPROVED_TOOL_CALL_NOT_FOUND");
-    const remaining = pending.filter((item) => item.toolCallId !== call.toolCallId);
     await saveInteractionState(args.db, args.runId, {
       interactionId: typeof state.provider_interaction_id === "string" ? state.provider_interaction_id : null,
-      pendingToolCalls: [call, ...remaining],
+      pendingToolCalls: allPending,
       pendingApproval: null,
       providerState: { ...(isRecord(state.provider_state) ? state.provider_state : {}), approvedAt: new Date().toISOString() },
     });
     await updateRun(args.db, args.runId, { status: "awaiting_tool" });
-    await insertEvent(args.db, args.runId, args.userId, "tool_started", {
-      toolId: call.toolId,
-      approvalGranted: true,
-    });
     return {
       status: "awaiting_tool",
       toolRequests: [toToolRequest(call)],
       approval: null,
       assistant: null,
-      events: [{ type: "tool_started", label: "Approved; ready to execute", toolId: call.toolId }],
+      events: [],
       interactionId: typeof state.provider_interaction_id === "string" ? state.provider_interaction_id : null,
     };
   }
 
-  const call = pendingApproval.toolCall;
-  const resultSteps = [{
+  const resultSteps = allPending.map((call) => ({
     type: "function_result",
     call_id: call.toolCallId,
     name: TOOL_CALL_NAME,
     is_error: true,
-    result: { tool_id: call.toolId, ok: false, output: "The user declined this action." },
-  }];
+    result: {
+      tool_id: call.toolId,
+      ok: false,
+      output: call.toolCallId === pendingApproval.toolCall.toolCallId
+        ? "The user declined this action."
+        : "This parallel action was not executed because another action was declined.",
+    },
+  }));
   await saveInteractionState(args.db, args.runId, {
     interactionId: typeof state.provider_interaction_id === "string" ? state.provider_interaction_id : null,
     pendingToolCalls: [],
