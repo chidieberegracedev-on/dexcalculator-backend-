@@ -3,6 +3,7 @@ import {
   failRunSafely,
   getBody,
   getRunEvents,
+  getThreadMessages,
   getLatestThreadInteraction,
   handleAgentAuth,
   ensureThread,
@@ -73,6 +74,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.setHeader("Cache-Control", "private, no-store");
     const envelope = successEnvelope(thread.id, runId, result);
     envelope.events = await getRunEvents(context.db, runId, context.user.id);
+    envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id);
     res.status(200).json(envelope);
   } catch (error) {
     if (runId) await failRunSafely(context.db, runId, context.user.id, error);
