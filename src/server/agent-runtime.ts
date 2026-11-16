@@ -514,8 +514,10 @@ export async function submitToolResults(args: {
       type: "function_result",
       call_id: callId,
       name: TOOL_CALL_NAME,
-      is_error: !ok,
-      result: { tool_id: pendingCall.toolId, ok, output },
+      result: [{
+        type: "text",
+        text: JSON.stringify({ tool_id: pendingCall.toolId, ok, output }),
+      }],
     });
     seen.add(callId);
 
@@ -652,14 +654,16 @@ export async function submitApproval(args: {
     type: "function_result",
     call_id: call.toolCallId,
     name: TOOL_CALL_NAME,
-    is_error: true,
-    result: {
-      tool_id: call.toolId,
-      ok: false,
-      output: call.toolCallId === pendingApproval.toolCall.toolCallId
-        ? "The user declined this action."
-        : "This parallel action was not executed because another action was declined.",
-    },
+    result: [{
+      type: "text",
+      text: JSON.stringify({
+        tool_id: call.toolId,
+        ok: false,
+        output: call.toolCallId === pendingApproval.toolCall.toolCallId
+          ? "The user declined this action."
+          : "This parallel action was not executed because another action was declined.",
+      }),
+    }],
   }));
   await saveInteractionState(args.db, args.runId, {
     interactionId: typeof state.provider_interaction_id === "string" ? state.provider_interaction_id : null,
