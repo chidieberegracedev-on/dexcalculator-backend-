@@ -44,6 +44,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         events: [],
         assistant: run.response ?? null,
         toolRequests: [],
+        pendingToolRequests: [],
         approval: null,
       });
       return;
@@ -74,6 +75,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       events: [{ type: "cancelled", label: "Cancelled by user" }],
       assistant: null,
       toolRequests: [],
+      pendingToolRequests: [],
       approval: null,
     });
   } catch {
