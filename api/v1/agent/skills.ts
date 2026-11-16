@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { verifyRequestUser, sendAuthError } from "../../../../src/server/auth.js";
+import { verifyRequestUser, sendAuthError } from "../../../src/server/auth.js";
 
 const SKILLS = [
   {
