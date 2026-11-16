@@ -109,7 +109,8 @@ Response (illustrative):
 }
 ```
 
-The Android app must validate every requested tool name and argument against its local allowlist before execution. Unsupported tools must be rejected safely.
+The backend returns both `toolRequests` and the Android DTO alias `pendingToolRequests`. Each request includes `toolCallId` and `requestId` aliases plus the registry risk class. Android must still validate every requested tool name and argument against its local allowlist before execution. Unsupported tools must be rejected safely.
+- Destructive tool results are rejected by `/continue` until the matching approval ID is supplied through the approval flow.
 
 ## POST /api/v1/agent/continue
 
