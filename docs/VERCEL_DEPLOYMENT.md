@@ -66,7 +66,7 @@ Security:
 After deployment, Vercel provides a URL such as `https://<deployment>.vercel.app`.
 
 Test:
-1. `GET https://<deployment-domain>/api/health` should return HTTP 200 with `checks.supabase=true` and `checks.gemini=true`.
+1. `GET https://<deployment-domain>/api/health` should return HTTP 200 with `checks.supabaseConfigured=true`, `checks.supabaseReachable=true`, and `checks.geminiConfigured=true`. This actively checks Supabase database connectivity; Gemini key validity is finally proven by a live agent request.
 2. `GET /api/v1/agent/skills` without a user token should return HTTP 401.
 3. Sign in anonymously on Android and call `GET /api/v1/agent/skills` with the Supabase access JWT. It should return HTTP 200 and the skill catalog.
 4. Run a controlled test message that asks for no app mutations first. Confirm a completed response and check the row in `agent_runs`.
