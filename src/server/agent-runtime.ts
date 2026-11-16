@@ -163,7 +163,8 @@ function normalizeClientContext(clientContext: unknown): JsonObject {
         .slice(0, ANDROID_TOOL_IDS.length)
     : [...ANDROID_TOOL_IDS];
   return {
-    timezone: typeof context.timezone === "string" ? context.timezone.slice(0, 80) : "Africa/Lagos",
+    timezone: typeof context.timezone === "string" ? context.timezone.slice(0, 80)
+      : typeof context.timezoneId === "string" ? context.timezoneId.slice(0, 80) : "Africa/Lagos",
     defaultCurrency: typeof context.defaultCurrency === "string"
       ? context.defaultCurrency.slice(0, 8)
       : typeof context.currency === "string" ? context.currency.slice(0, 8) : "NGN",
@@ -194,7 +195,7 @@ function buildSystemInstruction(clientContext: unknown): string {
     "When a required detail is missing, ask a concise clarification rather than guessing.",
     "The Android device validates exact parameters, permissions and destructive-action approvals. Never try to bypass those controls.",
     "Keep final answers concise and useful. Do not reveal internal reasoning or hidden chain of thought.",
-    "For the final answer, return a JSON object with a blocks array. Supported kinds: text, heading, list, table, metric, chart, calculation_card, plan_preview, schedule_preview, checklist, copy_card, source_card, action_buttons, continuation_chips, approval_card, error.",
+    "For the final answer, return JSON matching AgentStructuredResponse: { "summaryText": string, "blocks": [{ "id": string, "type": "heading|text|list|table|metrics|chart|calculation_card|plan_preview|schedule_preview|checklist|copy_card|action_buttons|error", "title"?: string, "subtitle"?: string, "body"?: string, "items"?: string[], "ordered"?: boolean, "tableHeaders"?: string[], "tableRows"?: string[][], "metrics"?: [{"label": string, "value": string}], "chartPoints"?: [{"label": string, "value": number}], "copyText"?: string }], "continuationChips": [{"id": string, "label": string, "prompt": string}], "isPartial": false }. Every block must include id and type. Do not return HTML or executable content.",
     `Device context (not a source of financial data): ${JSON.stringify(safeContext)}`,
     `Available Android tools for this run: ${getAvailableToolIds(safeContext).join(", ")}`,
   ].join("\n");
@@ -277,8 +278,79 @@ function toToolRequest(call: PendingAndroidTool): JsonObject {
     name: call.toolId,
     toolId: call.toolId,
     arguments: call.arguments,
+    idempotencyKey: call.toolCallId,
     requiresApproval: DESTRUCTIVE_TOOL_IDS.has(call.toolId),
     riskClass: getToolRiskClass(call.toolId),
+    reason: DESTRUCTIVE_TOOL_IDS.has(call.toolId)
+      ? "This operation permanently deletes local DexCalc data and requires your confirmation."
+      : undefined,
+  };
+}
+
+function toAndroidRunStatus(status: string): string {
+  switch (status) {
+    case "awaiting_tool": return "awaiting_continuation";
+    case "running": return "executing_local_tools";
+    default: return status;
+  }
+}
+
+function humanizeToolId(toolId: string): string {
+  return toolId.split(".").pop()?.replace(/_/g, " ") ?? toolId;
+}
+
+function toApprovalRequest(approval: JsonObject, runId: string): JsonObject {
+  const toolId = typeof approval.name === "string" ? approval.name : "unknown";
+  const requestId = typeof approval.toolCallId === "string" ? approval.toolCallId : randomUUID();
+  const reason = typeof approval.summary === "string" ? approval.summary : "This action requires your approval.";
+  return {
+    approvalId: approval.approvalId,
+    runId,
+    toolRequest: {
+      requestId,
+      toolId,
+      arguments: isRecord(approval.arguments) ? approval.arguments : {},
+      idempotencyKey: requestId,
+      requiresApproval: true,
+      reason,
+    },
+    title: `Confirm ${humanizeToolId(toolId)}`,
+    description: reason,
+    impactSummary: "This operation permanently changes or deletes local DexCalc data. Review the details before proceeding.",
+    riskClassification: "DESTRUCTIVE_OR_SENSITIVE",
+    createdAt: Date.now(),
+  };
+}
+
+function normalizeStructuredResponse(text: string): JsonObject {
+  let parsed: unknown = null;
+  if (text.trim().startsWith("{")) {
+    try { parsed = JSON.parse(text); } catch { parsed = null; }
+  }
+  if (isRecord(parsed) && Array.isArray(parsed.blocks)) {
+    const blocks = parsed.blocks.filter(isRecord).map((block) => ({
+      ...block,
+      id: typeof block.id === "string" ? block.id : randomUUID(),
+      type: typeof block.type === "string"
+        ? block.type
+        : typeof block.kind === "string" ? (block.kind === "metric" ? "metrics" : block.kind) : "text",
+      body: typeof block.body === "string" ? block.body
+        : typeof block.text === "string" ? block.text : undefined,
+    }));
+    return {
+      summaryText: typeof parsed.summaryText === "string" ? parsed.summaryText
+        : typeof parsed.summary === "string" ? parsed.summary : "",
+      blocks,
+      continuationChips: Array.isArray(parsed.continuationChips) ? parsed.continuationChips : [],
+      isPartial: parsed.isPartial === true,
+    };
+  }
+  const plain = text.trim() || "Your request is complete.";
+  return {
+    summaryText: plain,
+    blocks: [{ id: randomUUID(), type: "text", body: plain }],
+    continuationChips: [],
+    isPartial: false,
   };
 }
 
@@ -311,12 +383,57 @@ export async function getRunEvents(
     .order("id", { ascending: true })
     .limit(50);
   if (error) throw new Error(`AGENT_EVENT_READ_FAILED: ${error.message}`);
-  return (data ?? []).map((row) => ({
-    id: row.id,
-    type: row.event_type,
-    ...(isRecord(row.payload) ? row.payload : {}),
-    createdAt: row.created_at,
-  }));
+  return (data ?? []).map((row) => {
+    const payload = isRecord(row.payload) ? row.payload : {};
+    return {
+      ...payload,
+      id: String(row.id),
+      runId,
+      type: row.event_type,
+      timestamp: Date.parse(String(row.created_at)) || Date.now(),
+      title: typeof payload.title === "string" ? payload.title : undefined,
+      message: typeof payload.message === "string" ? payload.message
+        : typeof payload.label === "string" ? payload.label : undefined,
+      toolId: typeof payload.toolId === "string" ? payload.toolId : undefined,
+      toolRequestId: typeof payload.toolRequestId === "string" ? payload.toolRequestId
+        : typeof payload.toolCallId === "string" ? payload.toolCallId : undefined,
+      deltaText: typeof payload.deltaText === "string" ? payload.deltaText : undefined,
+      errorCode: typeof payload.errorCode === "string" ? payload.errorCode : undefined,
+      createdAt: row.created_at,
+    };
+  });
+}
+
+export async function getThreadMessages(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  threadId: string,
+  userId: string,
+): Promise<JsonObject[]> {
+  const { data, error } = await db.from("agent_messages")
+    .select("id,role,content,created_at")
+    .eq("thread_id", threadId)
+    .eq("user_id", userId)
+    .order("id", { ascending: true })
+    .limit(100);
+  if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
+  return (data ?? []).map((row) => {
+    const content = isRecord(row.content) ? row.content : {};
+    const structured = row.role === "assistant" && Array.isArray(content.blocks) ? content : null;
+    const messageText = typeof content.text === "string" ? content.text
+      : typeof content.summaryText === "string" ? content.summaryText
+      : typeof content.message === "string" ? content.message
+      : row.role === "assistant" && Array.isArray(content.blocks)
+        ? content.blocks.filter(isRecord).map((block) => typeof block.body === "string"
+          ? block.body : typeof block.text === "string" ? block.text : "").filter(Boolean).join("\n")
+        : JSON.stringify(row.content ?? {});
+    return {
+      id: String(row.id),
+      role: row.role,
+      content: messageText,
+      createdAt: Date.parse(String(row.created_at)) || Date.now(),
+      structuredResponse: structured,
+    };
+  });
 }
 
 async function updateRun(
@@ -534,19 +651,7 @@ export async function processInteraction(args: {
 
   if (status === "completed") {
     const text = extractText(args.interaction);
-    let assistant: JsonObject = {
-      blocks: [{ kind: "text", text: text || "Your request is complete." }],
-    };
-    if (text.startsWith("{")) {
-      try {
-        const parsed: unknown = JSON.parse(text);
-        if (isRecord(parsed) && Array.isArray(parsed.blocks)) {
-          assistant = parsed;
-        }
-      } catch {
-        // Keep the plain-text block when the model output is not valid JSON.
-      }
-    }
+    const assistant = normalizeStructuredResponse(text);
     await saveInteractionState(args.db, args.runId, {
       interactionId,
       pendingToolCalls: [],
@@ -926,17 +1031,26 @@ export function successEnvelope(
   runId: string,
   result: ProcessInteractionResult,
 ): JsonObject {
+  const pendingApprovals = result.approval ? [toApprovalRequest(result.approval, runId)] : [];
   return {
     ok: true,
     threadId,
     conversationId: threadId,
     runId,
     interactionId: result.interactionId,
-    status: result.status,
+    status: toAndroidRunStatus(result.status),
+    activeSkills: [],
     events: result.events,
+    pendingToolRequests: result.toolRequests,
+    pendingApprovals,
+    messages: [],
+    structuredResponse: result.assistant,
+    errorCode: null,
+    errorMessage: null,
+    updatedAt: Date.now(),
+    // Legacy aliases retained additively during Android DTO migration.
     assistant: result.assistant,
     toolRequests: result.toolRequests,
-    pendingToolRequests: result.toolRequests,
     approval: result.approval,
   };
 }
