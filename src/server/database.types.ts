@@ -84,6 +84,44 @@ export type Database = {
           },
         ]
       }
+      agent_run_state: {
+        Row: {
+          pending_approval: Json | null
+          pending_tool_calls: Json
+          provider: string
+          provider_interaction_id: string | null
+          provider_state: Json
+          run_id: string
+          updated_at: string
+        }
+        Insert: {
+          pending_approval?: Json | null
+          pending_tool_calls?: Json
+          provider?: string
+          provider_interaction_id?: string | null
+          provider_state?: Json
+          run_id: string
+          updated_at?: string
+        }
+        Update: {
+          pending_approval?: Json | null
+          pending_tool_calls?: Json
+          provider?: string
+          provider_interaction_id?: string | null
+          provider_state?: Json
+          run_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_run_state_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: true
+            referencedRelation: "agent_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agent_runs: {
         Row: {
           completed_at: string | null
