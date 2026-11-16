@@ -23,7 +23,7 @@ export default function handler(
     service: "dexcalc-backend",
     environment: serverConfig.appEnv,
     checks: {
-      supabase: Boolean(serverConfig.supabaseUrl && serverConfig.supabasePublishableKey),
+      supabase: Boolean(serverConfig.supabaseUrl && serverConfig.supabasePublishableKey && serverConfig.supabaseSecretKey),
       gemini: Boolean(serverConfig.geminiApiKey && serverConfig.geminiModelId),
     },
     missingEnvironment: missing,
