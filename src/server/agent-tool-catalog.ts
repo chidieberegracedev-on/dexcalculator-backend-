@@ -109,3 +109,39 @@ export function createAndroidToolDeclaration(availableToolIds: readonly AndroidT
     },
   };
 }
+
+
+const REVERSIBLE_TOOL_IDS = new Set<AndroidToolId>([
+  "calc.save",
+  "calc.attach_to_plan",
+  "plan.create",
+  "plan.rename",
+  "plan.add_note",
+  "plan.add_checklist",
+  "plan.add_checklist_item",
+  "plan.toggle_checklist_item",
+  "plan.add_task",
+  "plan.toggle_task",
+  "plan.add_metric",
+  "plan.archive",
+  "saved.recalculate",
+  "saved.rename",
+  "saved.duplicate",
+  "calendar.create_task",
+  "calendar.create_reminder",
+  "calendar.create_event",
+  "calendar.create_financial_date",
+  "calendar.update_schedule",
+  "calendar.complete_item",
+  "calendar.snooze_reminder",
+  "settings.set_theme",
+  "settings.set_currency",
+  "settings.set_tax_country",
+  "device.request_notification_permission",
+]);
+
+export function getToolRiskClass(toolId: AndroidToolId): "READ_ONLY" | "REVERSIBLE_WRITE" | "DESTRUCTIVE_OR_SENSITIVE" {
+  if (DESTRUCTIVE_TOOL_IDS.has(toolId)) return "DESTRUCTIVE_OR_SENSITIVE";
+  if (REVERSIBLE_TOOL_IDS.has(toolId)) return "REVERSIBLE_WRITE";
+  return "READ_ONLY";
+}
