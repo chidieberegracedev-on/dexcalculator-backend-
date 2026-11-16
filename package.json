@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.122.1"
+    "@supabase/supabase-js": "2.119.0"
   },
   "devDependencies": {
     "@vercel/node": "31.0.0",
