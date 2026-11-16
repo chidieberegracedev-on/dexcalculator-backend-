@@ -287,7 +287,7 @@ function toToolRequest(call: PendingAndroidTool): JsonObject {
   };
 }
 
-function toAndroidRunStatus(status: string): string {
+export function toAndroidRunStatus(status: string): string {
   switch (status) {
     case "awaiting_tool": return "awaiting_continuation";
     case "running": return "executing_local_tools";
@@ -299,7 +299,7 @@ function humanizeToolId(toolId: string): string {
   return toolId.split(".").pop()?.replace(/_/g, " ") ?? toolId;
 }
 
-function toApprovalRequest(approval: JsonObject, runId: string): JsonObject {
+export function toApprovalRequest(approval: JsonObject, runId: string): JsonObject {
   const toolId = typeof approval.name === "string" ? approval.name : "unknown";
   const requestId = typeof approval.toolCallId === "string" ? approval.toolCallId : randomUUID();
   const reason = typeof approval.summary === "string" ? approval.summary : "This action requires your approval.";
