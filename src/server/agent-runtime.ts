@@ -392,11 +392,17 @@ export async function processInteraction(args: {
   const status = args.interaction.status ?? "in_progress";
 
   if (calls.length > 0) {
-    for (const call of calls) {
+    const toolStartedEvents = calls.map((call) => ({
+      type: "tool_started",
+      toolCallId: call.toolCallId,
+      toolId: call.toolId,
+      label: `Working on ${call.toolId.replace(/[._]/g, " ")}`,
+    }));
+    for (const event of toolStartedEvents) {
       await insertEvent(args.db, args.runId, args.userId, "tool_started", {
-        toolCallId: call.toolCallId,
-        toolId: call.toolId,
-        label: `Working on ${call.toolId.replace(/[._]/g, " ")}`,
+        toolCallId: event.toolCallId,
+        toolId: event.toolId,
+        label: event.label,
       });
     }
     const firstDestructive = calls.find((call) => DESTRUCTIVE_TOOL_IDS.has(call.toolId));
@@ -432,7 +438,10 @@ export async function processInteraction(args: {
           summary: approval.summary,
         },
         assistant: null,
-        events: [{ type: "awaiting_approval", label: "Waiting for your approval" }],
+        events: [
+          ...toolStartedEvents,
+          { type: "awaiting_approval", label: "Waiting for your approval" },
+        ],
         interactionId,
       };
     }
@@ -453,7 +462,7 @@ export async function processInteraction(args: {
       toolRequests: calls.map(toToolRequest),
       approval: null,
       assistant: null,
-      events: [],
+      events: toolStartedEvents,
       interactionId,
     };
   }
