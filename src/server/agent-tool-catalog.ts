@@ -1,8 +1,10 @@
 /**
- * Tool identifiers reproduced from the AI Studio report uploaded on 2026-11-16.
- * The report's declared count (36) conflicts with the count of IDs it enumerates
- * (50). Treat this catalog as provisional until the full Android registry document
- * is supplied and reconciled. Android remains the final argument/risk validator.
+ * Canonical server-side ceiling for DexCalc Android tool IDs.
+ *
+ * The supplied Android registry labels the inventory as 36 tools, but its six
+ * tables enumerate 50 distinct IDs. Keep this canonical union as the server
+ * ceiling; each Android run narrows it using clientContext.availableToolIds.
+ * The Android AgentLocalToolRegistry remains the final execution authority.
  */
 export const ANDROID_TOOL_IDS = [
   "app.navigate",
@@ -90,3 +92,20 @@ export const ANDROID_TOOL_DECLARATION = {
     required: ["tool_id", "arguments"],
   },
 } as const;
+
+/** Restrict the model's tool enum to the capabilities advertised by this device. */
+export function createAndroidToolDeclaration(availableToolIds: readonly AndroidToolId[]) {
+  return {
+    ...ANDROID_TOOL_DECLARATION,
+    parameters: {
+      ...ANDROID_TOOL_DECLARATION.parameters,
+      properties: {
+        ...ANDROID_TOOL_DECLARATION.parameters.properties,
+        tool_id: {
+          ...ANDROID_TOOL_DECLARATION.parameters.properties.tool_id,
+          enum: [...availableToolIds],
+        },
+      },
+    },
+  };
+}
