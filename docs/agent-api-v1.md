@@ -60,13 +60,17 @@ Starts a user turn.
 Request:
 ```json
 {
-  "threadId": null,
-  "message": "Create a plan to save 500000 naira in six months",
+  "conversationId": null,
+  "prompt": "Create a plan to save 500000 naira in six months",
   "clientContext": {
     "timezone": "Africa/Lagos",
     "currency": "NGN",
     "locale": "en-NG",
-    "appVersion": "1.0.0"
+    "appVersion": "1.0.0",
+    "defaultCurrency": "NGN",
+    "selectedTaxCountry": "Nigeria",
+    "currentRoute": "home",
+    "availableToolIds": ["app.navigate", "calc.run", "plan.create"]
   },
   "deviceCapabilities": [
     "calculator.run",
@@ -111,10 +115,13 @@ The Android app must validate every requested tool name and argument against its
 
 Returns one or more Android-local tool results to the model and continues the same run.
 
+The Android DTO includes the current Gemini `interactionId`; when supplied, the backend verifies it matches the pending interaction.
+
 Request:
 ```json
 {
   "runId": "uuid",
+  "interactionId": "gemini-interaction-id",
   "toolResults": [
     {
       "toolCallId": "call-id",
@@ -142,7 +149,9 @@ Request:
 {
   "runId": "uuid",
   "approvalId": "uuid",
-  "approved": true
+  "approved": true,
+  "toolResult": null,
+  "userNote": null
 }
 ```
 
