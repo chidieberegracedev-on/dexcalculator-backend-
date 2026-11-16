@@ -718,3 +718,6 @@ export function validUuid(value: unknown): value is string {
 }
 
 export const knownToolIds = ANDROID_TOOL_IDS;
+
+export const updateAgentRun = updateRun;
+export const insertAgentRunEvent = insertEvent;
