@@ -1,0 +1,19 @@
+{
+  "name": "dexcalc-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.122.1"
+  },
+  "devDependencies": {
+    "@vercel/node": "31.0.0",
+    "typescript": "5.9.3"
+  }
+}
