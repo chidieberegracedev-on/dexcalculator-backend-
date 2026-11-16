@@ -3,6 +3,7 @@ import {
   getBody,
   getOwnedRun,
   getRunEvents,
+  getThreadMessages,
   handleAgentAuth,
   requireGeminiConfig,
   sendError,
@@ -53,6 +54,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.setHeader("Cache-Control", "private, no-store");
     const envelope = successEnvelope(String(run.thread_id), body.runId, result);
     envelope.events = await getRunEvents(context.db, body.runId, context.user.id);
+    envelope.messages = await getThreadMessages(context.db, String(run.thread_id), context.user.id);
     res.status(200).json(envelope);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
