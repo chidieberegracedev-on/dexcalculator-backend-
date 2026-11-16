@@ -5,7 +5,7 @@ import { serverConfig } from "./config.js";
 import { createSupabaseAdminClient } from "./supabase-admin.js";
 import {
   ANDROID_TOOL_IDS,
-  ANDROID_TOOL_DECLARATION,
+  createAndroidToolDeclaration,
   DESTRUCTIVE_TOOL_IDS,
   TOOL_CALL_NAME,
   type AndroidToolId,
@@ -135,14 +135,37 @@ async function geminiRequest(
   return parsed as Interaction;
 }
 
-function buildSystemInstruction(clientContext: unknown): string {
+function normalizeClientContext(clientContext: unknown): JsonObject {
   const context = isRecord(clientContext) ? clientContext : {};
-  const safeContext = {
-    timezone: typeof context.timezone === "string" ? context.timezone.slice(0, 80) : "UTC",
-    currency: typeof context.currency === "string" ? context.currency.slice(0, 8) : "not provided",
+  const available = Array.isArray(context.availableToolIds)
+    ? context.availableToolIds
+        .filter((value): value is string => typeof value === "string")
+        .filter((value) => (ANDROID_TOOL_IDS as readonly string[]).includes(value))
+        .slice(0, ANDROID_TOOL_IDS.length)
+    : [...ANDROID_TOOL_IDS];
+  return {
+    timezone: typeof context.timezone === "string" ? context.timezone.slice(0, 80) : "Africa/Lagos",
+    defaultCurrency: typeof context.defaultCurrency === "string"
+      ? context.defaultCurrency.slice(0, 8)
+      : typeof context.currency === "string" ? context.currency.slice(0, 8) : "NGN",
+    selectedTaxCountry: typeof context.selectedTaxCountry === "string"
+      ? context.selectedTaxCountry.slice(0, 60) : "Nigeria",
+    currentRoute: typeof context.currentRoute === "string" ? context.currentRoute.slice(0, 120) : "unknown",
     locale: typeof context.locale === "string" ? context.locale.slice(0, 20) : "en",
     appVersion: typeof context.appVersion === "string" ? context.appVersion.slice(0, 40) : "unknown",
+    availableToolIds: available,
   };
+}
+
+function getAvailableToolIds(clientContext: unknown): AndroidToolId[] {
+  const context = normalizeClientContext(clientContext);
+  return Array.isArray(context.availableToolIds)
+    ? context.availableToolIds as AndroidToolId[]
+    : [...ANDROID_TOOL_IDS];
+}
+
+function buildSystemInstruction(clientContext: unknown): string {
+  const safeContext = normalizeClientContext(clientContext);
   return [
     "You are DexCalc Agent, the action-oriented assistant inside a financial calculator and planning app.",
     "You can inspect or change app data only by calling run_android_action with an exact tool ID from the supplied declaration.",
@@ -153,8 +176,8 @@ function buildSystemInstruction(clientContext: unknown): string {
     "The Android device validates exact parameters, permissions and destructive-action approvals. Never try to bypass those controls.",
     "Keep final answers concise and useful. Do not reveal internal reasoning or hidden chain of thought.",
     "For the final answer, return a JSON object with a blocks array. Supported kinds: text, heading, list, table, metric, chart, calculation_card, plan_preview, schedule_preview, checklist, copy_card, source_card, action_buttons, continuation_chips, approval_card, error.",
-    `Client locale context (not a source of financial data): ${JSON.stringify(safeContext)}`,
-    `Available Android tools: ${ANDROID_TOOL_IDS.join(", ")}`,
+    `Device context (not a source of financial data): ${JSON.stringify(safeContext)}`,
+    `Available Android tools for this run: ${getAvailableToolIds(safeContext).join(", ")}`,
   ].join("\n");
 }
 
@@ -167,7 +190,9 @@ export async function createGeminiInteraction(args: {
   const body: JsonObject = {
     model: serverConfig.geminiModelId,
     system_instruction: buildSystemInstruction(args.clientContext),
-    tools: [ANDROID_TOOL_DECLARATION],
+    tools: getAvailableToolIds(args.clientContext).length > 0
+      ? [createAndroidToolDeclaration(getAvailableToolIds(args.clientContext))]
+      : undefined,
     background: true,
     store: true,
     generation_config: { thinking_level: "medium", max_output_tokens: 4096 },
@@ -204,15 +229,18 @@ function extractText(interaction: Interaction): string {
   return parts.join("\n").trim();
 }
 
-function parseToolCalls(interaction: Interaction): PendingAndroidTool[] {
+function parseToolCalls(
+  interaction: Interaction,
+  availableToolIds: readonly AndroidToolId[],
+): PendingAndroidTool[] {
   const found: PendingAndroidTool[] = [];
   for (const step of interaction.steps ?? []) {
     if (step.type !== "function_call" || step.name !== TOOL_CALL_NAME || !isRecord(step.arguments)) continue;
     const rawId = step.arguments.tool_id;
     const rawArgs = step.arguments.arguments;
     const id = typeof rawId === "string" ? rawId : "";
-    if (!(ANDROID_TOOL_IDS as readonly string[]).includes(id)) {
-      throw new Error("GEMINI_REQUESTED_UNSUPPORTED_ANDROID_TOOL");
+    if (!(availableToolIds as readonly string[]).includes(id)) {
+      throw new Error("GEMINI_REQUESTED_UNAVAILABLE_ANDROID_TOOL");
     }
     found.push({
       toolCallId: typeof step.id === "string" ? step.id : randomUUID(),
@@ -226,8 +254,12 @@ function parseToolCalls(interaction: Interaction): PendingAndroidTool[] {
 function toToolRequest(call: PendingAndroidTool): JsonObject {
   return {
     toolCallId: call.toolCallId,
+    requestId: call.toolCallId,
     name: call.toolId,
+    toolId: call.toolId,
     arguments: call.arguments,
+    requiresApproval: DESTRUCTIVE_TOOL_IDS.has(call.toolId),
+    riskClass: DESTRUCTIVE_TOOL_IDS.has(call.toolId) ? "DESTRUCTIVE_OR_SENSITIVE" : "DEVICE_VALIDATED",
   };
 }
 
@@ -354,10 +386,18 @@ export async function processInteraction(args: {
   priorPendingCalls?: PendingAndroidTool[];
 }): Promise<ProcessInteractionResult> {
   const interactionId = typeof args.interaction.id === "string" ? args.interaction.id : null;
-  const calls = parseToolCalls(args.interaction);
+  const safeClientContext = normalizeClientContext(args.clientContext);
+  const calls = parseToolCalls(args.interaction, getAvailableToolIds(safeClientContext));
   const status = args.interaction.status ?? "in_progress";
 
   if (calls.length > 0) {
+    for (const call of calls) {
+      await insertEvent(args.db, args.runId, args.userId, "tool_started", {
+        toolCallId: call.toolCallId,
+        toolId: call.toolId,
+        label: `Working on ${call.toolId.replace(/[._]/g, " ")}`,
+      });
+    }
     const firstDestructive = calls.find((call) => DESTRUCTIVE_TOOL_IDS.has(call.toolId));
     if (firstDestructive) {
       const approval: PendingApproval = {
@@ -369,7 +409,11 @@ export async function processInteraction(args: {
         interactionId,
         pendingToolCalls: calls,
         pendingApproval: approval,
-        providerState: { status, model: args.interaction.model ?? serverConfig.geminiModelId },
+        providerState: {
+          status,
+          model: args.interaction.model ?? serverConfig.geminiModelId,
+          clientContext: safeClientContext,
+        },
       });
       await updateRun(args.db, args.runId, { status: "awaiting_approval" });
       await insertEvent(args.db, args.runId, args.userId, "awaiting_approval", {
@@ -396,7 +440,11 @@ export async function processInteraction(args: {
       interactionId,
       pendingToolCalls: calls,
       pendingApproval: null,
-      providerState: { status, model: args.interaction.model ?? serverConfig.geminiModelId },
+      providerState: {
+          status,
+          model: args.interaction.model ?? serverConfig.geminiModelId,
+          clientContext: safeClientContext,
+        },
     });
     await updateRun(args.db, args.runId, { status: "awaiting_tool" });
     return {
@@ -428,7 +476,11 @@ export async function processInteraction(args: {
       interactionId,
       pendingToolCalls: [],
       pendingApproval: null,
-      providerState: { status, usage: args.interaction.usage ?? {} },
+      providerState: {
+        status,
+        usage: args.interaction.usage ?? {},
+        clientContext: safeClientContext,
+      },
     });
     await saveAssistantMessage(args.db, args.threadId, args.userId, assistant);
     await updateRun(args.db, args.runId, {
@@ -472,7 +524,11 @@ export async function processInteraction(args: {
     interactionId,
     pendingToolCalls: [],
     pendingApproval: null,
-    providerState: { status, model: args.interaction.model ?? serverConfig.geminiModelId },
+    providerState: {
+          status,
+          model: args.interaction.model ?? serverConfig.geminiModelId,
+          clientContext: safeClientContext,
+        },
   });
   await updateRun(args.db, args.runId, { status: "running" });
   return {
@@ -491,12 +547,18 @@ export async function submitToolResults(args: {
   userId: string;
   runId: string;
   toolResults: Array<JsonObject>;
+  interactionId?: string;
   clientContext?: unknown;
 }): Promise<ProcessInteractionResult> {
   const state = await getInteractionState(args.db, args.runId);
   if (!state || typeof state.provider_interaction_id !== "string") {
     throw new Error("AGENT_INTERACTION_NOT_FOUND");
   }
+  if (args.interactionId && args.interactionId !== state.provider_interaction_id) {
+    throw new Error("TOOL_RESULT_INTERACTION_MISMATCH");
+  }
+  const storedContext = isRecord(state.provider_state) ? state.provider_state.clientContext : undefined;
+  const effectiveClientContext = args.clientContext ?? storedContext;
   const pending = Array.isArray(state.pending_tool_calls)
     ? state.pending_tool_calls.filter(isRecord) as unknown as PendingAndroidTool[]
     : [];
@@ -601,7 +663,7 @@ export async function submitToolResults(args: {
   const interaction = await createGeminiInteraction({
     previousInteractionId: state.provider_interaction_id,
     functionResults: resultSteps,
-    clientContext: args.clientContext,
+    clientContext: effectiveClientContext,
   });
   return processInteraction({
     db: args.db,
@@ -609,7 +671,7 @@ export async function submitToolResults(args: {
     runId: args.runId,
     threadId: String(args.run.thread_id),
     userId: args.userId,
-    clientContext: args.clientContext,
+    clientContext: effectiveClientContext,
   });
 }
 
@@ -620,6 +682,8 @@ export async function submitApproval(args: {
   runId: string;
   approvalId: string;
   approved: boolean;
+  toolResult?: unknown;
+  userNote?: string;
   clientContext?: unknown;
 }): Promise<ProcessInteractionResult> {
   const state = await getInteractionState(args.db, args.runId);
@@ -633,6 +697,36 @@ export async function submitApproval(args: {
   if (args.approved) {
     const call = allPending.find((item) => item.toolCallId === pendingApproval.toolCall.toolCallId);
     if (!call) throw new Error("APPROVED_TOOL_CALL_NOT_FOUND");
+
+    // Support Android coordinator revisions that return the approved local tool
+    // result in AgentApproveRequest. Older clients may approve first and execute
+    // the returned pending request in a subsequent /continue round.
+    if (isRecord(args.toolResult)) {
+      const suppliedCallId = args.toolResult.toolCallId ?? args.toolResult.requestId;
+      const suppliedName = args.toolResult.name ?? args.toolResult.toolId;
+      if (suppliedCallId !== undefined && suppliedCallId !== call.toolCallId) {
+        throw new Error("APPROVAL_TOOL_RESULT_ID_MISMATCH");
+      }
+      if (suppliedName !== undefined && suppliedName !== call.toolId) {
+        throw new Error("APPROVAL_TOOL_RESULT_NAME_MISMATCH");
+      }
+      const ok = args.toolResult.ok === true
+        || args.toolResult.status === "success"
+        || args.toolResult.status === "completed"
+        || args.toolResult.status === "deduplicated";
+      const output = args.toolResult.output ?? args.toolResult.data ?? args.toolResult.result
+        ?? args.toolResult.error ?? (ok ? {} : (args.userNote || "The approved device action did not complete."));
+      return submitToolResults({
+        db: args.db,
+        run: args.run,
+        runId: args.runId,
+        userId: args.userId,
+        interactionId: String(state.provider_interaction_id),
+        toolResults: [{ toolCallId: call.toolCallId, name: call.toolId, ok, output }],
+        clientContext: args.clientContext ?? (isRecord(state.provider_state) ? state.provider_state.clientContext : undefined),
+      });
+    }
+
     await saveInteractionState(args.db, args.runId, {
       interactionId: typeof state.provider_interaction_id === "string" ? state.provider_interaction_id : null,
       pendingToolCalls: allPending,
@@ -660,7 +754,7 @@ export async function submitApproval(args: {
         tool_id: call.toolId,
         ok: false,
         output: call.toolCallId === pendingApproval.toolCall.toolCallId
-          ? "The user declined this action."
+          ? (args.userNote?.slice(0, 500) || "The user declined this action.")
           : "This parallel action was not executed because another action was declined.",
       }),
     }],
@@ -674,7 +768,7 @@ export async function submitApproval(args: {
   const interaction = await createGeminiInteraction({
     previousInteractionId: String(state.provider_interaction_id),
     functionResults: resultSteps,
-    clientContext: args.clientContext,
+    clientContext: args.clientContext ?? (isRecord(state.provider_state) ? state.provider_state.clientContext : undefined),
   });
   return processInteraction({
     db: args.db,
@@ -757,6 +851,7 @@ export function successEnvelope(
     events: result.events,
     assistant: result.assistant,
     toolRequests: result.toolRequests,
+    pendingToolRequests: result.toolRequests,
     approval: result.approval,
   };
 }
