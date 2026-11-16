@@ -37,7 +37,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       res.status(200).json({
         ok: true,
         threadId: run.thread_id,
+        conversationId: run.thread_id,
         runId: body.runId,
+        interactionId: null,
         status: run.status,
         events: [],
         assistant: run.response ?? null,
@@ -65,7 +67,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(200).json({
       ok: true,
       threadId: run.thread_id,
+      conversationId: run.thread_id,
       runId: body.runId,
+      interactionId: null,
       status: "cancelled",
       events: [{ type: "cancelled", label: "Cancelled by user" }],
       assistant: null,
