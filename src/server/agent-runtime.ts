@@ -1,0 +1,720 @@
+import { randomUUID } from "node:crypto";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { serverConfig } from "./config.js";
+import { createSupabaseAdminClient } from "./supabase-admin.js";
+import {
+  ANDROID_TOOL_IDS,
+  ANDROID_TOOL_DECLARATION,
+  DESTRUCTIVE_TOOL_IDS,
+  TOOL_CALL_NAME,
+  type AndroidToolId,
+} from "./agent-tool-catalog.js";
+import { verifyRequestUser, sendAuthError } from "./auth.js";
+
+type JsonObject = Record<string, unknown>;
+type RunStatus =
+  | "queued"
+  | "planning"
+  | "running"
+  | "awaiting_tool"
+  | "awaiting_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface PendingAndroidTool {
+  toolCallId: string;
+  toolId: AndroidToolId;
+  arguments: JsonObject;
+}
+
+interface PendingApproval {
+  approvalId: string;
+  toolCall: PendingAndroidTool;
+  summary: string;
+}
+
+interface Interaction {
+  id?: string;
+  status?: string;
+  steps?: Array<Record<string, unknown>>;
+  error?: unknown;
+  usage?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface AgentRequestContext {
+  user: User;
+  db: ReturnType<typeof createSupabaseAdminClient>;
+}
+
+export function isRecord(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function getBody(req: VercelRequest): JsonObject {
+  if (isRecord(req.body)) return req.body;
+  if (typeof req.body === "string") {
+    try {
+      const parsed: unknown = JSON.parse(req.body);
+      return isRecord(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+export function sendError(
+  res: VercelResponse,
+  status: number,
+  code: string,
+  message: string,
+): void {
+  res.status(status).json({ ok: false, error: { code, message } });
+}
+
+export async function requireAgentContext(
+  req: VercelRequest,
+  res: VercelResponse,
+): Promise<AgentRequestContext | null> {
+  const auth = await verifyRequestUser(req);
+  if (!auth.ok) {
+    sendAuthError(res, auth);
+    return null;
+  }
+  try {
+    return { user: auth.user, db: createSupabaseAdminClient() };
+  } catch {
+    sendError(res, 503, "BACKEND_NOT_CONFIGURED", "The agent backend is not configured yet.");
+    return null;
+  }
+}
+
+export function requireGeminiConfig(res: VercelResponse): boolean {
+  if (!serverConfig.geminiApiKey || !serverConfig.geminiModelId) {
+    sendError(res, 503, "AI_NOT_CONFIGURED", "The AI service is not configured yet.");
+    return false;
+  }
+  return true;
+}
+
+function geminiHeaders(): Record<string, string> {
+  const key = serverConfig.geminiApiKey;
+  if (!key) throw new Error("GEMINI_API_KEY_MISSING");
+  return {
+    "Content-Type": "application/json",
+    "x-goog-api-key": key,
+    "Api-Revision": "2026-05-20",
+  };
+}
+
+async function geminiRequest(
+  path: string,
+  init: RequestInit,
+): Promise<Interaction> {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1/interactions${path}`, {
+    ...init,
+    headers: { ...geminiHeaders(), ...(init.headers ?? {}) },
+    signal: AbortSignal.timeout(25_000),
+  });
+  const raw = await response.text();
+  let parsed: unknown;
+  try {
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch {
+    parsed = { raw: raw.slice(0, 1000) };
+  }
+  if (!response.ok) {
+    const message = isRecord(parsed) && typeof parsed.message === "string"
+      ? parsed.message
+      : "Gemini request failed.";
+    throw new Error(`GEMINI_HTTP_${response.status}: ${message}`);
+  }
+  if (!isRecord(parsed)) throw new Error("GEMINI_INVALID_RESPONSE");
+  return parsed as Interaction;
+}
+
+function buildSystemInstruction(clientContext: unknown): string {
+  const context = isRecord(clientContext) ? clientContext : {};
+  const safeContext = {
+    timezone: typeof context.timezone === "string" ? context.timezone.slice(0, 80) : "UTC",
+    currency: typeof context.currency === "string" ? context.currency.slice(0, 8) : "not provided",
+    locale: typeof context.locale === "string" ? context.locale.slice(0, 20) : "en",
+    appVersion: typeof context.appVersion === "string" ? context.appVersion.slice(0, 40) : "unknown",
+  };
+  return [
+    "You are DexCalc Agent, the action-oriented assistant inside a financial calculator and planning app.",
+    "You can inspect or change app data only by calling run_android_action with an exact tool ID from the supplied declaration.",
+    "Never claim an action succeeded until Android returns a successful tool result.",
+    "For calculations, always use calc.run and the existing calculator engine. Do not mentally estimate or invent calculated financial results.",
+    "Do not invent IDs, plans, saved calculations, dates, app state, permissions or user data.",
+    "When a required detail is missing, ask a concise clarification rather than guessing.",
+    "The Android device validates exact parameters, permissions and destructive-action approvals. Never try to bypass those controls.",
+    "Keep final answers concise and useful. Do not reveal internal reasoning or hidden chain of thought.",
+    "For the final answer, return a JSON object with a blocks array. Supported kinds: text, heading, list, table, metric, chart, calculation_card, plan_preview, schedule_preview, checklist, copy_card, source_card, action_buttons, continuation_chips, approval_card, error.",
+    `Client locale context (not a source of financial data): ${JSON.stringify(safeContext)}`,
+    `Available Android tools: ${ANDROID_TOOL_IDS.join(", ")}`,
+  ].join("\n");
+}
+
+export async function createGeminiInteraction(args: {
+  message?: string;
+  clientContext?: unknown;
+  previousInteractionId?: string;
+  functionResults?: Array<Record<string, unknown>>;
+}): Promise<Interaction> {
+  const body: JsonObject = {
+    model: serverConfig.geminiModelId,
+    system_instruction: buildSystemInstruction(args.clientContext),
+    tools: [ANDROID_TOOL_DECLARATION],
+    background: true,
+    store: true,
+    generation_config: { thinking_level: "medium", max_output_tokens: 4096 },
+    input: args.functionResults ?? args.message ?? "",
+  };
+  if (args.previousInteractionId) {
+    body.previous_interaction_id = args.previousInteractionId;
+  }
+  return geminiRequest("", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function getGeminiInteraction(id: string): Promise<Interaction> {
+  return geminiRequest(`/${encodeURIComponent(id)}`, { method: "GET" });
+}
+
+export async function cancelGeminiInteraction(id: string): Promise<void> {
+  await geminiRequest(`/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+}
+
+function extractText(interaction: Interaction): string {
+  if (typeof interaction.output_text === "string") return interaction.output_text;
+  const parts: string[] = [];
+  for (const step of interaction.steps ?? []) {
+    if (step.type !== "model_output" || !Array.isArray(step.content)) continue;
+    for (const block of step.content) {
+      if (isRecord(block) && block.type === "text" && typeof block.text === "string") {
+        parts.push(block.text);
+      }
+    }
+  }
+  return parts.join("\n").trim();
+}
+
+function parseToolCalls(interaction: Interaction): PendingAndroidTool[] {
+  const found: PendingAndroidTool[] = [];
+  for (const step of interaction.steps ?? []) {
+    if (step.type !== "function_call" || step.name !== TOOL_CALL_NAME || !isRecord(step.arguments)) continue;
+    const rawId = step.arguments.tool_id;
+    const rawArgs = step.arguments.arguments;
+    const id = typeof rawId === "string" ? rawId : "";
+    if (!(ANDROID_TOOL_IDS as readonly string[]).includes(id)) {
+      throw new Error("GEMINI_REQUESTED_UNSUPPORTED_ANDROID_TOOL");
+    }
+    found.push({
+      toolCallId: typeof step.id === "string" ? step.id : randomUUID(),
+      toolId: id as AndroidToolId,
+      arguments: isRecord(rawArgs) ? rawArgs : {},
+    });
+  }
+  return found;
+}
+
+function toToolRequest(call: PendingAndroidTool): JsonObject {
+  return {
+    toolCallId: call.toolCallId,
+    name: call.toolId,
+    arguments: call.arguments,
+  };
+}
+
+async function insertEvent(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  userId: string,
+  eventType: string,
+  payload: JsonObject = {},
+): Promise<void> {
+  const { error } = await db.from("agent_run_events").insert({
+    run_id: runId,
+    user_id: userId,
+    event_type: eventType,
+    payload,
+  });
+  if (error) throw new Error(`AGENT_EVENT_WRITE_FAILED: ${error.message}`);
+}
+
+async function updateRun(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  patch: JsonObject,
+): Promise<void> {
+  const { error } = await db.from("agent_runs").update({
+    ...patch,
+    updated_at: new Date().toISOString(),
+  }).eq("id", runId);
+  if (error) throw new Error(`AGENT_RUN_WRITE_FAILED: ${error.message}`);
+}
+
+async function saveAssistantMessage(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  threadId: string,
+  userId: string,
+  response: JsonObject,
+): Promise<void> {
+  const { error } = await db.from("agent_messages").insert({
+    thread_id: threadId,
+    user_id: userId,
+    role: "assistant",
+    content: response,
+  });
+  if (error) throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
+}
+
+async function saveInteractionState(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  state: {
+    interactionId?: string | null;
+    pendingToolCalls?: PendingAndroidTool[];
+    pendingApproval?: PendingApproval | null;
+    providerState?: JsonObject;
+  },
+): Promise<void> {
+  const privateDb = db.schema("private");
+  const { error } = await privateDb.from("agent_run_state").upsert({
+    run_id: runId,
+    provider: "gemini",
+    provider_interaction_id: state.interactionId,
+    pending_tool_calls: state.pendingToolCalls ?? [],
+    pending_approval: state.pendingApproval ?? null,
+    provider_state: state.providerState ?? {},
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "run_id" });
+  if (error) throw new Error(`AGENT_STATE_WRITE_FAILED: ${error.message}`);
+}
+
+export async function getInteractionState(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+): Promise<JsonObject | null> {
+  const privateDb = db.schema("private");
+  const { data, error } = await privateDb.from("agent_run_state")
+    .select("*").eq("run_id", runId).maybeSingle();
+  if (error) throw new Error(`AGENT_STATE_READ_FAILED: ${error.message}`);
+  return isRecord(data) ? data : null;
+}
+
+export async function getOwnedRun(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  userId: string,
+): Promise<JsonObject | null> {
+  const { data, error } = await db.from("agent_runs")
+    .select("id,thread_id,user_id,status,response,error,started_at,updated_at,completed_at")
+    .eq("id", runId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`AGENT_RUN_READ_FAILED: ${error.message}`);
+  return isRecord(data) ? data : null;
+}
+
+async function writeInteractionFailure(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  userId: string,
+  error: unknown,
+): Promise<void> {
+  const message = error instanceof Error ? error.message : "Unknown agent failure";
+  await updateRun(db, runId, {
+    status: "failed",
+    error: { code: "AGENT_EXECUTION_FAILED", message: message.slice(0, 300) },
+    completed_at: new Date().toISOString(),
+  });
+  await insertEvent(db, runId, userId, "failed", { label: "The agent could not complete this request." });
+}
+
+export interface ProcessInteractionResult {
+  status: RunStatus;
+  toolRequests: JsonObject[];
+  approval: JsonObject | null;
+  assistant: JsonObject | null;
+  events: Array<JsonObject>;
+  interactionId: string | null;
+}
+
+export async function processInteraction(args: {
+  db: ReturnType<typeof createSupabaseAdminClient>;
+  interaction: Interaction;
+  runId: string;
+  threadId: string;
+  userId: string;
+  clientContext?: unknown;
+  priorPendingCalls?: PendingAndroidTool[];
+}): Promise<ProcessInteractionResult> {
+  const interactionId = typeof args.interaction.id === "string" ? args.interaction.id : null;
+  const calls = parseToolCalls(args.interaction);
+  const status = args.interaction.status ?? "in_progress";
+
+  if (calls.length > 0) {
+    const firstDestructive = calls.find((call) => DESTRUCTIVE_TOOL_IDS.has(call.toolId));
+    if (firstDestructive) {
+      const approval: PendingApproval = {
+        approvalId: randomUUID(),
+        toolCall: firstDestructive,
+        summary: `DexCalc needs your approval before ${firstDestructive.toolId} can run.`,
+      };
+      await saveInteractionState(args.db, args.runId, {
+        interactionId,
+        pendingToolCalls: calls,
+        pendingApproval: approval,
+        providerState: { status, model: args.interaction.model ?? serverConfig.geminiModelId },
+      });
+      await updateRun(args.db, args.runId, { status: "awaiting_approval" });
+      await insertEvent(args.db, args.runId, args.userId, "awaiting_approval", {
+        label: "Waiting for your approval",
+        toolId: firstDestructive.toolId,
+      });
+      return {
+        status: "awaiting_approval",
+        toolRequests: [],
+        approval: {
+          approvalId: approval.approvalId,
+          toolCallId: firstDestructive.toolCallId,
+          name: firstDestructive.toolId,
+          arguments: firstDestructive.arguments,
+          summary: approval.summary,
+        },
+        assistant: null,
+        events: [{ type: "awaiting_approval", label: "Waiting for your approval" }],
+        interactionId,
+      };
+    }
+
+    await saveInteractionState(args.db, args.runId, {
+      interactionId,
+      pendingToolCalls: calls,
+      pendingApproval: null,
+      providerState: { status, model: args.interaction.model ?? serverConfig.geminiModelId },
+    });
+    await updateRun(args.db, args.runId, { status: "awaiting_tool" });
+    return {
+      status: "awaiting_tool",
+      toolRequests: calls.map(toToolRequest),
+      approval: null,
+      assistant: null,
+      events: [],
+      interactionId,
+    };
+  }
+
+  if (status === "completed") {
+    const text = extractText(args.interaction);
+    const assistant: JsonObject = {
+      blocks: [{ kind: "text", text: text || "Your request is complete." }],
+    };
+    await saveInteractionState(args.db, args.runId, {
+      interactionId,
+      pendingToolCalls: [],
+      pendingApproval: null,
+      providerState: { status, usage: args.interaction.usage ?? {} },
+    });
+    await saveAssistantMessage(args.db, args.threadId, args.userId, assistant);
+    await updateRun(args.db, args.runId, {
+      status: "completed",
+      response: assistant,
+      error: null,
+      completed_at: new Date().toISOString(),
+    });
+    await args.db.from("agent_threads").update({ updated_at: new Date().toISOString() }).eq("id", args.threadId);
+    await insertEvent(args.db, args.runId, args.userId, "completed", { label: "Completed" });
+    return {
+      status: "completed",
+      toolRequests: [],
+      approval: null,
+      assistant,
+      events: [{ type: "completed", label: "Completed" }],
+      interactionId,
+    };
+  }
+
+  if (status === "failed" || status === "cancelled") {
+    const terminalStatus: RunStatus = status;
+    const message = status === "failed" ? "The AI service could not complete this request." : "This run was cancelled.";
+    await updateRun(args.db, args.runId, {
+      status: terminalStatus,
+      error: { code: `GEMINI_${status.toUpperCase()}`, message },
+      completed_at: new Date().toISOString(),
+    });
+    await insertEvent(args.db, args.runId, args.userId, terminalStatus, { label: message });
+    return {
+      status: terminalStatus,
+      toolRequests: [],
+      approval: null,
+      assistant: null,
+      events: [{ type: terminalStatus, label: message }],
+      interactionId,
+    };
+  }
+
+  await saveInteractionState(args.db, args.runId, {
+    interactionId,
+    pendingToolCalls: [],
+    pendingApproval: null,
+    providerState: { status, model: args.interaction.model ?? serverConfig.geminiModelId },
+  });
+  await updateRun(args.db, args.runId, { status: "running" });
+  return {
+    status: "running",
+    toolRequests: [],
+    approval: null,
+    assistant: null,
+    events: [],
+    interactionId,
+  };
+}
+
+export async function submitToolResults(args: {
+  db: ReturnType<typeof createSupabaseAdminClient>;
+  run: JsonObject;
+  userId: string;
+  runId: string;
+  toolResults: Array<JsonObject>;
+  clientContext?: unknown;
+}): Promise<ProcessInteractionResult> {
+  const state = await getInteractionState(args.db, args.runId);
+  if (!state || typeof state.provider_interaction_id !== "string") {
+    throw new Error("AGENT_INTERACTION_NOT_FOUND");
+  }
+  const pending = Array.isArray(state.pending_tool_calls)
+    ? state.pending_tool_calls.filter(isRecord) as unknown as PendingAndroidTool[]
+    : [];
+  const resultSteps: Array<JsonObject> = [];
+  const seen = new Set<string>();
+
+  for (const result of args.toolResults) {
+    const callId = typeof result.toolCallId === "string" ? result.toolCallId : "";
+    const pendingCall = pending.find((call) => call.toolCallId === callId);
+    if (!pendingCall || seen.has(callId)) throw new Error("TOOL_RESULT_NOT_MATCHED_TO_PENDING_CALL");
+    if (result.name !== pendingCall.toolId) throw new Error("TOOL_RESULT_NAME_MISMATCH");
+    const ok = result.ok === true;
+    const output = result.output ?? result.error ?? (ok ? {} : "The device tool failed.");
+    resultSteps.push({
+      type: "function_result",
+      call_id: callId,
+      name: TOOL_CALL_NAME,
+      is_error: !ok,
+      result: {
+        tool_id: pendingCall.toolId,
+        ok,
+        output,
+      },
+    });
+    seen.add(callId);
+
+    await args.db.from("agent_messages").insert({
+      thread_id: args.run.thread_id,
+      user_id: args.userId,
+      role: "tool",
+      content: {
+        toolCallId: callId,
+        toolId: pendingCall.toolId,
+        ok,
+        output,
+      },
+    });
+    await insertEvent(args.db, args.runId, args.userId, "tool_completed", {
+      toolId: pendingCall.toolId,
+      ok,
+    });
+  }
+
+  if (resultSteps.length !== pending.length) {
+    throw new Error("ALL_PENDING_TOOL_RESULTS_REQUIRED");
+  }
+
+  await updateRun(args.db, args.runId, { status: "running" });
+  const interaction = await createGeminiInteraction({
+    previousInteractionId: state.provider_interaction_id,
+    functionResults: resultSteps,
+    clientContext: args.clientContext,
+  });
+  return processInteraction({
+    db: args.db,
+    interaction,
+    runId: args.runId,
+    threadId: String(args.run.thread_id),
+    userId: args.userId,
+    clientContext: args.clientContext,
+  });
+}
+
+export async function submitApproval(args: {
+  db: ReturnType<typeof createSupabaseAdminClient>;
+  run: JsonObject;
+  userId: string;
+  runId: string;
+  approvalId: string;
+  approved: boolean;
+  clientContext?: unknown;
+}): Promise<ProcessInteractionResult> {
+  const state = await getInteractionState(args.db, args.runId);
+  if (!state || !isRecord(state.pending_approval)) throw new Error("NO_PENDING_APPROVAL");
+  const pendingApproval = state.pending_approval as unknown as PendingApproval;
+  if (pendingApproval.approvalId !== args.approvalId) throw new Error("APPROVAL_ID_MISMATCH");
+
+  if (args.approved) {
+    const pending = Array.isArray(state.pending_tool_calls)
+      ? state.pending_tool_calls.filter(isRecord) as unknown as PendingAndroidTool[]
+      : [];
+    const call = pending.find((item) => item.toolCallId === pendingApproval.toolCall.toolCallId);
+    if (!call) throw new Error("APPROVED_TOOL_CALL_NOT_FOUND");
+    const remaining = pending.filter((item) => item.toolCallId !== call.toolCallId);
+    await saveInteractionState(args.db, args.runId, {
+      interactionId: typeof state.provider_interaction_id === "string" ? state.provider_interaction_id : null,
+      pendingToolCalls: [call, ...remaining],
+      pendingApproval: null,
+      providerState: { ...(isRecord(state.provider_state) ? state.provider_state : {}), approvedAt: new Date().toISOString() },
+    });
+    await updateRun(args.db, args.runId, { status: "awaiting_tool" });
+    await insertEvent(args.db, args.runId, args.userId, "tool_started", {
+      toolId: call.toolId,
+      approvalGranted: true,
+    });
+    return {
+      status: "awaiting_tool",
+      toolRequests: [toToolRequest(call)],
+      approval: null,
+      assistant: null,
+      events: [{ type: "tool_started", label: "Approved; ready to execute", toolId: call.toolId }],
+      interactionId: typeof state.provider_interaction_id === "string" ? state.provider_interaction_id : null,
+    };
+  }
+
+  const call = pendingApproval.toolCall;
+  const resultSteps = [{
+    type: "function_result",
+    call_id: call.toolCallId,
+    name: TOOL_CALL_NAME,
+    is_error: true,
+    result: { tool_id: call.toolId, ok: false, output: "The user declined this action." },
+  }];
+  await saveInteractionState(args.db, args.runId, {
+    interactionId: typeof state.provider_interaction_id === "string" ? state.provider_interaction_id : null,
+    pendingToolCalls: [],
+    pendingApproval: null,
+    providerState: { ...(isRecord(state.provider_state) ? state.provider_state : {}), approvalDeclinedAt: new Date().toISOString() },
+  });
+  const interaction = await createGeminiInteraction({
+    previousInteractionId: String(state.provider_interaction_id),
+    functionResults: resultSteps,
+    clientContext: args.clientContext,
+  });
+  return processInteraction({
+    db: args.db,
+    interaction,
+    runId: args.runId,
+    threadId: String(args.run.thread_id),
+    userId: args.userId,
+    clientContext: args.clientContext,
+  });
+}
+
+export async function handleAgentAuth(
+  req: VercelRequest,
+  res: VercelResponse,
+): Promise<AgentRequestContext | null> {
+  return requireAgentContext(req, res);
+}
+
+export async function ensureThread(
+  db: SupabaseClient,
+  userId: string,
+  threadId: unknown,
+  firstMessage: string,
+): Promise<{ id: string } | null> {
+  if (typeof threadId === "string" && threadId.length > 0) {
+    const { data, error } = await db.from("agent_threads").select("id")
+      .eq("id", threadId).eq("user_id", userId).maybeSingle();
+    if (error) throw new Error(`THREAD_READ_FAILED: ${error.message}`);
+    return data ? { id: String(data.id) } : null;
+  }
+  const title = firstMessage.replace(/\s+/g, " ").slice(0, 72) || "New conversation";
+  const { data, error } = await db.from("agent_threads").insert({
+    user_id: userId,
+    title,
+  }).select("id").single();
+  if (error || !data) throw new Error(`THREAD_CREATE_FAILED: ${error?.message ?? "No thread returned"}`);
+  return { id: String(data.id) };
+}
+
+export async function beginRun(args: {
+  db: ReturnType<typeof createSupabaseAdminClient>;
+  userId: string;
+  threadId: string;
+  message: string;
+}): Promise<string> {
+  const { data, error } = await args.db.from("agent_runs").insert({
+    thread_id: args.threadId,
+    user_id: args.userId,
+    status: "planning",
+  }).select("id").single();
+  if (error || !data) throw new Error(`AGENT_RUN_CREATE_FAILED: ${error?.message ?? "No run returned"}`);
+  const runId = String(data.id);
+  const { error: stateError } = await args.db.schema("private").from("agent_run_state").insert({
+    run_id: runId,
+    provider: "gemini",
+    pending_tool_calls: [],
+  });
+  if (stateError) throw new Error(`AGENT_STATE_CREATE_FAILED: ${stateError.message}`);
+  const { error: messageError } = await args.db.from("agent_messages").insert({
+    thread_id: args.threadId,
+    user_id: args.userId,
+    role: "user",
+    content: { text: args.message },
+  });
+  if (messageError) throw new Error(`AGENT_USER_MESSAGE_WRITE_FAILED: ${messageError.message}`);
+  await insertEvent(args.db, runId, args.userId, "planning", { label: "Planning your request" });
+  return runId;
+}
+
+export function successEnvelope(
+  threadId: string,
+  runId: string,
+  result: ProcessInteractionResult,
+): JsonObject {
+  return {
+    ok: true,
+    threadId,
+    runId,
+    status: result.status,
+    events: result.events,
+    assistant: result.assistant,
+    toolRequests: result.toolRequests,
+    approval: result.approval,
+  };
+}
+
+export async function failRunSafely(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  userId: string,
+  error: unknown,
+): Promise<void> {
+  try {
+    await writeInteractionFailure(db, runId, userId, error);
+  } catch {
+    // Preserve the original failure; callers still return a safe request error.
+  }
+}
+
+export function validUuid(value: unknown): value is string {
+  return typeof value === "string"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+export const knownToolIds = ANDROID_TOOL_IDS;
