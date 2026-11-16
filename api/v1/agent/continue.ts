@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   getBody,
   getOwnedRun,
+  getRunEvents,
   handleAgentAuth,
   isRecord,
   requireGeminiConfig,
@@ -55,7 +56,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       clientContext: body.clientContext,
     });
     res.setHeader("Cache-Control", "private, no-store");
-    res.status(200).json(successEnvelope(String(run.thread_id), runId, result));
+    const envelope = successEnvelope(String(run.thread_id), runId, result);
+    envelope.events = await getRunEvents(context.db, runId, context.user.id);
+    res.status(200).json(envelope);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message.includes("TOOL_RESULT") || message.includes("PENDING_TOOL")) {
