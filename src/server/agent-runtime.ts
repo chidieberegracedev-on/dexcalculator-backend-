@@ -566,10 +566,13 @@ export async function submitToolResults(args: {
           summary: approval.summary,
         },
         assistant: null,
-        events: resultSteps.map((step) => ({
-          type: "tool_completed",
-          toolCallId: step.call_id,
-        })).concat([{ type: "awaiting_approval", label: "Waiting for your approval" }]),
+        events: [
+          ...resultSteps.map((step) => ({
+            type: "tool_completed",
+            toolCallId: step.call_id,
+          })),
+          { type: "awaiting_approval", label: "Waiting for your approval" },
+        ],
         interactionId: state.provider_interaction_id,
       };
     }
