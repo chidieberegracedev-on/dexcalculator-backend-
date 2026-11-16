@@ -43,6 +43,9 @@ export default async function handler(
   res.setHeader("Cache-Control", "no-store");
   res.status(ready ? 200 : 503).json({
     ok: ready,
+    status: ready ? "ok" : "degraded",
+    region: "dub1",
+    version: "0.1.0",
     service: "dexcalc-backend",
     environment: serverConfig.appEnv,
     checks: {
@@ -51,6 +54,7 @@ export default async function handler(
       geminiConfigured,
     },
     missingEnvironment: missing,
-    timestamp: new Date().toISOString(),
+    timestamp: Date.now(),
+    timestampIso: new Date().toISOString(),
   });
 }
