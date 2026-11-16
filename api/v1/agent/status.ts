@@ -3,6 +3,7 @@ import {
   getGeminiInteraction,
   getInteractionState,
   getOwnedRun,
+  getRunEvents,
   handleAgentAuth,
   insertAgentRunEvent,
   isRecord,
@@ -109,18 +110,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       });
     }
 
-    const { data: eventRows } = await context.db.from("agent_run_events")
-      .select("id,event_type,payload,created_at")
-      .eq("run_id", runId)
-      .eq("user_id", context.user.id)
-      .order("id", { ascending: true })
-      .limit(50);
-    const events = (eventRows ?? []).map((row) => ({
-      id: row.id,
-      type: row.event_type,
-      ...(isRecord(row.payload) ? row.payload : {}),
-      createdAt: row.created_at,
-    }));
+    const events = await getRunEvents(context.db, runId, context.user.id);
     res.setHeader("Cache-Control", "private, no-store");
     res.status(200).json({
       ok: true,
