@@ -855,7 +855,9 @@ export function successEnvelope(
   return {
     ok: true,
     threadId,
+    conversationId: threadId,
     runId,
+    interactionId: result.interactionId,
     status: result.status,
     events: result.events,
     assistant: result.assistant,
