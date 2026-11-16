@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   getBody,
   getOwnedRun,
+  getRunEvents,
   handleAgentAuth,
   requireGeminiConfig,
   sendError,
@@ -50,7 +51,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       clientContext: body.clientContext,
     });
     res.setHeader("Cache-Control", "private, no-store");
-    res.status(200).json(successEnvelope(String(run.thread_id), body.runId, result));
+    const envelope = successEnvelope(String(run.thread_id), body.runId, result);
+    envelope.events = await getRunEvents(context.db, body.runId, context.user.id);
+    res.status(200).json(envelope);
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message.includes("APPROVAL") || message.includes("PENDING_APPROVAL")) {
