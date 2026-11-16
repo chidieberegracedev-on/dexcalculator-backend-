@@ -50,6 +50,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       runId,
       userId: context.user.id,
       toolResults,
+      interactionId: typeof body.interactionId === "string" ? body.interactionId : undefined,
       clientContext: body.clientContext,
     });
     res.setHeader("Cache-Control", "private, no-store");
