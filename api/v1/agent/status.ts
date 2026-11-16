@@ -4,7 +4,10 @@ import {
   getInteractionState,
   getOwnedRun,
   getRunEvents,
+  getThreadMessages,
   handleAgentAuth,
+  toAndroidRunStatus,
+  toApprovalRequest,
   insertAgentRunEvent,
   isRecord,
   processInteraction,
@@ -39,7 +42,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     let envelope = {
-      status: String(run.status),
+      status: toAndroidRunStatus(String(run.status)),
       interactionId: null as string | null,
       events: [] as Array<Record<string, unknown>>,
       assistant: (run.response ?? null) as Record<string, unknown> | null,
@@ -60,7 +63,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           clientContext: isRecord(state?.provider_state) ? state.provider_state.clientContext : undefined,
         });
         envelope = {
-          status: processed.status,
+          status: toAndroidRunStatus(processed.status),
           interactionId: processed.interactionId,
           events: processed.events,
           assistant: processed.assistant,
@@ -123,6 +126,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       assistant: envelope.assistant,
       toolRequests: envelope.toolRequests,
       pendingToolRequests: envelope.toolRequests,
+      pendingApprovals: envelope.approval ? [toApprovalRequest(envelope.approval, runId)] : [],
+      activeSkills: [],
+      messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id),
+      structuredResponse: envelope.assistant,
+      errorCode: isRecord(run.error) && typeof run.error.code === "string" ? run.error.code : null,
+      errorMessage: isRecord(run.error) && typeof run.error.message === "string" ? run.error.message : null,
+      updatedAt: Date.parse(String(run.updated_at)) || Date.now(),
       approval: envelope.approval,
     });
   } catch {
