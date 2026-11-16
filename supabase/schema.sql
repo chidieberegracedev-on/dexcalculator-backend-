@@ -4,8 +4,6 @@
 
 create extension if not exists pgcrypto;
 
-create schema if not exists private;
-
 create table if not exists public.agent_threads (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -87,7 +85,7 @@ create index if not exists agent_usage_user_period_idx
 
 -- Provider interaction IDs, pending tool call payloads and other orchestration
 -- state must not be available through the public Supabase Data API.
-create table if not exists private.agent_run_state (
+create table if not exists public.agent_run_state (
   run_id uuid primary key references public.agent_runs(id) on delete cascade,
   provider text not null default 'gemini',
   provider_interaction_id text,
@@ -102,7 +100,7 @@ alter table public.agent_messages enable row level security;
 alter table public.agent_runs enable row level security;
 alter table public.agent_run_events enable row level security;
 alter table public.agent_usage enable row level security;
-alter table private.agent_run_state enable row level security;
+alter table public.agent_run_state enable row level security;
 
 -- Users may read their own cloud agent history. All writes go through the
 -- authenticated Vercel API and its server-only database credential.
@@ -122,8 +120,7 @@ grant all on public.agent_messages to service_role;
 grant all on public.agent_runs to service_role;
 grant all on public.agent_run_events to service_role;
 grant all on public.agent_usage to service_role;
-grant usage on schema private to service_role;
-grant all on private.agent_run_state to service_role;
+grant all on public.agent_run_state to service_role;
 grant usage, select on sequence public.agent_run_events_id_seq to service_role;
 
 drop policy if exists agent_threads_read_own on public.agent_threads;
@@ -151,7 +148,5 @@ create policy agent_usage_read_own on public.agent_usage
   for select to authenticated
   using ((select auth.uid()) = user_id);
 
-comment on schema private is
-  'Internal DexCalc backend state; not exposed through the Supabase Data API.';
-comment on table private.agent_run_state is
-  'Gemini interaction and pending-action state. Server-only.';
+comment on table public.agent_run_state is
+  'Gemini interaction and pending-action state. Server-only; client roles have no table privileges.';
