@@ -1,10 +1,11 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { getMissingEnvironment, serverConfig } from "../src/server/config.js";
+import { createSupabaseAdminClient } from "../src/server/supabase-admin.js";
 
-export default function handler(
+export default async function handler(
   req: VercelRequest,
   res: VercelResponse,
-): void {
+): Promise<void> {
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
     res.status(405).json({
@@ -15,16 +16,39 @@ export default function handler(
   }
 
   const missing = getMissingEnvironment();
-  const configured = missing.length === 0;
+  const supabaseConfigured = Boolean(
+    serverConfig.supabaseUrl
+      && serverConfig.supabasePublishableKey
+      && serverConfig.supabaseSecretKey,
+  );
+  const geminiConfigured = Boolean(
+    serverConfig.geminiApiKey && serverConfig.geminiModelId,
+  );
+
+  let supabaseReachable = false;
+  if (supabaseConfigured) {
+    try {
+      const { error } = await createSupabaseAdminClient()
+        .from("agent_threads")
+        .select("id", { head: true, count: "exact" })
+        .limit(1);
+      supabaseReachable = !error;
+    } catch {
+      supabaseReachable = false;
+    }
+  }
+
+  const ready = missing.length === 0 && supabaseReachable;
 
   res.setHeader("Cache-Control", "no-store");
-  res.status(configured ? 200 : 503).json({
-    ok: configured,
+  res.status(ready ? 200 : 503).json({
+    ok: ready,
     service: "dexcalc-backend",
     environment: serverConfig.appEnv,
     checks: {
-      supabase: Boolean(serverConfig.supabaseUrl && serverConfig.supabasePublishableKey && serverConfig.supabaseSecretKey),
-      gemini: Boolean(serverConfig.geminiApiKey && serverConfig.geminiModelId),
+      supabaseConfigured,
+      supabaseReachable,
+      geminiConfigured,
     },
     missingEnvironment: missing,
     timestamp: new Date().toISOString(),
