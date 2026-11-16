@@ -107,8 +107,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           name: toolId,
           toolId,
           arguments: call.arguments,
+          idempotencyKey: call.toolCallId,
           requiresApproval,
           riskClass,
+          reason: requiresApproval ? "This operation permanently deletes local DexCalc data and requires your confirmation." : undefined,
         };
       });
     }
