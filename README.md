@@ -39,7 +39,7 @@ Vercel is the API host. Supabase is the identity and data layer. The backend doe
 
 The repository is initialized with strict TypeScript settings, Vercel region configuration, a server-only environment configuration module, and `GET /api/health`.
 
-The live DexCalc Supabase project could not yet be created because the connected Supabase organization has reached its two-active-free-project limit. Do not point this backend at the Studio AI or Up Skills project. Once a dedicated DexCalc project is available, add its credentials to Vercel and apply the versioned database schema before enabling agent endpoints.
+The dedicated DexCalc Supabase project is provisioned and healthy in Ireland (eu-west-1): `acazxzptrsqavutyhwlc`. The initial agent schema has been applied and verified. Studio Ai is paused; do not connect this backend to Studio Ai or Up Skills.
 
 ## Environment variables
 
@@ -47,8 +47,8 @@ Configure these in **Vercel → Project → Settings → Environment Variables**
 
 | Name | Purpose |
 |---|---|
-| `SUPABASE_URL` | Dedicated DexCalc Supabase project URL |
-| `SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key used to verify user sessions |\n| `SUPABASE_SECRET_KEY` | Server-only Supabase secret key for backend writes; never expose to Android |
+| `SUPABASE_URL` | `https://acazxzptrsqavutyhwlc.supabase.co` |
+| `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_sYRQDs8tkpo9OhQ7jy2Icw_i0pG8dDa` (safe public key; does not authenticate a user) |\n| `SUPABASE_SECRET_KEY` | Server-only Supabase secret key for backend writes; never expose to Android |
 | `GEMINI_API_KEY` | Secret Gemini API key, server-side only |
 | `GEMINI_MODEL_ID` | Confirmed Gemini API model ID |
 | `DEXCALC_APP_ENV` | Optional environment label |
