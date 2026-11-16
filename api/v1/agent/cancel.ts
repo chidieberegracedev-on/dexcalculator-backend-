@@ -1,0 +1,77 @@
+import type { VercelRequest, VercelResponse } from "@vercel/node";
+import {
+  cancelGeminiInteraction,
+  getBody,
+  getInteractionState,
+  getOwnedRun,
+  handleAgentAuth,
+  insertAgentRunEvent,
+  sendError,
+  updateAgentRun,
+  validUuid,
+} from "../../../src/server/agent-runtime.js";
+
+export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use POST.");
+    return;
+  }
+
+  const context = await handleAgentAuth(req, res);
+  if (!context) return;
+
+  const body = getBody(req);
+  if (!validUuid(body.runId)) {
+    sendError(res, 400, "INVALID_RUN_ID", "A valid runId is required.");
+    return;
+  }
+
+  try {
+    const run = await getOwnedRun(context.db, body.runId, context.user.id);
+    if (!run) {
+      sendError(res, 404, "RUN_NOT_FOUND", "The requested agent run was not found.");
+      return;
+    }
+    if (["completed", "failed", "cancelled"].includes(String(run.status))) {
+      res.status(200).json({
+        ok: true,
+        threadId: run.thread_id,
+        runId: body.runId,
+        status: run.status,
+        events: [],
+        assistant: run.response ?? null,
+        toolRequests: [],
+        approval: null,
+      });
+      return;
+    }
+
+    const state = await getInteractionState(context.db, body.runId);
+    const interactionId = state?.provider_interaction_id;
+    if (typeof interactionId === "string") {
+      try { await cancelGeminiInteraction(interactionId); } catch { /* may already be terminal */ }
+    }
+
+    await updateAgentRun(context.db, body.runId, {
+      status: "cancelled",
+      completed_at: new Date().toISOString(),
+    });
+    await insertAgentRunEvent(context.db, body.runId, context.user.id, "cancelled", {
+      label: "Cancelled by user",
+    });
+    res.setHeader("Cache-Control", "private, no-store");
+    res.status(200).json({
+      ok: true,
+      threadId: run.thread_id,
+      runId: body.runId,
+      status: "cancelled",
+      events: [{ type: "cancelled", label: "Cancelled by user" }],
+      assistant: null,
+      toolRequests: [],
+      approval: null,
+    });
+  } catch {
+    sendError(res, 502, "AGENT_CANCEL_FAILED", "DexCalc Agent could not cancel this run.");
+  }
+}
