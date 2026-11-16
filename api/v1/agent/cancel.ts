@@ -59,6 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     });
     await insertAgentRunEvent(context.db, body.runId, context.user.id, "cancelled", {
       label: "Cancelled by user",
+      reason: typeof body.reason === "string" ? body.reason.slice(0, 300) : undefined,
     });
     res.setHeader("Cache-Control", "private, no-store");
     res.status(200).json({
