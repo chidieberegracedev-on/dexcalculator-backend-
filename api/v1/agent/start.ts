@@ -24,7 +24,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   if (!requireGeminiConfig(res)) return;
 
   const body = getBody(req);
-  const message = typeof body.message === "string" ? body.message.trim() : "";
+  const rawMessage = typeof body.prompt === "string" ? body.prompt : body.message;
+  const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
   if (!message || message.length > 8000) {
     sendError(res, 400, "INVALID_MESSAGE", "Message is required and must be 8,000 characters or fewer.");
     return;
@@ -32,7 +33,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   let runId: string | null = null;
   try {
-    const threadIdInput = body.threadId ?? null;
+    const threadIdInput = body.conversationId ?? body.threadId ?? null;
     const thread = await ensureThread(context.db, context.user.id, threadIdInput, message);
     if (!thread) {
       sendError(res, 404, "THREAD_NOT_FOUND", "The requested conversation was not found.");
