@@ -39,6 +39,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     let envelope = {
       status: String(run.status),
+      interactionId: null as string | null,
       events: [] as Array<Record<string, unknown>>,
       assistant: (run.response ?? null) as Record<string, unknown> | null,
       toolRequests: [] as Array<Record<string, unknown>>,
@@ -59,6 +60,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         });
         envelope = {
           status: processed.status,
+          interactionId: processed.interactionId,
           events: processed.events,
           assistant: processed.assistant,
           toolRequests: processed.toolRequests,
@@ -70,6 +72,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const pending = Array.isArray(state?.pending_tool_calls)
         ? state.pending_tool_calls.filter(isRecord)
         : [];
+      envelope.interactionId = typeof state?.provider_interaction_id === "string"
+        ? state.provider_interaction_id : null;
       const approval = isRecord(state?.pending_approval) ? state.pending_approval : null;
       if (approval && isRecord(approval.toolCall)) {
         const call = approval.toolCall;
@@ -121,7 +125,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(200).json({
       ok: true,
       threadId: run.thread_id,
+      conversationId: run.thread_id,
       runId,
+      interactionId: envelope.interactionId,
       status: envelope.status,
       events,
       assistant: envelope.assistant,
