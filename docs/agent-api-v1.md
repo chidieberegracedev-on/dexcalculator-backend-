@@ -30,7 +30,7 @@ This is the integration contract between the Android app and the Vercel backend.
 
 ## GET /api/health
 
-No user token required. Returns service readiness only. Must not reveal secrets or secret values.
+No user token required. Returns service readiness with Android DTO fields `status`, `region`, `version` and millisecond epoch `timestamp`. Must not reveal secrets or secret values.
 
 ## GET /api/v1/agent/skills
 
@@ -118,7 +118,7 @@ The backend returns both `toolRequests` and the Android DTO alias `pendingToolRe
 
 Returns one or more Android-local tool results to the model and continues the same run.
 
-The Android DTO must include the current Gemini `interactionId`; the backend requires it and verifies it matches the pending interaction.
+The Android DTO permits a nullable `interactionId`; when supplied, the backend verifies it matches the pending interaction. A non-empty `toolResults` array is required to continue.
 
 Request:
 ```json
@@ -139,7 +139,7 @@ Request:
 }
 ```
 
-Response uses the same run envelope as `agent/start`: status, new events, next toolRequests, optional approval, and final assistant response.
+Response uses Android's `AgentRun` DTO fields: `runId`, `status`, `interactionId`, `events`, `pendingToolRequests`, `pendingApprovals`, `messages`, and `structuredResponse`. Legacy aliases remain additive during migration.
 
 Do not mark a tool as completed until Android reports the real result.
 
