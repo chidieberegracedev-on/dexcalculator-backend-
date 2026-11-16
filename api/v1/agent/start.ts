@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   failRunSafely,
   getBody,
+  getRunEvents,
   handleAgentAuth,
   ensureThread,
   beginRun,
@@ -62,7 +63,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     });
 
     res.setHeader("Cache-Control", "private, no-store");
-    res.status(200).json(successEnvelope(thread.id, runId, result));
+    const envelope = successEnvelope(thread.id, runId, result);
+    envelope.events = await getRunEvents(context.db, runId, context.user.id);
+    res.status(200).json(envelope);
   } catch (error) {
     if (runId) await failRunSafely(context.db, runId, context.user.id, error);
     sendError(res, 502, "AGENT_START_FAILED", "DexCalc Agent could not start this request. Please try again.");
