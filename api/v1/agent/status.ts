@@ -55,6 +55,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           runId,
           threadId: String(run.thread_id),
           userId: context.user.id,
+          clientContext: isRecord(state?.provider_state) ? state.provider_state.clientContext : undefined,
         });
         envelope = {
           status: processed.status,
