@@ -360,6 +360,32 @@ export async function getInteractionState(
   return isRecord(data) ? data : null;
 }
 
+export async function getLatestThreadInteraction(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  threadId: string,
+  userId: string,
+): Promise<string | null> {
+  const { data: latestRun, error: runError } = await db.from("agent_runs")
+    .select("id")
+    .eq("thread_id", threadId)
+    .eq("user_id", userId)
+    .eq("status", "completed")
+    .order("completed_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (runError) throw new Error(`AGENT_THREAD_CONTEXT_READ_FAILED: ${runError.message}`);
+  if (!latestRun) return null;
+
+  const { data: state, error: stateError } = await db.from("agent_run_state")
+    .select("provider_interaction_id")
+    .eq("run_id", latestRun.id)
+    .maybeSingle();
+  if (stateError) throw new Error(`AGENT_THREAD_STATE_READ_FAILED: ${stateError.message}`);
+  return typeof state?.provider_interaction_id === "string"
+    ? state.provider_interaction_id
+    : null;
+}
+
 export async function getOwnedRun(
   db: ReturnType<typeof createSupabaseAdminClient>,
   runId: string,
