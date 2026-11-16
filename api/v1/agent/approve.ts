@@ -45,6 +45,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       userId: context.user.id,
       approvalId: body.approvalId,
       approved: body.approved,
+      toolResult: body.toolResult,
+      userNote: typeof body.userNote === "string" ? body.userNote : undefined,
       clientContext: body.clientContext,
     });
     res.setHeader("Cache-Control", "private, no-store");
