@@ -9,6 +9,6 @@ Security properties:
 - Authenticated users can only SELECT rows where `user_id = auth.uid()`.
 - Client roles have no direct INSERT, UPDATE or DELETE privileges.
 - Vercel uses a server-only Supabase secret key for writes after it verifies the caller's JWT.
-- `private.agent_run_state` stores Gemini interaction IDs and pending tool/approval data outside the exposed public schema.
+- `public.agent_run_state` stores Gemini interaction IDs and pending tool/approval data. It has RLS enabled, no client-role privileges or client policies, and is writable only with the server-side secret key.
 
 After applying, run Supabase database advisors and verify cross-user reads are denied, own-user reads succeed, and client-side writes are denied. Enable Realtime only for `public.agent_run_events` after the Android event subscriber is ready.
