@@ -117,6 +117,15 @@ grant select on public.agent_runs to authenticated;
 grant select on public.agent_run_events to authenticated;
 grant select on public.agent_usage to authenticated;
 
+grant all on public.agent_threads to service_role;
+grant all on public.agent_messages to service_role;
+grant all on public.agent_runs to service_role;
+grant all on public.agent_run_events to service_role;
+grant all on public.agent_usage to service_role;
+grant usage on schema private to service_role;
+grant all on private.agent_run_state to service_role;
+grant usage, select on sequence public.agent_run_events_id_seq to service_role;
+
 drop policy if exists agent_threads_read_own on public.agent_threads;
 create policy agent_threads_read_own on public.agent_threads
   for select to authenticated
