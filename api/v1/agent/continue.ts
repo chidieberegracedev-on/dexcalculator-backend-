@@ -26,9 +26,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   const body = getBody(req);
   const runId = body.runId;
-  if (!validUuid(runId) || typeof body.interactionId !== "string" || body.interactionId.length < 1
+  if (!validUuid(runId)
+    || (body.interactionId !== undefined && body.interactionId !== null
+      && (typeof body.interactionId !== "string" || body.interactionId.length < 1))
     || !Array.isArray(body.toolResults) || body.toolResults.length < 1 || body.toolResults.length > 10) {
-    sendError(res, 400, "INVALID_TOOL_RESULTS", "Provide a valid runId, interactionId and between 1 and 10 tool results.");
+    sendError(res, 400, "INVALID_TOOL_RESULTS", "Provide a valid runId and between 1 and 10 tool results.");
     return;
   }
 
@@ -53,7 +55,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       runId,
       userId: context.user.id,
       toolResults,
-      interactionId: body.interactionId,
+      interactionId: typeof body.interactionId === "string" ? body.interactionId : undefined,
       clientContext: body.clientContext,
     });
     res.setHeader("Cache-Control", "private, no-store");
