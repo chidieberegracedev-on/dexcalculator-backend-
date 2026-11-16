@@ -118,7 +118,7 @@ The backend returns both `toolRequests` and the Android DTO alias `pendingToolRe
 
 Returns one or more Android-local tool results to the model and continues the same run.
 
-The Android DTO includes the current Gemini `interactionId`; when supplied, the backend verifies it matches the pending interaction.
+The Android DTO must include the current Gemini `interactionId`; the backend requires it and verifies it matches the pending interaction.
 
 Request:
 ```json
