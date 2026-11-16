@@ -80,13 +80,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           arguments: call.arguments,
           summary: approval.summary,
         };
-      } else {
-        envelope.toolRequests = pending.map((call) => ({
-          toolCallId: call.toolCallId,
-          name: call.toolId,
-          arguments: call.arguments,
-        }));
       }
+      envelope.toolRequests = pending.map((call) => {
+        const toolId = typeof call.toolId === "string" ? call.toolId : "";
+        const requiresApproval = ["plan.delete", "saved.delete", "history.delete", "calendar.delete_item"].includes(toolId);
+        const riskClass = requiresApproval ? "DESTRUCTIVE_OR_SENSITIVE"
+          : ["calc.save", "calc.attach_to_plan", "plan.create", "plan.rename", "plan.add_note",
+            "plan.add_checklist", "plan.add_checklist_item", "plan.toggle_checklist_item",
+            "plan.add_task", "plan.toggle_task", "plan.add_metric", "plan.archive",
+            "saved.recalculate", "saved.rename", "saved.duplicate", "calendar.create_task",
+            "calendar.create_reminder", "calendar.create_event", "calendar.create_financial_date",
+            "calendar.update_schedule", "calendar.complete_item", "calendar.snooze_reminder",
+            "settings.set_theme", "settings.set_currency", "settings.set_tax_country",
+            "device.request_notification_permission"].includes(toolId) ? "REVERSIBLE_WRITE" : "READ_ONLY";
+        return {
+          toolCallId: call.toolCallId,
+          requestId: call.toolCallId,
+          name: toolId,
+          toolId,
+          arguments: call.arguments,
+          requiresApproval,
+          riskClass,
+        };
+      });
     }
 
     const { data: eventRows } = await context.db.from("agent_run_events")
@@ -110,6 +126,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       events,
       assistant: envelope.assistant,
       toolRequests: envelope.toolRequests,
+      pendingToolRequests: envelope.toolRequests,
       approval: envelope.approval,
     });
   } catch {
