@@ -73,11 +73,11 @@ Request:
     "availableToolIds": ["app.navigate", "calc.run", "plan.create"]
   },
   "deviceCapabilities": [
-    "calculator.run",
-    "plans.read",
-    "plans.create",
-    "calendar.read",
-    "calendar.create"
+    "calc.run",
+    "plan.list",
+    "plan.create",
+    "calendar.list_upcoming",
+    "calendar.create_task"
   ]
 }
 ```
@@ -101,7 +101,7 @@ Response (illustrative):
   "toolRequests": [
     {
       "toolCallId": "call-id",
-      "name": "plans.create",
+      "name": "plan.create",
       "arguments": {
         "title": "Save ₦500,000 in six months"
       }
@@ -128,7 +128,7 @@ Request:
   "toolResults": [
     {
       "toolCallId": "call-id",
-      "name": "plans.create",
+      "name": "plan.create",
       "ok": true,
       "output": {
         "planId": "local-room-id",
