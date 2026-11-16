@@ -280,6 +280,27 @@ async function insertEvent(
   if (error) throw new Error(`AGENT_EVENT_WRITE_FAILED: ${error.message}`);
 }
 
+/** Return persisted timeline rows so Android can merge events deterministically by ID. */
+export async function getRunEvents(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  userId: string,
+): Promise<JsonObject[]> {
+  const { data, error } = await db.from("agent_run_events")
+    .select("id,event_type,payload,created_at")
+    .eq("run_id", runId)
+    .eq("user_id", userId)
+    .order("id", { ascending: true })
+    .limit(50);
+  if (error) throw new Error(`AGENT_EVENT_READ_FAILED: ${error.message}`);
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    type: row.event_type,
+    ...(isRecord(row.payload) ? row.payload : {}),
+    createdAt: row.created_at,
+  }));
+}
+
 async function updateRun(
   db: ReturnType<typeof createSupabaseAdminClient>,
   runId: string,
@@ -577,18 +598,24 @@ export async function submitToolResults(args: {
   const seen = new Set<string>();
 
   for (const result of args.toolResults) {
-    const callId = typeof result.toolCallId === "string" ? result.toolCallId : "";
+    const callId = typeof result.toolCallId === "string"
+      ? result.toolCallId
+      : typeof result.requestId === "string" ? result.requestId : "";
     const pendingCall = pending.find((call) => call.toolCallId === callId);
     if (!pendingCall || seen.has(callId)) throw new Error("TOOL_RESULT_NOT_MATCHED_TO_PENDING_CALL");
-    if (result.name !== pendingCall.toolId) throw new Error("TOOL_RESULT_NAME_MISMATCH");
+    const reportedToolId = result.name ?? result.toolId;
+    if (reportedToolId !== pendingCall.toolId) throw new Error("TOOL_RESULT_NAME_MISMATCH");
     const pendingApproval = isRecord(state.pending_approval) ? state.pending_approval : null;
     if (pendingApproval && isRecord(pendingApproval.toolCall)
       && pendingApproval.toolCall.toolCallId === callId
       && pendingApproval.approvalId !== args.approvalId) {
       throw new Error("TOOL_RESULT_REQUIRES_APPROVAL");
     }
-    const ok = result.ok === true;
-    const output = result.output ?? result.error ?? (ok ? {} : "The device tool failed.");
+    const reportedStatus = typeof result.status === "string" ? result.status.toLowerCase() : "";
+    const ok = result.ok === true
+      || ["success", "completed", "deduplicated"].includes(reportedStatus);
+    const output = result.output ?? result.data ?? result.result ?? result.error
+      ?? (ok ? {} : { status: reportedStatus || "failed", message: "The device tool did not complete successfully." });
     resultSteps.push({
       type: "function_result",
       call_id: callId,
