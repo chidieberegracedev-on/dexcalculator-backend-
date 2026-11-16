@@ -7,6 +7,7 @@ import {
   ANDROID_TOOL_IDS,
   createAndroidToolDeclaration,
   DESTRUCTIVE_TOOL_IDS,
+  getToolRiskClass,
   TOOL_CALL_NAME,
   type AndroidToolId,
 } from "./agent-tool-catalog.js";
@@ -259,7 +260,7 @@ function toToolRequest(call: PendingAndroidTool): JsonObject {
     toolId: call.toolId,
     arguments: call.arguments,
     requiresApproval: DESTRUCTIVE_TOOL_IDS.has(call.toolId),
-    riskClass: DESTRUCTIVE_TOOL_IDS.has(call.toolId) ? "DESTRUCTIVE_OR_SENSITIVE" : "DEVICE_VALIDATED",
+    riskClass: getToolRiskClass(call.toolId),
   };
 }
 
@@ -422,7 +423,7 @@ export async function processInteraction(args: {
       });
       return {
         status: "awaiting_approval",
-        toolRequests: [],
+        toolRequests: calls.map(toToolRequest),
         approval: {
           approvalId: approval.approvalId,
           toolCallId: firstDestructive.toolCallId,
@@ -548,6 +549,7 @@ export async function submitToolResults(args: {
   runId: string;
   toolResults: Array<JsonObject>;
   interactionId?: string;
+  approvalId?: string;
   clientContext?: unknown;
 }): Promise<ProcessInteractionResult> {
   const state = await getInteractionState(args.db, args.runId);
@@ -570,6 +572,12 @@ export async function submitToolResults(args: {
     const pendingCall = pending.find((call) => call.toolCallId === callId);
     if (!pendingCall || seen.has(callId)) throw new Error("TOOL_RESULT_NOT_MATCHED_TO_PENDING_CALL");
     if (result.name !== pendingCall.toolId) throw new Error("TOOL_RESULT_NAME_MISMATCH");
+    const pendingApproval = isRecord(state.pending_approval) ? state.pending_approval : null;
+    if (pendingApproval && isRecord(pendingApproval.toolCall)
+      && pendingApproval.toolCall.toolCallId === callId
+      && pendingApproval.approvalId !== args.approvalId) {
+      throw new Error("TOOL_RESULT_REQUIRES_APPROVAL");
+    }
     const ok = result.ok === true;
     const output = result.output ?? result.error ?? (ok ? {} : "The device tool failed.");
     resultSteps.push({
@@ -722,6 +730,7 @@ export async function submitApproval(args: {
         runId: args.runId,
         userId: args.userId,
         interactionId: String(state.provider_interaction_id),
+        approvalId: args.approvalId,
         toolResults: [{ toolCallId: call.toolCallId, name: call.toolId, ok, output }],
         clientContext: args.clientContext ?? (isRecord(state.provider_state) ? state.provider_state.clientContext : undefined),
       });
@@ -776,7 +785,7 @@ export async function submitApproval(args: {
     runId: args.runId,
     threadId: String(args.run.thread_id),
     userId: args.userId,
-    clientContext: args.clientContext,
+    clientContext: args.clientContext ?? (isRecord(state.provider_state) ? state.provider_state.clientContext : undefined),
   });
 }
 
