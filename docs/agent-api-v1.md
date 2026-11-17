@@ -89,7 +89,7 @@ Response (illustrative):
   "threadId": "uuid",
   "conversationId": "uuid",
   "runId": "uuid",
-  "interactionId": "gemini-interaction-id",
+  "interactionId": "openai-response-id",
   "status": "awaiting_tool",
   "events": [
     {
@@ -124,7 +124,7 @@ Request:
 ```json
 {
   "runId": "uuid",
-  "interactionId": "gemini-interaction-id",
+  "interactionId": "openai-response-id",
   "toolResults": [
     {
       "toolCallId": "call-id",
@@ -173,7 +173,7 @@ Cancels a run when possible and persists the terminal status. A cancelled run mu
 
 ## GET /api/v1/agent/status?runId=<uuid>
 
-Returns persisted run status, recent events, any pending local tool request or approval, the current `interactionId` needed for continuation, and the final response when complete. Responses include `threadId` and the Android DTO alias `conversationId`. Android can use this endpoint after process recreation or network reconnection.
+Returns persisted run status, recent events, any pending local tool request or approval, the OpenAI Responses API response ID (`interactionId`) needed for continuation, and the final response when complete. Responses include `threadId` and the Android DTO alias `conversationId`. Android can use this endpoint after process recreation or network reconnection.
 
 ## Structured assistant response
 
