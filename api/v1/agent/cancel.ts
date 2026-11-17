@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
-  cancelGeminiInteraction,
+  cancelOpenAIResponse,
   getBody,
   getInteractionState,
   getOwnedRun,
@@ -64,7 +64,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const state = await getInteractionState(context.db, body.runId);
     const interactionId = state?.provider_interaction_id;
     if (typeof interactionId === "string") {
-      try { await cancelGeminiInteraction(interactionId); } catch { /* may already be terminal */ }
+      try { await cancelOpenAIResponse(interactionId); } catch { /* may already be terminal */ }
     }
 
     await updateAgentRun(context.db, body.runId, {
