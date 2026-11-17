@@ -48,14 +48,14 @@ In **Vercel → DexCalc backend project → Settings → Environment Variables**
 | `SUPABASE_URL` | `https://acazxzptrsqavutyhwlc.supabase.co` |
 | `SUPABASE_PUBLISHABLE_KEY` | The `sb_publishable_...` value from `.env.example` |
 | `SUPABASE_SECRET_KEY` | Create/copy the DexCalc `sb_secret_...` key from Supabase Settings → API Keys |
-| `GEMINI_API_KEY` | The Gemini API key from the Google AI Studio / Gemini API project |
-| `GEMINI_MODEL_ID` | A model ID verified as enabled for that Gemini API key |
+| `OPENAI_API_KEY` | The OpenAI API key from the Google AI Studio / OpenAI API project |
+| `OPENAI_MODEL_ID` | Optional model override; defaults to `gpt-6-luna` |
 | `DEXCALC_APP_ENV` | `production` |
 
 Set these for **Production** and **Preview** environments. Only add them to Development if local backend development requires them.
 
 Security:
-- The Gemini API key and Supabase secret key belong only in Vercel's server-side environment variables.
+- The OpenAI API key and Supabase secret key belong only in Vercel's server-side environment variables.
 - Never commit them to GitHub.
 - Never put them in Android BuildConfig, Gradle resources, source code, logs, or the APK.
 - The Supabase publishable key is designed for client use, but it is still not an authenticated user's access token.
@@ -66,7 +66,7 @@ Security:
 After deployment, Vercel provides a URL such as `https://<deployment>.vercel.app`.
 
 Test:
-1. `GET https://<deployment-domain>/api/health` should return HTTP 200 with `checks.supabaseConfigured=true`, `checks.supabaseReachable=true`, and `checks.geminiConfigured=true`. This actively checks Supabase database connectivity; Gemini key validity is finally proven by a live agent request.
+1. `GET https://<deployment-domain>/api/health` should return HTTP 200 with `checks.supabaseConfigured=true`, `checks.supabaseReachable=true`, and `checks.openaiConfigured=true`. This actively checks Supabase database connectivity; OpenAI key validity is finally proven by a live agent request.
 2. `GET /api/v1/agent/skills` without a user token should return HTTP 401.
 3. Sign in anonymously on Android and call `GET /api/v1/agent/skills` with the Supabase access JWT. It should return HTTP 200 and the skill catalog.
 4. Run a controlled test message that asks for no app mutations first. Confirm a completed response and check the row in `agent_runs`.
@@ -88,6 +88,6 @@ The actual Vercel URL is not known until the user imports and deploys the reposi
 ## 6. Not yet verified
 
 - The backend has passed GitHub TypeScript CI, but it has not yet been deployed to the user's Vercel account.
-- Gemini requests have not been live-tested because the Gemini API key is not configured.
+- OpenAI requests have not been live-tested because the OpenAI API key is not configured.
 - Android DTO compatibility has not been proven because the report upload did not include `AgentModels.kt` or the complete `DEXCALC_AGENT_TOOL_REGISTRY.md`.
 - Physical Android notification sound, permission dialog, and launcher widget pinning remain handset tests.
