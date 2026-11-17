@@ -8,7 +8,7 @@ This is the integration contract between the Android app and the Vercel backend.
 - All agent endpoints require `Authorization: Bearer <Supabase user access token>`.
 - The Supabase publishable key is an app identifier, not user authentication.
 - The backend verifies the token with Supabase Auth on every request.
-- Never send Gemini API keys or Supabase server secret keys from Android.
+- Never send OpenAI API keys or Supabase server secret keys from Android.
 
 ## Common conventions
 
@@ -198,7 +198,7 @@ Android executes:
 
 Vercel executes:
 - JWT verification and request authorization.
-- Gemini API calls and interaction continuation.
+- OpenAI API calls and interaction continuation.
 - Agent run orchestration, usage controls and server-side skill retrieval.
 - Cloud thread/run/message/event persistence.
 - Input validation, policy enforcement and audit metadata.
