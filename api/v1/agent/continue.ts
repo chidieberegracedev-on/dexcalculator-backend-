@@ -6,7 +6,7 @@ import {
   getThreadMessages,
   handleAgentAuth,
   isRecord,
-  requireGeminiConfig,
+  requireOpenAIConfig,
   sendError,
   submitToolResults,
   successEnvelope,
@@ -22,7 +22,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   const context = await handleAgentAuth(req, res);
   if (!context) return;
-  if (!requireGeminiConfig(res)) return;
+  if (!requireOpenAIConfig(res)) return;
 
   const body = getBody(req);
   const runId = body.runId;
