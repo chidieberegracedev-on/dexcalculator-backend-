@@ -21,8 +21,8 @@ export default async function handler(
       && serverConfig.supabasePublishableKey
       && serverConfig.supabaseSecretKey,
   );
-  const geminiConfigured = Boolean(
-    serverConfig.geminiApiKey && serverConfig.geminiModelId,
+  const openaiConfigured = Boolean(
+    serverConfig.openaiApiKey && serverConfig.openaiModelId,
   );
 
   let supabaseReachable = false;
@@ -51,7 +51,7 @@ export default async function handler(
     checks: {
       supabaseConfigured,
       supabaseReachable,
-      geminiConfigured,
+      openaiConfigured,
     },
     missingEnvironment: missing,
     timestamp: Date.now(),
