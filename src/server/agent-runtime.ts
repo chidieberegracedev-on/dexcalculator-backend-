@@ -202,6 +202,561 @@ function buildSystemInstruction(clientContext: unknown): string {
   ].join("\n");
 }
 
+const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
+  "type": "object",
+  "properties": {
+    "summaryText": {
+      "type": "string"
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "heading",
+              "text",
+              "list",
+              "table",
+              "metrics",
+              "chart",
+              "calculation_card",
+              "plan_preview",
+              "schedule_preview",
+              "checklist",
+              "copy_card",
+              "action_buttons",
+              "approval_card",
+              "error"
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ordered": {
+            "type": "boolean"
+          },
+          "tableHeaders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tableRows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "delta": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "isPositive": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "label",
+                "value",
+                "delta",
+                "isPositive"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "chartPoints": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "number"
+                },
+                "secondaryValue": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "label",
+                "value",
+                "secondaryValue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "calculationCard": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "calculatorId": {
+                    "type": "string"
+                  },
+                  "calculatorTitle": {
+                    "type": "string"
+                  },
+                  "primaryLabel": {
+                    "type": "string"
+                  },
+                  "primaryResult": {
+                    "type": "string"
+                  },
+                  "inputsSummary": {
+                    "type": "string"
+                  },
+                  "savedCalculationId": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "supportingMetrics": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        },
+                        "delta": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isPositive": {
+                          "anyOf": [
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "value",
+                        "delta",
+                        "isPositive"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "breakdownRows": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        },
+                        "delta": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isPositive": {
+                          "anyOf": [
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "value",
+                        "delta",
+                        "isPositive"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "calculatorId",
+                  "calculatorTitle",
+                  "primaryLabel",
+                  "primaryResult",
+                  "inputsSummary",
+                  "savedCalculationId",
+                  "supportingMetrics",
+                  "breakdownRows"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planPreview": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "planId": {
+                    "type": "integer"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "planType": {
+                    "type": "string"
+                  },
+                  "completedCount": {
+                    "type": "integer"
+                  },
+                  "totalCount": {
+                    "type": "integer"
+                  },
+                  "progressPercent": {
+                    "type": "integer"
+                  },
+                  "highlights": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "planId",
+                  "title",
+                  "planType",
+                  "completedCount",
+                  "totalCount",
+                  "progressPercent",
+                  "highlights"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schedulePreview": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "scheduleId": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "scheduleType": {
+                    "type": "string"
+                  },
+                  "startAtMillis": {
+                    "type": "integer"
+                  },
+                  "formattedDateTime": {
+                    "type": "string"
+                  },
+                  "recurrenceSummary": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "reminderOffsetMinutes": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "amountFormatted": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "scheduleId",
+                  "title",
+                  "scheduleType",
+                  "startAtMillis",
+                  "formattedDateTime",
+                  "recurrenceSummary",
+                  "reminderOffsetMinutes",
+                  "amountFormatted"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checklistItems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "planId": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "isChecked": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "planId",
+                "text",
+                "isChecked"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "copyText": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "route": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "toolRequest": {
+                  "type": "null"
+                },
+                "isPrimary": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "route",
+                "toolRequest",
+                "isPrimary"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "approvalRequest": {
+            "type": "null"
+          },
+          "errorCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isRecoverable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "title",
+          "subtitle",
+          "body",
+          "items",
+          "ordered",
+          "tableHeaders",
+          "tableRows",
+          "metrics",
+          "chartPoints",
+          "calculationCard",
+          "planPreview",
+          "schedulePreview",
+          "checklistItems",
+          "copyText",
+          "actions",
+          "approvalRequest",
+          "errorCode",
+          "isRecoverable"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "continuationChips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "prompt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "isPartial": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "summaryText",
+    "blocks",
+    "continuationChips",
+    "isPartial"
+  ],
+  "additionalProperties": false
+} as const;
+
 export async function createOpenAIResponse(args: {
   message?: string;
   clientContext?: unknown;
@@ -221,6 +776,15 @@ export async function createOpenAIResponse(args: {
     background: true,
     store: true,
     max_output_tokens: 4096,
+    text: {
+      format: {
+        type: "json_schema",
+        name: "dexcalc_agent_response",
+        strict: true,
+        schema: AGENT_STRUCTURED_RESPONSE_SCHEMA,
+      },
+      verbosity: "low",
+    },
     input: args.functionResults ?? args.message ?? "",
   };
   if (args.previousResponseId) body.previous_response_id = args.previousResponseId;
