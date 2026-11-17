@@ -5,7 +5,7 @@ import {
   getRunEvents,
   getThreadMessages,
   handleAgentAuth,
-  requireGeminiConfig,
+  requireOpenAIConfig,
   sendError,
   submitApproval,
   successEnvelope,
@@ -21,7 +21,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   const context = await handleAgentAuth(req, res);
   if (!context) return;
-  if (!requireGeminiConfig(res)) return;
+  if (!requireOpenAIConfig(res)) return;
 
   const body = getBody(req);
   if (!validUuid(body.runId) || !validUuid(body.approvalId) || typeof body.approved !== "boolean") {
