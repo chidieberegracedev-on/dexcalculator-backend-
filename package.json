@@ -7,7 +7,8 @@
     "node": "22.x"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.0"
