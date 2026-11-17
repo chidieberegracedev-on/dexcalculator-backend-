@@ -59,7 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const interaction = await createOpenAIResponse({
       message,
       clientContext: body.clientContext,
-      previousInteractionId: previousInteractionId ?? undefined,
+      previousResponseId: previousInteractionId ?? undefined,
     });
 
     const result = await processInteraction({
