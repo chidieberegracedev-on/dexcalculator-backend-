@@ -248,7 +248,7 @@ function extractText(response: OpenAIResponse): string {
       }
     }
   }
-  return parts.join("\\n").trim();
+  return parts.join("\n").trim();
 }
 
 function parseToolCalls(
