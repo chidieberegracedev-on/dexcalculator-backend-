@@ -97,6 +97,7 @@ export const ANDROID_TOOL_DECLARATION = {
 export function createAndroidToolDeclaration(availableToolIds: readonly AndroidToolId[]) {
   return {
     ...ANDROID_TOOL_DECLARATION,
+    strict: false,
     parameters: {
       ...ANDROID_TOOL_DECLARATION.parameters,
       properties: {
