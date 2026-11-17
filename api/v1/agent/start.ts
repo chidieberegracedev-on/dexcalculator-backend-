@@ -8,10 +8,10 @@ import {
   handleAgentAuth,
   ensureThread,
   beginRun,
-  createGeminiInteraction,
+  createOpenAIResponse,
   processInteraction,
   successEnvelope,
-  requireGeminiConfig,
+  requireOpenAIConfig,
   sendError,
 } from "../../../src/server/agent-runtime.js";
 
@@ -24,7 +24,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   const context = await handleAgentAuth(req, res);
   if (!context) return;
-  if (!requireGeminiConfig(res)) return;
+  if (!requireOpenAIConfig(res)) return;
 
   const body = getBody(req);
   const rawMessage = typeof body.prompt === "string" ? body.prompt : body.message;
@@ -56,7 +56,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       message,
     });
 
-    const interaction = await createGeminiInteraction({
+    const interaction = await createOpenAIResponse({
       message,
       clientContext: body.clientContext,
       previousInteractionId: previousInteractionId ?? undefined,
