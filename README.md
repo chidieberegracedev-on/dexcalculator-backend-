@@ -13,7 +13,7 @@ DexCalc Android
 Vercel Node.js Functions (Dublin: dub1)
   ├─ Verify Supabase user access token
   ├─ Enforce request limits and user ownership
-  ├─ Orchestrate Gemini Interactions API
+  ├─ Orchestrate OpenAI Responses API
   ├─ Persist threads, runs, messages and events
   └─ Return typed responses / local-tool requests
        ↓
@@ -22,7 +22,7 @@ Supabase (Ireland: eu-west-1)
   ├─ PostgreSQL + RLS
   └─ Realtime run events (enable when the mobile event stream is ready)
 
-Gemini API (server-side key only)
+OpenAI API (server-side key only)
 ```
 
 Vercel is the API host. Supabase is the identity and data layer. The backend does not replace Room or copy the user's whole financial database to the cloud. Android-local actions such as reading or changing Plans, Calendar items, reminders, calculations, alarms and widgets remain on-device and are exposed through an allowlisted tool protocol.
@@ -49,11 +49,11 @@ Configure these in **Vercel → Project → Settings → Environment Variables**
 |---|---|
 | `SUPABASE_URL` | `https://acazxzptrsqavutyhwlc.supabase.co` |
 | `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_sYRQDs8tkpo9OhQ7jy2Icw_i0pG8dDa` (safe public key; does not authenticate a user) |\n| `SUPABASE_SECRET_KEY` | Server-only Supabase secret key for backend writes; never expose to Android |
-| `GEMINI_API_KEY` | Secret Gemini API key, server-side only |
-| `GEMINI_MODEL_ID` | Confirmed Gemini API model ID |
+| `OPENAI_API_KEY` | Secret OpenAI API key, server-side only |
+| `OPENAI_MODEL_ID` | Confirmed OpenAI API model ID |
 | `DEXCALC_APP_ENV` | Optional environment label |
 
-Never commit real environment values. Never put the Gemini API key, Supabase secret key, or service-role key in the Android app, GitHub, or a `NEXT_PUBLIC_*` variable. The client must send a real Supabase user access token in the Authorization header; a publishable key alone does not authenticate a user.
+Never commit real environment values. Never put the OpenAI API key, Supabase secret key, or service-role key in the Android app, GitHub, or a `NEXT_PUBLIC_*` variable. The client must send a real Supabase user access token in the Authorization header; a publishable key alone does not authenticate a user.
 
 ## Deploy on Vercel
 
@@ -67,7 +67,7 @@ Never commit real environment values. Never put the Gemini API key, Supabase sec
 ## Planned API surface
 
 - `GET /api/health` — deployment and environment readiness
-- `POST /api/v1/agent/start` — authenticate, create a run, begin a Gemini interaction
+- `POST /api/v1/agent/start` — authenticate, create a run, begin a OpenAI response
 - `POST /api/v1/agent/continue` — submit Android-local tool results and continue the interaction
 - `POST /api/v1/agent/approve` — accept or reject a consequential operation
 - `POST /api/v1/agent/cancel` — cancel a run
