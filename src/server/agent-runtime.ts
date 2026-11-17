@@ -36,12 +36,15 @@ interface PendingApproval {
   summary: string;
 }
 
-interface Interaction {
+interface OpenAIResponse {
   id?: string;
   status?: string;
-  steps?: Array<Record<string, unknown>>;
+  output?: Array<Record<string, unknown>>;
+  output_text?: string;
   error?: unknown;
   usage?: Record<string, unknown>;
+  model?: string;
+  incomplete_details?: unknown;
   [key: string]: unknown;
 }
 
@@ -111,30 +114,27 @@ export async function requireAgentContext(
   }
 }
 
-export function requireGeminiConfig(res: VercelResponse): boolean {
-  if (!serverConfig.geminiApiKey || !serverConfig.geminiModelId) {
-    sendError(res, 503, "AI_NOT_CONFIGURED", "The AI service is not configured yet.");
+export function requireOpenAIConfig(res: VercelResponse): boolean {
+  if (!serverConfig.openaiApiKey) {
+    sendError(res, 503, "AI_NOT_CONFIGURED", "The OpenAI API key is not configured yet.");
     return false;
   }
   return true;
 }
 
-function geminiHeaders(): Record<string, string> {
-  const key = serverConfig.geminiApiKey;
-  if (!key) throw new Error("GEMINI_API_KEY_MISSING");
+function openAIHeaders(): Record<string, string> {
+  const key = serverConfig.openaiApiKey;
+  if (!key) throw new Error("OPENAI_API_KEY_MISSING");
   return {
     "Content-Type": "application/json",
-    "x-goog-api-key": key,
+    Authorization: `Bearer ${key}`,
   };
 }
 
-async function geminiRequest(
-  path: string,
-  init: RequestInit,
-): Promise<Interaction> {
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1/interactions${path}`, {
+async function openAIRequest(path: string, init: RequestInit): Promise<OpenAIResponse> {
+  const response = await fetch(`https://api.openai.com/v1/responses${path}`, {
     ...init,
-    headers: { ...geminiHeaders(), ...(init.headers ?? {}) },
+    headers: { ...openAIHeaders(), ...(init.headers ?? {}) },
     signal: AbortSignal.timeout(25_000),
   });
   const raw = await response.text();
@@ -145,13 +145,14 @@ async function geminiRequest(
     parsed = { raw: raw.slice(0, 1000) };
   }
   if (!response.ok) {
-    const message = isRecord(parsed) && typeof parsed.message === "string"
-      ? parsed.message
-      : "Gemini request failed.";
-    throw new Error(`GEMINI_HTTP_${response.status}: ${message}`);
+    const error = isRecord(parsed) && isRecord(parsed.error) ? parsed.error : {};
+    const message = typeof error.message === "string"
+      ? error.message
+      : isRecord(parsed) && typeof parsed.message === "string" ? parsed.message : "OpenAI request failed.";
+    throw new Error(`OPENAI_HTTP_${response.status}: ${message}`);
   }
-  if (!isRecord(parsed)) throw new Error("GEMINI_INVALID_RESPONSE");
-  return parsed as Interaction;
+  if (!isRecord(parsed)) throw new Error("OPENAI_INVALID_RESPONSE");
+  return parsed as OpenAIResponse;
 }
 
 function normalizeClientContext(clientContext: unknown): JsonObject {
@@ -201,71 +202,80 @@ function buildSystemInstruction(clientContext: unknown): string {
   ].join("\n");
 }
 
-export async function createGeminiInteraction(args: {
+export async function createOpenAIResponse(args: {
   message?: string;
   clientContext?: unknown;
-  previousInteractionId?: string;
+  previousResponseId?: string;
   functionResults?: Array<Record<string, unknown>>;
-}): Promise<Interaction> {
+}): Promise<OpenAIResponse> {
+  const availableToolIds = getAvailableToolIds(args.clientContext);
   const body: JsonObject = {
-    model: serverConfig.geminiModelId,
-    system_instruction: buildSystemInstruction(args.clientContext),
-    tools: getAvailableToolIds(args.clientContext).length > 0
-      ? [createAndroidToolDeclaration(getAvailableToolIds(args.clientContext))]
+    model: serverConfig.openaiModelId,
+    instructions: buildSystemInstruction(args.clientContext),
+    tools: availableToolIds.length > 0
+      ? [createAndroidToolDeclaration(availableToolIds)]
       : undefined,
+    tool_choice: "auto",
+    parallel_tool_calls: true,
+    reasoning: { effort: "low" },
     background: true,
     store: true,
-    generation_config: { thinking_level: "medium", max_output_tokens: 4096 },
+    max_output_tokens: 4096,
     input: args.functionResults ?? args.message ?? "",
   };
-  if (args.previousInteractionId) {
-    body.previous_interaction_id = args.previousInteractionId;
-  }
-  return geminiRequest("", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+  if (args.previousResponseId) body.previous_response_id = args.previousResponseId;
+  return openAIRequest("", { method: "POST", body: JSON.stringify(body) });
 }
 
-export async function getGeminiInteraction(id: string): Promise<Interaction> {
-  return geminiRequest(`/${encodeURIComponent(id)}`, { method: "GET" });
+export async function getOpenAIResponse(id: string): Promise<OpenAIResponse> {
+  return openAIRequest(`/${encodeURIComponent(id)}`, { method: "GET" });
 }
 
-export async function cancelGeminiInteraction(id: string): Promise<void> {
-  await geminiRequest(`/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+export async function cancelOpenAIResponse(id: string): Promise<void> {
+  await openAIRequest(`/${encodeURIComponent(id)}/cancel`, { method: "POST" });
 }
 
-function extractText(interaction: Interaction): string {
-  if (typeof interaction.output_text === "string") return interaction.output_text;
+function extractText(response: OpenAIResponse): string {
+  if (typeof response.output_text === "string") return response.output_text.trim();
   const parts: string[] = [];
-  for (const step of interaction.steps ?? []) {
-    if (step.type !== "model_output" || !Array.isArray(step.content)) continue;
-    for (const block of step.content) {
-      if (isRecord(block) && block.type === "text" && typeof block.text === "string") {
+  for (const item of response.output ?? []) {
+    if (item.type !== "message" || !Array.isArray(item.content)) continue;
+    for (const block of item.content) {
+      if (isRecord(block) && block.type === "output_text" && typeof block.text === "string") {
         parts.push(block.text);
+      } else if (isRecord(block) && block.type === "refusal" && typeof block.refusal === "string") {
+        parts.push(block.refusal);
       }
     }
   }
-  return parts.join("\n").trim();
+  return parts.join("\\n").trim();
 }
 
 function parseToolCalls(
-  interaction: Interaction,
+  response: OpenAIResponse,
   availableToolIds: readonly AndroidToolId[],
 ): PendingAndroidTool[] {
   const found: PendingAndroidTool[] = [];
-  for (const step of interaction.steps ?? []) {
-    if (step.type !== "function_call" || step.name !== TOOL_CALL_NAME || !isRecord(step.arguments)) continue;
-    const rawId = step.arguments.tool_id;
-    const rawArgs = step.arguments.arguments;
-    const id = typeof rawId === "string" ? rawId : "";
-    if (!(availableToolIds as readonly string[]).includes(id)) {
-      throw new Error("GEMINI_REQUESTED_UNAVAILABLE_ANDROID_TOOL");
+  for (const item of response.output ?? []) {
+    if (item.type !== "function_call" || item.name !== TOOL_CALL_NAME) continue;
+    const callId = typeof item.call_id === "string" ? item.call_id : "";
+    if (!callId) throw new Error("OPENAI_FUNCTION_CALL_ID_MISSING");
+    let parsedArguments: unknown = item.arguments;
+    if (typeof parsedArguments === "string") {
+      try { parsedArguments = JSON.parse(parsedArguments); }
+      catch { throw new Error("OPENAI_FUNCTION_ARGUMENTS_INVALID_JSON"); }
     }
+    if (!isRecord(parsedArguments)) throw new Error("OPENAI_FUNCTION_ARGUMENTS_NOT_OBJECT");
+    const toolId = typeof parsedArguments.tool_id === "string" ? parsedArguments.tool_id : "";
+    const toolArguments = parsedArguments.arguments;
+    if (!(availableToolIds as readonly string[]).includes(toolId)) {
+      throw new Error("OPENAI_REQUESTED_UNAVAILABLE_ANDROID_TOOL");
+    }
+    if (!isRecord(toolArguments)) throw new Error("OPENAI_ANDROID_TOOL_ARGUMENTS_NOT_OBJECT");
     found.push({
-      toolCallId: typeof step.id === "string" ? step.id : randomUUID(),
-      toolId: id as AndroidToolId,
-      arguments: isRecord(rawArgs) ? rawArgs : {},
+      toolCallId: callId,
+      toolId: toolId as AndroidToolId,
+      arguments: toolArguments,
     });
   }
   return found;
@@ -475,7 +485,7 @@ async function saveInteractionState(
 ): Promise<void> {
   const { error } = await db.from("agent_run_state").upsert({
     run_id: runId,
-    provider: "gemini",
+    provider: "openai",
     provider_interaction_id: state.interactionId,
     pending_tool_calls: state.pendingToolCalls ?? [],
     pending_approval: state.pendingApproval ?? null,
@@ -561,7 +571,7 @@ export interface ProcessInteractionResult {
 
 export async function processInteraction(args: {
   db: ReturnType<typeof createSupabaseAdminClient>;
-  interaction: Interaction;
+  interaction: OpenAIResponse;
   runId: string;
   threadId: string;
   userId: string;
@@ -600,7 +610,7 @@ export async function processInteraction(args: {
         pendingApproval: approval,
         providerState: {
           status,
-          model: args.interaction.model ?? serverConfig.geminiModelId,
+          model: args.interaction.model ?? serverConfig.openaiModelId,
           clientContext: safeClientContext,
         },
       });
@@ -634,7 +644,7 @@ export async function processInteraction(args: {
       pendingApproval: null,
       providerState: {
           status,
-          model: args.interaction.model ?? serverConfig.geminiModelId,
+          model: args.interaction.model ?? serverConfig.openaiModelId,
           clientContext: safeClientContext,
         },
     });
@@ -681,12 +691,14 @@ export async function processInteraction(args: {
     };
   }
 
-  if (status === "failed" || status === "cancelled") {
-    const terminalStatus: RunStatus = status;
-    const message = status === "failed" ? "The AI service could not complete this request." : "This run was cancelled.";
+  if (status === "failed" || status === "cancelled" || status === "incomplete") {
+    const terminalStatus: RunStatus = status === "cancelled" ? "cancelled" : "failed";
+    const message = status === "cancelled"
+      ? "This run was cancelled."
+      : "The OpenAI response could not be completed.";
     await updateRun(args.db, args.runId, {
       status: terminalStatus,
-      error: { code: `GEMINI_${status.toUpperCase()}`, message },
+      error: { code: `OPENAI_${status.toUpperCase()}`, message },
       completed_at: new Date().toISOString(),
     });
     await insertEvent(args.db, args.runId, args.userId, terminalStatus, { label: message });
@@ -706,7 +718,7 @@ export async function processInteraction(args: {
     pendingApproval: null,
     providerState: {
           status,
-          model: args.interaction.model ?? serverConfig.geminiModelId,
+          model: args.interaction.model ?? serverConfig.openaiModelId,
           clientContext: safeClientContext,
         },
   });
@@ -763,13 +775,9 @@ export async function submitToolResults(args: {
     const ok = isSuccessfulToolResult(result);
     const output = getToolResultOutput(result, ok);
     resultSteps.push({
-      type: "function_result",
+      type: "function_call_output",
       call_id: callId,
-      name: TOOL_CALL_NAME,
-      result: [{
-        type: "text",
-        text: JSON.stringify({ tool_id: pendingCall.toolId, ok, output }),
-      }],
+      output: JSON.stringify({ tool_id: pendingCall.toolId, ok, output }),
     });
     seen.add(callId);
 
@@ -850,8 +858,8 @@ export async function submitToolResults(args: {
 
   if (resultSteps.length === 0) throw new Error("NO_TOOL_RESULTS_RECEIVED");
   await updateRun(args.db, args.runId, { status: "running" });
-  const interaction = await createGeminiInteraction({
-    previousInteractionId: state.provider_interaction_id,
+  const interaction = await createOpenAIResponse({
+    previousResponseId: state.provider_interaction_id,
     functionResults: resultSteps,
     clientContext: effectiveClientContext,
   });
@@ -933,19 +941,15 @@ export async function submitApproval(args: {
   }
 
   const resultSteps = allPending.map((call) => ({
-    type: "function_result",
+    type: "function_call_output",
     call_id: call.toolCallId,
-    name: TOOL_CALL_NAME,
-    result: [{
-      type: "text",
-      text: JSON.stringify({
-        tool_id: call.toolId,
-        ok: false,
-        output: call.toolCallId === pendingApproval.toolCall.toolCallId
-          ? (args.userNote?.slice(0, 500) || "The user declined this action.")
-          : "This parallel action was not executed because another action was declined.",
-      }),
-    }],
+    output: JSON.stringify({
+      tool_id: call.toolId,
+      ok: false,
+      output: call.toolCallId === pendingApproval.toolCall.toolCallId
+        ? (args.userNote?.slice(0, 500) || "The user declined this action.")
+        : "This parallel action was not executed because another action was declined.",
+    }),
   }));
   await saveInteractionState(args.db, args.runId, {
     interactionId: typeof state.provider_interaction_id === "string" ? state.provider_interaction_id : null,
@@ -953,8 +957,8 @@ export async function submitApproval(args: {
     pendingApproval: null,
     providerState: { ...(isRecord(state.provider_state) ? state.provider_state : {}), approvalDeclinedAt: new Date().toISOString() },
   });
-  const interaction = await createGeminiInteraction({
-    previousInteractionId: String(state.provider_interaction_id),
+  const interaction = await createOpenAIResponse({
+    previousResponseId: String(state.provider_interaction_id),
     functionResults: resultSteps,
     clientContext: args.clientContext ?? (isRecord(state.provider_state) ? state.provider_state.clientContext : undefined),
   });
@@ -1011,7 +1015,7 @@ export async function beginRun(args: {
   const runId = String(data.id);
   const { error: stateError } = await args.db.from("agent_run_state").insert({
     run_id: runId,
-    provider: "gemini",
+    provider: "openai",
     pending_tool_calls: [],
   });
   if (stateError) throw new Error(`AGENT_STATE_CREATE_FAILED: ${stateError.message}`);
