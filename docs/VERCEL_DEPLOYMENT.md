@@ -48,7 +48,7 @@ In **Vercel → DexCalc backend project → Settings → Environment Variables**
 | `SUPABASE_URL` | `https://acazxzptrsqavutyhwlc.supabase.co` |
 | `SUPABASE_PUBLISHABLE_KEY` | The `sb_publishable_...` value from `.env.example` |
 | `SUPABASE_SECRET_KEY` | Create/copy the DexCalc `sb_secret_...` key from Supabase Settings → API Keys |
-| `OPENAI_API_KEY` | The OpenAI API key from the Google AI Studio / OpenAI API project |
+| `OPENAI_API_KEY` | An OpenAI API key from your OpenAI API Platform organization |
 | `OPENAI_MODEL_ID` | Optional model override; defaults to `gpt-6-luna` |
 | `DEXCALC_APP_ENV` | `production` |
 
