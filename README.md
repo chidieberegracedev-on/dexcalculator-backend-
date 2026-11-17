@@ -48,9 +48,10 @@ Configure these in **Vercel → Project → Settings → Environment Variables**
 | Name | Purpose |
 |---|---|
 | `SUPABASE_URL` | `https://acazxzptrsqavutyhwlc.supabase.co` |
-| `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_sYRQDs8tkpo9OhQ7jy2Icw_i0pG8dDa` (safe public key; does not authenticate a user) |\n| `SUPABASE_SECRET_KEY` | Server-only Supabase secret key for backend writes; never expose to Android |
+| `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_sYRQDs8tkpo9OhQ7jy2Icw_i0pG8dDa` (safe public key; does not authenticate a user) |
+| `SUPABASE_SECRET_KEY` | Server-only Supabase secret key for backend writes; never expose to Android |
 | `OPENAI_API_KEY` | Secret OpenAI API key, server-side only |
-| `OPENAI_MODEL_ID` | Confirmed OpenAI API model ID |
+| `OPENAI_MODEL_ID` | Optional override; defaults to `gpt-6-luna` |
 | `DEXCALC_APP_ENV` | Optional environment label |
 
 Never commit real environment values. Never put the OpenAI API key, Supabase secret key, or service-role key in the Android app, GitHub, or a `NEXT_PUBLIC_*` variable. The client must send a real Supabase user access token in the Authorization header; a publishable key alone does not authenticate a user.
@@ -67,7 +68,7 @@ Never commit real environment values. Never put the OpenAI API key, Supabase sec
 ## Planned API surface
 
 - `GET /api/health` — deployment and environment readiness
-- `POST /api/v1/agent/start` — authenticate, create a run, begin a OpenAI response
+- `POST /api/v1/agent/start` — authenticate, create a run, begin an OpenAI response
 - `POST /api/v1/agent/continue` — submit Android-local tool results and continue the interaction
 - `POST /api/v1/agent/approve` — accept or reject a consequential operation
 - `POST /api/v1/agent/cancel` — cancel a run
