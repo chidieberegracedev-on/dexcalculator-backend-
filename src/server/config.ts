@@ -8,16 +8,15 @@ export const serverConfig = {
   supabaseUrl: read("SUPABASE_URL"),
   supabasePublishableKey: read("SUPABASE_PUBLISHABLE_KEY"),
   supabaseSecretKey: read("SUPABASE_SECRET_KEY"),
-  geminiApiKey: read("GEMINI_API_KEY"),
-  geminiModelId: read("GEMINI_MODEL_ID"),
+  openaiApiKey: read("OPENAI_API_KEY"),
+  openaiModelId: read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
 };
 
 export const requiredEnvironment = [
   "SUPABASE_URL",
   "SUPABASE_PUBLISHABLE_KEY",
   "SUPABASE_SECRET_KEY",
-  "GEMINI_API_KEY",
-  "GEMINI_MODEL_ID",
+  "OPENAI_API_KEY",
 ] as const;
 
 export function getMissingEnvironment(): string[] {
