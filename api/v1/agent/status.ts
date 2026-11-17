@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
-  getGeminiInteraction,
+  getOpenAIResponse,
   getInteractionState,
   getOwnedRun,
   getRunEvents,
@@ -53,7 +53,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (run.status === "running") {
       const state = await getInteractionState(context.db, runId);
       if (typeof state?.provider_interaction_id === "string") {
-        const interaction = await getGeminiInteraction(state.provider_interaction_id);
+        const interaction = await getOpenAIResponse(state.provider_interaction_id);
         const processed = await processInteraction({
           db: context.db,
           interaction,
