@@ -136,11 +136,24 @@ export async function completeAgentAttachmentUpload(
   }
   if (args.sha256 && !/^[a-fA-F0-9]{64}$/.test(args.sha256)) throw new Error("ATTACHMENT_HASH_INVALID");
 
-  // A successful signed read URL can only be generated when the object exists.
-  const { data: signed, error: signedError } = await db.storage
+  // Verify the uploaded object and its stored size instead of trusting the
+  // byte count supplied by the Android client.
+  const pathParts = String(attachment.storage_path).split("/");
+  const fileName = pathParts.pop() ?? "";
+  const folder = pathParts.join("/");
+  const { data: objects, error: listError } = await db.storage
     .from(AGENT_ATTACHMENT_BUCKET)
-    .createSignedUrl(String(attachment.storage_path), 60);
-  if (signedError || !signed?.signedUrl) throw new Error("ATTACHMENT_OBJECT_NOT_UPLOADED");
+    .list(folder, { limit: 10, search: fileName });
+  if (listError) throw new Error("ATTACHMENT_OBJECT_LOOKUP_FAILED");
+  const uploaded = (objects ?? []).find((item) => item.name === fileName);
+  if (!uploaded) throw new Error("ATTACHMENT_OBJECT_NOT_UPLOADED");
+  const actualSize = Number(uploaded.metadata?.size ?? 0);
+  if (!actualSize || actualSize > MAX_ATTACHMENT_BYTES) throw new Error("ATTACHMENT_OBJECT_SIZE_INVALID");
+  if (actualSize !== Number(attachment.byte_size)) throw new Error("ATTACHMENT_SIZE_MISMATCH");
+  const actualMime = typeof uploaded.metadata?.mimetype === "string" ? uploaded.metadata.mimetype : null;
+  if (actualMime && actualMime.toLowerCase() !== String(attachment.content_type).toLowerCase()) {
+    throw new Error("ATTACHMENT_CONTENT_TYPE_MISMATCH");
+  }
 
   const { error: updateError } = await db.from("agent_attachments").update({
     status: "ready",
