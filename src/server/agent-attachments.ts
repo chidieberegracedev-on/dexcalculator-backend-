@@ -1,0 +1,212 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
+import { createSupabaseAdminClient } from "./supabase-admin.js";
+
+export const AGENT_ATTACHMENT_BUCKET = "agent-attachments";
+export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+export const MAX_ATTACHMENT_COUNT = 8;
+
+const ALLOWED_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/rtf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-powerpoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]);
+
+export interface AgentAttachmentInput {
+  id: string;
+  fileName: string;
+  contentType: string;
+  byteSize: number;
+  signedUrl: string;
+}
+
+function cleanFilename(value: string): string {
+  const cleaned = value
+    .replace(/[\\/\\\\]/g, "_")
+    .replace(/[\\u0000-\\u001f\\u007f]/g, "")
+    .replace(/[^\\p{L}\\p{N}._() -]/gu, "_")
+    .trim()
+    .replace(/^\\.+/, "")
+    .slice(0, 180);
+  return cleaned || "attachment";
+}
+
+export function isAllowedAgentAttachment(contentType: string): boolean {
+  return ALLOWED_MIME_TYPES.has(contentType.toLowerCase().trim());
+}
+
+export async function createAgentAttachmentUpload(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  args: {
+    userId: string;
+    threadId: string;
+    fileName: string;
+    contentType: string;
+    byteSize: number;
+  },
+): Promise<{ id: string; uploadUrl: string; storagePath: string; expiresInSeconds: number }> {
+  if (!isAllowedAgentAttachment(args.contentType)) throw new Error("ATTACHMENT_TYPE_NOT_ALLOWED");
+  if (!Number.isInteger(args.byteSize) || args.byteSize <= 0 || args.byteSize > MAX_ATTACHMENT_BYTES) {
+    throw new Error("ATTACHMENT_SIZE_INVALID");
+  }
+
+  const { data: thread, error: threadError } = await db.from("agent_threads")
+    .select("id")
+    .eq("id", args.threadId)
+    .eq("user_id", args.userId)
+    .maybeSingle();
+  if (threadError) throw new Error("ATTACHMENT_THREAD_LOOKUP_FAILED");
+  if (!thread) throw new Error("ATTACHMENT_THREAD_NOT_FOUND");
+
+  const id = randomUUID();
+  const fileName = cleanFilename(args.fileName);
+  const storagePath = `${args.userId}/${args.threadId}/${id}/${fileName}`;
+  const { data: signed, error: signedError } = await db.storage
+    .from(AGENT_ATTACHMENT_BUCKET)
+    .createSignedUploadUrl(storagePath, { upsert: false });
+  if (signedError || !signed) throw new Error("ATTACHMENT_UPLOAD_URL_FAILED");
+
+  const { error: insertError } = await db.from("agent_attachments").insert({
+    id,
+    user_id: args.userId,
+    thread_id: args.threadId,
+    storage_path: storagePath,
+    original_filename: fileName,
+    content_type: args.contentType.toLowerCase().trim(),
+    byte_size: args.byteSize,
+    status: "pending_upload",
+    expires_at: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+  });
+  if (insertError) {
+    await db.storage.from(AGENT_ATTACHMENT_BUCKET).remove([storagePath]).catch(() => undefined);
+    throw new Error("ATTACHMENT_METADATA_CREATE_FAILED");
+  }
+
+  return {
+    id,
+    uploadUrl: signed.signedUrl,
+    storagePath,
+    expiresInSeconds: 2 * 60 * 60,
+  };
+}
+
+export async function completeAgentAttachmentUpload(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  args: {
+    userId: string;
+    attachmentId: string;
+    reportedByteSize?: number;
+    sha256?: string;
+  },
+): Promise<Record<string, unknown>> {
+  const { data: attachment, error } = await db.from("agent_attachments")
+    .select("id,user_id,thread_id,storage_path,original_filename,content_type,byte_size,status,expires_at")
+    .eq("id", args.attachmentId)
+    .eq("user_id", args.userId)
+    .maybeSingle();
+  if (error) throw new Error("ATTACHMENT_LOOKUP_FAILED");
+  if (!attachment) throw new Error("ATTACHMENT_NOT_FOUND");
+  if (attachment.status === "ready") return {
+    id: attachment.id,
+    fileName: attachment.original_filename,
+    contentType: attachment.content_type,
+    byteSize: attachment.byte_size,
+    status: "ready",
+  };
+  if (attachment.status !== "pending_upload") throw new Error("ATTACHMENT_NOT_PENDING");
+  if (attachment.expires_at && Date.parse(String(attachment.expires_at)) < Date.now()) {
+    await db.from("agent_attachments").update({ status: "failed", error_code: "UPLOAD_EXPIRED" })
+      .eq("id", args.attachmentId).eq("user_id", args.userId);
+    throw new Error("ATTACHMENT_UPLOAD_EXPIRED");
+  }
+  if (args.reportedByteSize !== undefined && args.reportedByteSize !== Number(attachment.byte_size)) {
+    throw new Error("ATTACHMENT_SIZE_MISMATCH");
+  }
+  if (args.sha256 && !/^[a-fA-F0-9]{64}$/.test(args.sha256)) throw new Error("ATTACHMENT_HASH_INVALID");
+
+  // A successful signed read URL can only be generated when the object exists.
+  const { data: signed, error: signedError } = await db.storage
+    .from(AGENT_ATTACHMENT_BUCKET)
+    .createSignedUrl(String(attachment.storage_path), 60);
+  if (signedError || !signed?.signedUrl) throw new Error("ATTACHMENT_OBJECT_NOT_UPLOADED");
+
+  const { error: updateError } = await db.from("agent_attachments").update({
+    status: "ready",
+    sha256: args.sha256 ?? null,
+    updated_at: new Date().toISOString(),
+    expires_at: null,
+  }).eq("id", args.attachmentId).eq("user_id", args.userId);
+  if (updateError) throw new Error("ATTACHMENT_STATUS_UPDATE_FAILED");
+
+  return {
+    id: attachment.id,
+    fileName: attachment.original_filename,
+    contentType: attachment.content_type,
+    byteSize: attachment.byte_size,
+    status: "ready",
+  };
+}
+
+export async function resolveAgentAttachments(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  args: { userId: string; threadId: string; attachmentIds: string[] },
+): Promise<AgentAttachmentInput[]> {
+  const ids = [...new Set(args.attachmentIds)];
+  if (ids.length > MAX_ATTACHMENT_COUNT) throw new Error("TOO_MANY_ATTACHMENTS");
+  if (ids.length === 0) return [];
+
+  const { data, error } = await db.from("agent_attachments")
+    .select("id,user_id,thread_id,storage_path,original_filename,content_type,byte_size,status")
+    .eq("user_id", args.userId)
+    .eq("thread_id", args.threadId)
+    .eq("status", "ready")
+    .in("id", ids);
+  if (error) throw new Error("ATTACHMENT_RESOLVE_FAILED");
+  if (!data || data.length !== ids.length) throw new Error("ATTACHMENT_NOT_READY_OR_NOT_OWNED");
+
+  const totalBytes = data.reduce((sum, item) => sum + Number(item.byte_size), 0);
+  if (totalBytes > MAX_ATTACHMENT_BYTES) throw new Error("ATTACHMENT_TOTAL_SIZE_EXCEEDED");
+
+  const resolved: AgentAttachmentInput[] = [];
+  for (const item of data) {
+    const { data: signed, error: signedError } = await db.storage
+      .from(AGENT_ATTACHMENT_BUCKET)
+      .createSignedUrl(String(item.storage_path), 15 * 60);
+    if (signedError || !signed?.signedUrl) throw new Error("ATTACHMENT_SIGNED_READ_FAILED");
+    resolved.push({
+      id: String(item.id),
+      fileName: String(item.original_filename),
+      contentType: String(item.content_type),
+      byteSize: Number(item.byte_size),
+      signedUrl: signed.signedUrl,
+    });
+  }
+  return resolved;
+}
+
+export function toOpenAIFileInput(attachment: AgentAttachmentInput): Record<string, unknown> {
+  if (attachment.contentType.startsWith("image/")) {
+    return {
+      type: "input_image",
+      image_url: attachment.signedUrl,
+      detail: "auto",
+    };
+  }
+  return {
+    type: "input_file",
+    file_url: attachment.signedUrl,
+    filename: attachment.fileName,
+    detail: attachment.contentType === "application/pdf" ? "auto" : undefined,
+  };
+}
