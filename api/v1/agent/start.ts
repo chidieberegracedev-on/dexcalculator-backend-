@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
   failRunSafely,
   getBody,
@@ -87,8 +88,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   const body = getBody(req);
   const rawMessage = typeof body.prompt === "string" ? body.prompt : body.message;
   const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
-  if (!message || message.length > 8000) {
-    sendError(res, 400, "INVALID_MESSAGE", "Message is required and must be 8,000 characters or fewer.");
+  const rawAttachmentIds = body.attachmentIds === undefined ? [] : body.attachmentIds;
+  if (!Array.isArray(rawAttachmentIds)
+    || rawAttachmentIds.length > MAX_ATTACHMENT_COUNT
+    || rawAttachmentIds.some((id) => !validUuid(id))) {
+    sendError(res, 400, "INVALID_ATTACHMENT_IDS", "attachmentIds must contain up to 8 valid attachment UUIDs.");
+    return;
+  }
+  const attachmentIds = [...new Set(rawAttachmentIds as string[])];
+  if ((!message && attachmentIds.length === 0) || message.length > 8000) {
+    sendError(res, 400, "INVALID_MESSAGE", "A message or at least one uploaded attachment is required.");
     return;
   }
 
@@ -119,16 +128,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       context.user.id,
     );
 
+    const attachments = await resolveAgentAttachments(context.db, {
+      userId: context.user.id,
+      threadId: thread.id,
+      attachmentIds,
+    });
+
     runId = await beginRun({
       db: context.db,
       userId: context.user.id,
       threadId: thread.id,
       message,
       clientMessageId: clientMessageId ?? undefined,
+      attachments: attachments.map(({ id, fileName, contentType, byteSize }) => ({
+        id, fileName, contentType, byteSize,
+      })),
     });
 
     const interaction = await createOpenAIResponse({
       message,
+      attachments,
       clientContext: body.clientContext,
       previousResponseId: previousInteractionId ?? undefined,
     });
@@ -151,6 +170,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(200).json(envelope);
   } catch (error) {
     if (runId) await failRunSafely(context.db, runId, context.user.id, error);
-    sendError(res, 502, "AGENT_START_FAILED", "DexCalc Agent could not start this request. Please try again.");
+    const code = error instanceof Error ? error.message : "AGENT_START_FAILED";
+    const status = code === "ATTACHMENT_NOT_READY_OR_NOT_OWNED" || code === "ATTACHMENT_NOT_FOUND"
+      ? 409 : code.startsWith("ATTACHMENT_") ? 400 : 502;
+    sendError(res, status, code, status === 409
+      ? "One or more attachments are not uploaded, ready, or owned by this conversation."
+      : "DexCalc Agent could not start this request. Please try again.");
   }
 }
