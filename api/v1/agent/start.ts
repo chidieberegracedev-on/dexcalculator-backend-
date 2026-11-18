@@ -134,7 +134,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       attachmentIds,
     });
 
-    runId = await beginRun({
+    const begun = await beginRun({
       db: context.db,
       userId: context.user.id,
       threadId: thread.id,
@@ -144,6 +144,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         id, fileName, contentType, byteSize,
       })),
     });
+    runId = begun.runId;
+    if (!begun.created) {
+      await respondWithExistingRun(context, res, begun.runId);
+      return;
+    }
 
     const interaction = await createOpenAIResponse({
       message,
