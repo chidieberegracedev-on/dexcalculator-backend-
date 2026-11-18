@@ -13,6 +13,7 @@ import {
 } from "./agent-tool-catalog.js";
 import { verifyRequestUser, sendAuthError } from "./auth.js";
 import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
+import { toOpenAIFileInput, type AgentAttachmentInput } from "./agent-attachments.js";
 
 type JsonObject = Record<string, unknown>;
 type RunStatus =
@@ -208,6 +209,7 @@ function buildSystemInstruction(clientContext: unknown): string {
 
 export async function createOpenAIResponse(args: {
   message?: string;
+  attachments?: AgentAttachmentInput[];
   clientContext?: unknown;
   previousResponseId?: string;
   functionResults?: Array<Record<string, unknown>>;
@@ -234,7 +236,15 @@ export async function createOpenAIResponse(args: {
       },
       verbosity: "medium",
     },
-    input: args.functionResults ?? args.message ?? "",
+    input: args.functionResults ?? (args.message !== undefined || (args.attachments?.length ?? 0) > 0
+      ? [{
+          role: "user",
+          content: [
+            ...(args.message?.trim() ? [{ type: "input_text", text: args.message.trim() }] : []),
+            ...(args.attachments ?? []).map(toOpenAIFileInput),
+          ],
+        }]
+      : ""),
   };
   if (args.previousResponseId) body.previous_response_id = args.previousResponseId;
   return openAIRequest("", { method: "POST", body: JSON.stringify(body) });
@@ -1110,6 +1120,7 @@ export async function beginRun(args: {
   threadId: string;
   message: string;
   clientMessageId?: string;
+  attachments?: Array<{ id: string; fileName: string; contentType: string; byteSize: number }>;
 }): Promise<string> {
   const { data, error } = await args.db.from("agent_runs").insert({
     thread_id: args.threadId,
@@ -1130,7 +1141,10 @@ export async function beginRun(args: {
     run_id: runId,
     client_message_id: args.clientMessageId ?? null,
     role: "user",
-    content: { text: args.message },
+    content: {
+      text: args.message,
+      attachments: args.attachments ?? [],
+    },
   });
   if (messageError) throw new Error(`AGENT_USER_MESSAGE_WRITE_FAILED: ${messageError.message}`);
   await insertEvent(args.db, runId, args.userId, "planning", { label: "Planning your request" });
