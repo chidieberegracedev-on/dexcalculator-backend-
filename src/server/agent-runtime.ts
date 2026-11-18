@@ -294,7 +294,7 @@ function parseToolCalls(
   return found;
 }
 
-function toToolRequest(call: PendingAndroidTool): JsonObject {
+export function toToolRequest(call: PendingAndroidTool): JsonObject {
   return {
     toolCallId: call.toolCallId,
     requestId: call.toolCallId,
