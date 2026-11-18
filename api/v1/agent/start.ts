@@ -5,6 +5,14 @@ import {
   getRunEvents,
   getThreadMessages,
   getLatestThreadInteraction,
+  getOwnedRun,
+  getInteractionState,
+  findRunForClientMessage,
+  toAndroidRunStatus,
+  toToolRequest,
+  toApprovalRequest,
+  isRecord,
+  validUuid,
   handleAgentAuth,
   ensureThread,
   beginRun,
@@ -14,6 +22,56 @@ import {
   requireOpenAIConfig,
   sendError,
 } from "../../../src/server/agent-runtime.js";
+
+async function respondWithExistingRun(
+  context: Awaited<ReturnType<typeof handleAgentAuth>> & {},
+  res: VercelResponse,
+  runId: string,
+): Promise<boolean> {
+  if (!context) return false;
+  const run = await getOwnedRun(context.db, runId, context.user.id);
+  if (!run) return false;
+  const state = await getInteractionState(context.db, runId);
+  const pendingCalls = Array.isArray(state?.pending_tool_calls)
+    ? state.pending_tool_calls.filter(isRecord) as Array<{toolCallId:string;toolId:string;arguments:Record<string,unknown>}>
+    : [];
+  const pendingApproval = isRecord(state?.pending_approval) ? state.pending_approval : null;
+  let approval: Record<string, unknown> | null = null;
+  if (pendingApproval && isRecord(pendingApproval.toolCall)) {
+    const call = pendingApproval.toolCall;
+    approval = {
+      approvalId: pendingApproval.approvalId,
+      toolCallId: call.toolCallId,
+      name: call.toolId,
+      arguments: isRecord(call.arguments) ? call.arguments : {},
+      summary: pendingApproval.summary,
+    };
+  }
+  const response = isRecord(run.response) ? run.response : null;
+  res.setHeader("Cache-Control", "private, no-store");
+  res.status(200).json({
+    ok: true,
+    idempotentReplay: true,
+    threadId: run.thread_id,
+    conversationId: run.thread_id,
+    runId,
+    interactionId: typeof state?.provider_interaction_id === "string" ? state.provider_interaction_id : null,
+    status: toAndroidRunStatus(String(run.status)),
+    activeSkills: [],
+    events: await getRunEvents(context.db, runId, context.user.id),
+    pendingToolRequests: pendingCalls.map((call) => toToolRequest(call)),
+    pendingApprovals: approval ? [toApprovalRequest(approval, runId)] : [],
+    messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId),
+    structuredResponse: response,
+    assistant: response,
+    toolRequests: pendingCalls.map((call) => toToolRequest(call)),
+    approval,
+    errorCode: isRecord(run.error) && typeof run.error.code === "string" ? run.error.code : null,
+    errorMessage: isRecord(run.error) && typeof run.error.message === "string" ? run.error.message : null,
+    updatedAt: Date.parse(String(run.updated_at)) || Date.now(),
+  });
+  return true;
+}
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (req.method !== "POST") {
@@ -34,8 +92,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  const rawClientMessageId = body.clientMessageId
+    ?? (typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"] : null);
+  const clientMessageId = typeof rawClientMessageId === "string" ? rawClientMessageId.trim() : null;
+  if (rawClientMessageId !== null && (!clientMessageId || !validUuid(clientMessageId))) {
+    sendError(res, 400, "INVALID_CLIENT_MESSAGE_ID", "clientMessageId must be a UUID generated once for this user submission.");
+    return;
+  }
+
   let runId: string | null = null;
   try {
+    if (clientMessageId) {
+      const existing = await findRunForClientMessage(context.db, context.user.id, clientMessageId);
+      if (existing && await respondWithExistingRun(context, res, existing.runId)) return;
+    }
     const threadIdInput = body.conversationId ?? body.threadId ?? null;
     const thread = await ensureThread(context.db, context.user.id, threadIdInput, message);
     if (!thread) {
@@ -54,6 +124,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       userId: context.user.id,
       threadId: thread.id,
       message,
+      clientMessageId: clientMessageId ?? undefined,
     });
 
     const interaction = await createOpenAIResponse({
@@ -74,7 +145,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.setHeader("Cache-Control", "private, no-store");
     const envelope = successEnvelope(thread.id, runId, result);
     envelope.events = await getRunEvents(context.db, runId, context.user.id);
-    envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id);
+    // The current run's structured assistant answer is carried once in
+    // structuredResponse/assistant; do not include the same assistant row again.
+    envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id, runId);
     res.status(200).json(envelope);
   } catch (error) {
     if (runId) await failRunSafely(context.db, runId, context.user.id, error);
