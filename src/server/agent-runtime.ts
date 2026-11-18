@@ -417,7 +417,9 @@ async function insertEvent(
     event_type: eventType,
     payload,
   });
-  if (error) throw new Error(`AGENT_EVENT_WRITE_FAILED: ${error.message}`);
+  if (error && error.code !== "23505") {
+    throw new Error(`AGENT_EVENT_WRITE_FAILED: ${error.message}`);
+  }
 }
 
 /** Return persisted timeline rows so Android can merge events deterministically by ID. */
@@ -458,32 +460,40 @@ export async function getThreadMessages(
   db: ReturnType<typeof createSupabaseAdminClient>,
   threadId: string,
   userId: string,
+  excludeCurrentAssistantRunId?: string,
 ): Promise<JsonObject[]> {
   const { data, error } = await db.from("agent_messages")
-    .select("id,role,content,created_at")
+    .select("id,run_id,client_message_id,role,content,created_at")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .order("id", { ascending: true })
     .limit(100);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
-  return (data ?? []).map((row) => {
-    const content = isRecord(row.content) ? row.content : {};
-    const structured = row.role === "assistant" && Array.isArray(content.blocks) ? content : null;
-    const messageText = typeof content.text === "string" ? content.text
-      : typeof content.summaryText === "string" ? content.summaryText
-      : typeof content.message === "string" ? content.message
-      : row.role === "assistant" && Array.isArray(content.blocks)
-        ? content.blocks.filter(isRecord).map((block) => typeof block.body === "string"
-          ? block.body : typeof block.text === "string" ? block.text : "").filter(Boolean).join("\n")
-        : JSON.stringify(row.content ?? {});
-    return {
-      id: String(row.id),
-      role: row.role,
-      content: messageText,
-      createdAt: Date.parse(String(row.created_at)) || Date.now(),
-      structuredResponse: structured,
-    };
-  });
+  return (data ?? [])
+    .filter((row) => !(row.role === "assistant" && excludeCurrentAssistantRunId
+      && row.run_id === excludeCurrentAssistantRunId))
+    .map((row) => {
+      const content = isRecord(row.content) ? row.content : {};
+      const structured = row.role === "assistant" && Array.isArray(content.blocks) ? content : null;
+      const messageText = typeof content.text === "string" ? content.text
+        : typeof content.summaryText === "string" ? content.summaryText
+        : typeof content.message === "string" ? content.message
+        : row.role === "assistant" && Array.isArray(content.blocks)
+          ? content.blocks.filter(isRecord).map((block) => typeof block.text === "string"
+            ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\n")
+          : JSON.stringify(row.content ?? {});
+      return {
+        id: String(row.id),
+        clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
+        runId: typeof row.run_id === "string" ? row.run_id : null,
+        role: row.role,
+        // Structured responses are rendered from structuredResponse only.
+        // Keeping content empty prevents summaryText + blocks from appearing twice.
+        content: structured ? "" : messageText,
+        createdAt: Date.parse(String(row.created_at)) || Date.now(),
+        structuredResponse: structured,
+      };
+    });
 }
 
 async function updateRun(
@@ -502,15 +512,23 @@ async function saveAssistantMessage(
   db: ReturnType<typeof createSupabaseAdminClient>,
   threadId: string,
   userId: string,
+  runId: string,
+  providerResponseId: string,
   response: JsonObject,
 ): Promise<void> {
   const { error } = await db.from("agent_messages").insert({
     thread_id: threadId,
     user_id: userId,
+    run_id: runId,
+    provider_response_id: providerResponseId,
     role: "assistant",
     content: response,
   });
-  if (error) throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
+  // A concurrent status poll may reach the same completed response. The
+  // unique (run_id, provider_response_id) index makes this a safe no-op.
+  if (error && error.code !== "23505") {
+    throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
+  }
 }
 
 async function saveInteractionState(
@@ -543,6 +561,51 @@ export async function getInteractionState(
     .select("*").eq("run_id", runId).maybeSingle();
   if (error) throw new Error(`AGENT_STATE_READ_FAILED: ${error.message}`);
   return isRecord(data) ? data : null;
+}
+
+export async function claimAgentRunProcessing(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  leaseToken: string,
+  leaseSeconds = 30,
+): Promise<boolean> {
+  const { data, error } = await db.rpc("claim_agent_run_processing", {
+    p_run_id: runId,
+    p_lease_token: leaseToken,
+    p_lease_seconds: leaseSeconds,
+  });
+  if (error) throw new Error(`AGENT_PROCESSING_LEASE_FAILED: ${error.message}`);
+  return data === true;
+}
+
+export async function releaseAgentRunProcessing(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  leaseToken: string,
+  processedResponseId?: string | null,
+): Promise<void> {
+  const { error } = await db.rpc("release_agent_run_processing", {
+    p_run_id: runId,
+    p_lease_token: leaseToken,
+    p_processed_response_id: processedResponseId ?? null,
+  });
+  if (error) throw new Error(`AGENT_PROCESSING_LEASE_RELEASE_FAILED: ${error.message}`);
+}
+
+export async function findRunForClientMessage(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  userId: string,
+  clientMessageId: string,
+): Promise<{ runId: string; threadId: string } | null> {
+  const { data, error } = await db.from("agent_messages")
+    .select("run_id,thread_id")
+    .eq("user_id", userId)
+    .eq("role", "user")
+    .eq("client_message_id", clientMessageId)
+    .maybeSingle();
+  if (error) throw new Error(`AGENT_IDEMPOTENCY_READ_FAILED: ${error.message}`);
+  if (!data || typeof data.run_id !== "string" || typeof data.thread_id !== "string") return null;
+  return { runId: data.run_id, threadId: data.thread_id };
 }
 
 export async function getLatestThreadInteraction(
@@ -712,7 +775,8 @@ export async function processInteraction(args: {
         clientContext: safeClientContext,
       },
     });
-    await saveAssistantMessage(args.db, args.threadId, args.userId, assistant);
+    if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+    await saveAssistantMessage(args.db, args.threadId, args.userId, args.runId, interactionId, assistant);
     await updateRun(args.db, args.runId, {
       status: "completed",
       response: assistant,
@@ -1045,6 +1109,7 @@ export async function beginRun(args: {
   userId: string;
   threadId: string;
   message: string;
+  clientMessageId?: string;
 }): Promise<string> {
   const { data, error } = await args.db.from("agent_runs").insert({
     thread_id: args.threadId,
@@ -1062,6 +1127,8 @@ export async function beginRun(args: {
   const { error: messageError } = await args.db.from("agent_messages").insert({
     thread_id: args.threadId,
     user_id: args.userId,
+    run_id: runId,
+    client_message_id: args.clientMessageId ?? null,
     role: "user",
     content: { text: args.message },
   });
