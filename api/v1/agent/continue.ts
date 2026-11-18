@@ -43,8 +43,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       sendError(res, 404, "RUN_NOT_FOUND", "The requested agent run was not found.");
       return;
     }
-    if (run.status === "cancelled" || run.status === "completed" || run.status === "failed") {
-      sendError(res, 409, "RUN_NOT_ACTIVE", "This agent run is no longer active.");
+    if (run.status !== "awaiting_tool") {
+      sendError(res, 409, "RUN_NOT_WAITING_FOR_TOOLS", "This run is not currently waiting for Android tool results.");
       return;
     }
     const toolResults = body.toolResults.filter(isRecord);
