@@ -13,6 +13,7 @@ import {
   toToolRequest,
   toApprovalRequest,
   isRecord,
+  type PendingAndroidTool,
   validUuid,
   handleAgentAuth,
   ensureThread,
@@ -34,7 +35,7 @@ async function respondWithExistingRun(
   if (!run) return false;
   const state = await getInteractionState(context.db, runId);
   const pendingCalls = Array.isArray(state?.pending_tool_calls)
-    ? state.pending_tool_calls.filter(isRecord) as Array<{toolCallId:string;toolId:string;arguments:Record<string,unknown>}>
+    ? state.pending_tool_calls.filter(isRecord) as unknown as PendingAndroidTool[]
     : [];
   const pendingApproval = isRecord(state?.pending_approval) ? state.pending_approval : null;
   let approval: Record<string, unknown> | null = null;
