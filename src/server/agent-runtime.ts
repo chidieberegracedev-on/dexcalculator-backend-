@@ -217,8 +217,8 @@ function shouldUseBackgroundMode(args: {
   if (!message) return false;
   // Quick conversational turns should not incur background queue/polling overhead.
   // Anything that may mutate or inspect device state stays in the durable background flow.
-  const actionOrAnalysis = /\\b(create|schedule|remind|calculate|compute|run|set up|make a plan|save|delete|remove|update|edit|archive|recalculate|compare|analyse|analyze|summari[sz]e|break down|read this|review this|find my|show my|list my|check my|what are my)\\b/i;
-  const financialOperation = /(?:₦|\\$|€|£)\\s?\\d|\\d+(?:\\.\\d+)?\\s?%|compound interest|mortgage|loan|salary|tax|budget|savings goal/i;
+  const actionOrAnalysis = /\b(create|schedule|remind|calculate|compute|run|set up|make a plan|save|delete|remove|update|edit|archive|recalculate|compare|analyse|analyze|summari[sz]e|break down|read this|review this|find my|show my|list my|check my|what are my)\b/i;
+  const financialOperation = /(?:₦|\$|€|£)\s?\d|\d+(?:\.\d+)?\s?%|compound interest|mortgage|loan|salary|tax|budget|savings goal/i;
   return message.length > 320 || actionOrAnalysis.test(message) || financialOperation.test(message);
 }
 
