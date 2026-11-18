@@ -238,7 +238,7 @@ Use these repository artifacts:
 - `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` — component fields, JSON examples and Compose renderer mapping.
 
 The supported component types are:
-`heading`, `paragraph`, `list`, `table`, `metrics`, `chart`, `calculation_card`, `plan_preview`, `schedule_preview`, `checklist`, `approval_card`, `document_summary`, `copy_card`, `partial_result`, and `error_card`.
+`heading`, `paragraph`, `list`, `table`, `metrics`, `chart`, `calculation_card`, `plan_preview`, `schedule_preview`, `checklist`, `document_summary`, `copy_card`, `partial_result`, and `error_card`. The `AgentApprovalCard` is rendered separately from the trusted top-level `pendingApprovals[]` run state; it is intentionally excluded from model-generated response blocks.
 
 Unknown component types must be ignored safely. Never execute HTML, JavaScript, arbitrary URLs, routes or model-generated Android tool IDs contained in response JSON.
 
