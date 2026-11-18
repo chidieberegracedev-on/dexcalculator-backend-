@@ -12,6 +12,7 @@ import {
   type AndroidToolId,
 } from "./agent-tool-catalog.js";
 import { verifyRequestUser, sendAuthError } from "./auth.js";
+import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
 
 type JsonObject = Record<string, unknown>;
 type RunStatus =
@@ -195,567 +196,15 @@ function buildSystemInstruction(clientContext: unknown): string {
     "Do not invent IDs, plans, saved calculations, dates, app state, permissions or user data.",
     "When a required detail is missing, ask a concise clarification rather than guessing.",
     "The Android device validates exact parameters, permissions and destructive-action approvals. Never try to bypass those controls.",
-    "Keep final answers concise and useful. Do not reveal internal reasoning or hidden chain of thought.",
-    `For the final answer, return JSON matching AgentStructuredResponse: { "summaryText": string, "blocks": [{ "id": string, "type": "heading|text|list|table|metrics|chart|calculation_card|plan_preview|schedule_preview|checklist|copy_card|action_buttons|error", "title"?: string, "subtitle"?: string, "body"?: string, "items"?: string[], "ordered"?: boolean, "tableHeaders"?: string[], "tableRows"?: string[][], "metrics"?: [{"label": string, "value": string}], "chartPoints"?: [{"label": string, "value": number}], "copyText"?: string }], "continuationChips": [{"id": string, "label": string, "prompt": string}], "isPartial": false }. Every block must include id and type. Do not return HTML or executable content.`,
+    "Communicate naturally, warmly, and with useful context. Keep simple greetings brief, but give multi-step financial, document, planning, and scheduling requests enough explanation to be genuinely useful.",
+    "Use headings, paragraphs, lists, tables, metrics, charts, and typed cards when they improve clarity. Do not force every answer into cards or headings.",
+    "Avoid generic repeated introductions. Do not repeat the same prose in summaryText and a paragraph block. When blocks are present, summaryText is a concise fallback/accessibility summary, not a second visible copy of the answer.",
+    "Never reveal private reasoning or hidden chain of thought. Progress labels may describe observable backend operations and Android tool execution only.",
+    "Return the final answer as JSON matching DexCalc Agent Response schema version 1.0. Supported block types are heading, paragraph, list, table, metrics, chart, calculation_card, plan_preview, schedule_preview, checklist, approval_card, document_summary, copy_card, partial_result, and error_card. Put follow-up prompt chips in continuationSuggestions.",
     `Device context (not a source of financial data): ${JSON.stringify(safeContext)}`,
     `Available Android tools for this run: ${getAvailableToolIds(safeContext).join(", ")}`,
   ].join("\n");
 }
-
-const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
-  "type": "object",
-  "properties": {
-    "summaryText": {
-      "type": "string"
-    },
-    "blocks": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "heading",
-              "text",
-              "list",
-              "table",
-              "metrics",
-              "chart",
-              "calculation_card",
-              "plan_preview",
-              "schedule_preview",
-              "checklist",
-              "copy_card",
-              "action_buttons",
-              "approval_card",
-              "error"
-            ]
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "subtitle": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "body": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "ordered": {
-            "type": "boolean"
-          },
-          "tableHeaders": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "tableRows": {
-            "type": "array",
-            "items": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "metrics": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "label": {
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                },
-                "delta": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "isPositive": {
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "label",
-                "value",
-                "delta",
-                "isPositive"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "chartPoints": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "label": {
-                  "type": "string"
-                },
-                "value": {
-                  "type": "number"
-                },
-                "secondaryValue": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "label",
-                "value",
-                "secondaryValue"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "calculationCard": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "calculatorId": {
-                    "type": "string"
-                  },
-                  "calculatorTitle": {
-                    "type": "string"
-                  },
-                  "primaryLabel": {
-                    "type": "string"
-                  },
-                  "primaryResult": {
-                    "type": "string"
-                  },
-                  "inputsSummary": {
-                    "type": "string"
-                  },
-                  "savedCalculationId": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "supportingMetrics": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "label": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": "string"
-                        },
-                        "delta": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "isPositive": {
-                          "anyOf": [
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "label",
-                        "value",
-                        "delta",
-                        "isPositive"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "breakdownRows": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "label": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": "string"
-                        },
-                        "delta": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "isPositive": {
-                          "anyOf": [
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "label",
-                        "value",
-                        "delta",
-                        "isPositive"
-                      ],
-                      "additionalProperties": false
-                    }
-                  }
-                },
-                "required": [
-                  "calculatorId",
-                  "calculatorTitle",
-                  "primaryLabel",
-                  "primaryResult",
-                  "inputsSummary",
-                  "savedCalculationId",
-                  "supportingMetrics",
-                  "breakdownRows"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "planPreview": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "planId": {
-                    "type": "integer"
-                  },
-                  "title": {
-                    "type": "string"
-                  },
-                  "planType": {
-                    "type": "string"
-                  },
-                  "completedCount": {
-                    "type": "integer"
-                  },
-                  "totalCount": {
-                    "type": "integer"
-                  },
-                  "progressPercent": {
-                    "type": "integer"
-                  },
-                  "highlights": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "planId",
-                  "title",
-                  "planType",
-                  "completedCount",
-                  "totalCount",
-                  "progressPercent",
-                  "highlights"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "schedulePreview": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "scheduleId": {
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  },
-                  "scheduleType": {
-                    "type": "string"
-                  },
-                  "startAtMillis": {
-                    "type": "integer"
-                  },
-                  "formattedDateTime": {
-                    "type": "string"
-                  },
-                  "recurrenceSummary": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reminderOffsetMinutes": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "amountFormatted": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "scheduleId",
-                  "title",
-                  "scheduleType",
-                  "startAtMillis",
-                  "formattedDateTime",
-                  "recurrenceSummary",
-                  "reminderOffsetMinutes",
-                  "amountFormatted"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "checklistItems": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "planId": {
-                  "type": "integer"
-                },
-                "text": {
-                  "type": "string"
-                },
-                "isChecked": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "id",
-                "planId",
-                "text",
-                "isChecked"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "copyText": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "actions": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "label": {
-                  "type": "string"
-                },
-                "route": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "toolRequest": {
-                  "type": "null"
-                },
-                "isPrimary": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "id",
-                "label",
-                "route",
-                "toolRequest",
-                "isPrimary"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "approvalRequest": {
-            "type": "null"
-          },
-          "errorCode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "isRecoverable": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "type",
-          "title",
-          "subtitle",
-          "body",
-          "items",
-          "ordered",
-          "tableHeaders",
-          "tableRows",
-          "metrics",
-          "chartPoints",
-          "calculationCard",
-          "planPreview",
-          "schedulePreview",
-          "checklistItems",
-          "copyText",
-          "actions",
-          "approvalRequest",
-          "errorCode",
-          "isRecoverable"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "continuationChips": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "prompt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "prompt"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "isPartial": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "summaryText",
-    "blocks",
-    "continuationChips",
-    "isPartial"
-  ],
-  "additionalProperties": false
-} as const;
 
 export async function createOpenAIResponse(args: {
   message?: string;
@@ -772,7 +221,7 @@ export async function createOpenAIResponse(args: {
       : undefined,
     tool_choice: "auto",
     parallel_tool_calls: true,
-    reasoning: { effort: "low" },
+    reasoning: { effort: "medium" },
     background: true,
     store: true,
     max_output_tokens: 4096,
@@ -783,7 +232,7 @@ export async function createOpenAIResponse(args: {
         strict: true,
         schema: AGENT_STRUCTURED_RESPONSE_SCHEMA,
       },
-      verbosity: "low",
+      verbosity: "medium",
     },
     input: args.functionResults ?? args.message ?? "",
   };
@@ -901,30 +350,57 @@ function normalizeStructuredResponse(text: string): JsonObject {
   if (text.trim().startsWith("{")) {
     try { parsed = JSON.parse(text); } catch { parsed = null; }
   }
+
   if (isRecord(parsed) && Array.isArray(parsed.blocks)) {
-    const blocks = parsed.blocks.filter(isRecord).map((block) => ({
-      ...block,
-      id: typeof block.id === "string" ? block.id : randomUUID(),
-      type: typeof block.type === "string"
-        ? block.type
-        : typeof block.kind === "string" ? (block.kind === "metric" ? "metrics" : block.kind) : "text",
-      body: typeof block.body === "string" ? block.body
-        : typeof block.text === "string" ? block.text : undefined,
-    }));
+    const allowedTypes = new Set([
+      "heading", "paragraph", "list", "table", "metrics", "chart",
+      "calculation_card", "plan_preview", "schedule_preview", "checklist",
+      "approval_card", "document_summary", "copy_card", "partial_result", "error_card",
+    ]);
+    const blocks = parsed.blocks.filter(isRecord).map((block) => {
+      const blockType = typeof block.type === "string" ? block.type : "paragraph";
+      return {
+        ...block,
+        id: typeof block.id === "string" && block.id.length > 0 ? block.id : randomUUID(),
+        type: allowedTypes.has(blockType) ? blockType : "paragraph",
+        text: typeof block.text === "string" ? block.text
+          : typeof block.body === "string" ? block.body : null,
+      };
+    });
+    const suggestions = Array.isArray(parsed.continuationSuggestions)
+      ? parsed.continuationSuggestions.filter(isRecord).map((item) => ({
+          id: typeof item.id === "string" ? item.id : randomUUID(),
+          label: typeof item.label === "string" ? item.label : "Continue",
+          prompt: typeof item.prompt === "string" ? item.prompt : "",
+        })).filter((item) => item.prompt.length > 0)
+      : Array.isArray(parsed.continuationChips)
+        ? parsed.continuationChips.filter(isRecord).map((item) => ({
+            id: typeof item.id === "string" ? item.id : randomUUID(),
+            label: typeof item.label === "string" ? item.label : "Continue",
+            prompt: typeof item.prompt === "string" ? item.prompt : "",
+          })).filter((item) => item.prompt.length > 0)
+        : [];
     return {
-      summaryText: typeof parsed.summaryText === "string" ? parsed.summaryText
-        : typeof parsed.summary === "string" ? parsed.summary : "",
+      schemaVersion: "1.0",
+      summaryText: typeof parsed.summaryText === "string" ? parsed.summaryText : "",
       blocks,
-      continuationChips: Array.isArray(parsed.continuationChips) ? parsed.continuationChips : [],
+      continuationSuggestions: suggestions,
+      // Backward-compatible alias. Android must not render both collections.
+      continuationChips: suggestions,
       isPartial: parsed.isPartial === true,
+      partialReason: typeof parsed.partialReason === "string" ? parsed.partialReason : null,
     };
   }
+
   const plain = text.trim() || "Your request is complete.";
   return {
+    schemaVersion: "1.0",
     summaryText: plain,
-    blocks: [{ id: randomUUID(), type: "text", body: plain }],
+    blocks: [{ id: randomUUID(), type: "paragraph", text: plain, tone: "normal" }],
+    continuationSuggestions: [],
     continuationChips: [],
     isPartial: false,
+    partialReason: null,
   };
 }
 
