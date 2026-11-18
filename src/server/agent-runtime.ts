@@ -201,7 +201,7 @@ function buildSystemInstruction(clientContext: unknown): string {
     "Use headings, paragraphs, lists, tables, metrics, charts, and typed cards when they improve clarity. Do not force every answer into cards or headings.",
     "Avoid generic repeated introductions. Do not repeat the same prose in summaryText and a paragraph block. When blocks are present, summaryText is a concise fallback/accessibility summary, not a second visible copy of the answer.",
     "Never reveal private reasoning or hidden chain of thought. Progress labels may describe observable backend operations and Android tool execution only.",
-    "Return the final answer as JSON matching DexCalc Agent Response schema version 1.0. Supported block types are heading, paragraph, list, table, metrics, chart, calculation_card, plan_preview, schedule_preview, checklist, approval_card, document_summary, copy_card, partial_result, and error_card. Put follow-up prompt chips in continuationSuggestions.",
+    "Return the final answer as JSON matching DexCalc Agent Response schema version 1.0. Supported block types are heading, paragraph, list, table, metrics, chart, calculation_card, plan_preview, schedule_preview, checklist, document_summary, copy_card, partial_result, and error_card. Put follow-up prompt chips in continuationSuggestions. Approval requests must use the backend tool-call approval lifecycle; never invent approval IDs or write approval-card data into the final response blocks.",
     `Device context (not a source of financial data): ${JSON.stringify(safeContext)}`,
     `Available Android tools for this run: ${getAvailableToolIds(safeContext).join(", ")}`,
   ].join("\n");
