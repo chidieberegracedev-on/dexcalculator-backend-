@@ -1,0 +1,268 @@
+# DexCalc Agent Android ↔ Backend Contract v1.0
+
+**Status:** Implementation contract for the DexCalc Android client  
+**Backend:** `https://dexcalculator-backend.vercel.app`  
+**Backend source branch:** `backend/agent-reliability-response-contract-v1`  
+**Authentication:** Supabase user access token in `Authorization: Bearer <access_token>`
+
+This contract is additive to the existing agent endpoints. Android must never contain `OPENAI_API_KEY`, `SUPABASE_SECRET_KEY`, or a Supabase service-role key.
+
+## 1. New attachment workflow
+
+### Step 1 — Reserve an upload
+
+`POST /api/v1/agent/attachments/upload-url`
+
+Headers:
+- `Authorization: Bearer <Supabase access token>`
+- `Content-Type: application/json`
+
+Request:
+
+```json
+{
+  "threadId": null,
+  "fileName": "invoice.pdf",
+  "contentType": "application/pdf",
+  "byteSize": 248120
+}
+```
+
+`threadId` may be null for a new chat. The backend creates a conversation thread in that case and returns its ID. If the chat already has a thread, pass the existing ID.
+
+Response (201):
+
+```json
+{
+  "ok": true,
+  "attachmentId": "7d13a7bd-26c4-4c95-9d80-938fb8581ca1",
+  "threadId": "c933a1f3-4fae-4e28-9c4c-1e8877f31da7",
+  "uploadUrl": "https://<private-supabase-storage-signed-upload-url>",
+  "expiresInSeconds": 7200,
+  "method": "PUT",
+  "headers": {
+    "Content-Type": "application/pdf"
+  }
+}
+```
+
+The signed URL is a short-lived capability URL. Treat it as sensitive and do not log it.
+
+### Step 2 — Upload actual bytes
+
+Android uploads the bytes read from the selected `content://` URI directly to the returned `uploadUrl` using HTTP `PUT`. Send the exact MIME type in `Content-Type`.
+
+Do **not** send the filename as the file body. Do **not** base64-wrap the file for this upload. Do not send the Supabase service key.
+
+The upload URL is valid for two hours. The configured private bucket rejects disallowed MIME types and files above 50 MB.
+
+### Step 3 — Complete and verify
+
+`POST /api/v1/agent/attachments/complete`
+
+Request:
+
+```json
+{
+  "attachmentId": "7d13a7bd-26c4-4c95-9d80-938fb8581ca1",
+  "byteSize": 248120,
+  "sha256": "optional-64-character-lowercase-hex-sha256"
+}
+```
+
+Response:
+
+```json
+{
+  "ok": true,
+  "attachment": {
+    "id": "7d13a7bd-26c4-4c95-9d80-938fb8581ca1",
+    "fileName": "invoice.pdf",
+    "contentType": "application/pdf",
+    "byteSize": 248120,
+    "status": "ready"
+  }
+}
+```
+
+The backend checks the actual private Storage object, file size and MIME metadata. Only attachments with status `ready` can be submitted to the agent.
+
+### Step 4 — Resolve previews in older messages (optional)
+
+`POST /api/v1/agent/attachments/resolve`
+
+Request:
+
+```json
+{
+  "threadId": "c933a1f3-4fae-4e28-9c4c-1e8877f31da7",
+  "attachmentIds": ["7d13a7bd-26c4-4c95-9d80-938fb8581ca1"]
+}
+```
+
+Response:
+
+```json
+{
+  "ok": true,
+  "attachments": [
+    {
+      "id": "7d13a7bd-26c4-4c95-9d80-938fb8581ca1",
+      "fileName": "invoice.pdf",
+      "contentType": "application/pdf",
+      "byteSize": 248120,
+      "previewUrl": "https://<short-lived-private-signed-read-url>",
+      "previewExpiresInSeconds": 900
+    }
+  ]
+}
+```
+
+Use the URL only for displaying the attachment preview. Refresh it when expired. Do not persist signed URLs in conversation history; persist attachment IDs.
+
+## 2. Start an agent run
+
+`POST /api/v1/agent/start`
+
+Request:
+
+```json
+{
+  "prompt": "Please review this invoice and identify the total and due date.",
+  "conversationId": "c933a1f3-4fae-4e28-9c4c-1e8877f31da7",
+  "clientMessageId": "5b19b21e-93f9-4b42-b9dd-36c3c6c6655a",
+  "attachmentIds": ["7d13a7bd-26c4-4c95-9d80-938fb8581ca1"],
+  "clientContext": {
+    "timezone": "Africa/Lagos",
+    "defaultCurrency": "NGN",
+    "locale": "en",
+    "currentRoute": "ai_agent",
+    "availableToolIds": ["calc.run", "plan.create", "calendar.create_reminder"]
+  }
+}
+```
+
+Requirements:
+- Generate one UUID `clientMessageId` for each intentional send action.
+- Reuse that same UUID for network retries of the same send.
+- Generate a new UUID for a new intentional send, even if its text is identical.
+- Pass up to eight completed `attachmentIds`.
+- The IDs must belong to the authenticated user and the supplied conversation thread.
+- For an attachment-only message, `prompt` may be an empty string, but at least one attachment ID is required.
+
+The backend enforces idempotency for `clientMessageId`. A replay returns the existing run instead of creating a second run or second OpenAI response.
+
+## 3. Agent response envelope
+
+A response may include legacy aliases during migration. Android must not render them all independently.
+
+```json
+{
+  "ok": true,
+  "threadId": "c933a1f3-4fae-4e28-9c4c-1e8877f31da7",
+  "conversationId": "c933a1f3-4fae-4e28-9c4c-1e8877f31da7",
+  "runId": "e0d9248a-0d23-4c1a-971c-a9b0b6d2d2f3",
+  "interactionId": "resp_example",
+  "status": "completed",
+  "events": [],
+  "pendingToolRequests": [],
+  "pendingApprovals": [],
+  "messages": [],
+  "structuredResponse": {
+    "schemaVersion": "1.0",
+    "summaryText": "The invoice is for ₦245,000 and is due on 1 December.",
+    "blocks": [
+      {
+        "id": "invoice-title",
+        "type": "heading",
+        "text": "Invoice overview",
+        "level": "1"
+      },
+      {
+        "id": "invoice-summary",
+        "type": "paragraph",
+        "text": "I reviewed the uploaded invoice.",
+        "tone": "normal"
+      }
+    ],
+    "continuationSuggestions": [],
+    "isPartial": false,
+    "partialReason": null
+  },
+  "assistant": {
+    "schemaVersion": "1.0",
+    "summaryText": "The invoice is for ₦245,000 and is due on 1 December.",
+    "blocks": [],
+    "continuationSuggestions": [],
+    "isPartial": false,
+    "partialReason": null
+  }
+}
+```
+
+### Exactly-once rendering rule
+
+The current run's assistant response is returned in `structuredResponse` and the backward-compatible `assistant` alias. These are the **same response**, not two separate messages.
+
+The current run's assistant database row is excluded from `messages`. Therefore:
+- Render one authoritative response: prefer `structuredResponse`; use `assistant` only as a fallback.
+- Do not render both fields.
+- Do not display `summaryText` as an extra paragraph when `blocks` is non-empty.
+- For stored history messages, render each message's `structuredResponse` once.
+- Merge messages by server message ID and reconcile optimistic user messages by `clientMessageId`. Never deduplicate by message text.
+
+## 4. Status and tool lifecycle
+
+Existing endpoints remain:
+- `GET /api/v1/agent/status?runId=<uuid>`
+- `POST /api/v1/agent/continue`
+- `POST /api/v1/agent/approve`
+- `POST /api/v1/agent/cancel`
+- `GET /api/v1/agent/skills`
+
+Tool lifecycle:
+1. Backend returns `pendingToolRequests`.
+2. Android validates each request against its local allowlist and risk classification.
+3. Android executes the approved local tool using existing Room repositories/calculator engines/device APIs.
+4. Android returns results to `/continue` with the original `runId`, `interactionId`, `toolCallId` and exact `toolId`.
+5. Backend continues the same OpenAI interaction.
+6. Android renders the final `structuredResponse` once.
+
+Never claim that a local action succeeded until its Android tool result says it succeeded.
+
+## 5. Component schema source of truth
+
+Use these repository artifacts:
+- `src/server/agent-response-contract.ts` — backend's strict OpenAI schema.
+- `docs/DEXCALC_AGENT_RESPONSE_V1.schema.json` — machine-readable JSON Schema.
+- `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` — component fields, JSON examples and Compose renderer mapping.
+
+The supported component types are:
+`heading`, `paragraph`, `list`, `table`, `metrics`, `chart`, `calculation_card`, `plan_preview`, `schedule_preview`, `checklist`, `approval_card`, `document_summary`, `copy_card`, `partial_result`, and `error_card`.
+
+Unknown component types must be ignored safely. Never execute HTML, JavaScript, arbitrary URLs, routes or model-generated Android tool IDs contained in response JSON.
+
+## 6. Backend behaviour relevant to latency
+
+Short, conversational prompts use the synchronous Responses path to avoid unnecessary background polling. Longer tool-oriented, attachment and follow-up operations use background mode and the existing status lifecycle.
+
+Android should:
+- Show the initial Thinking state immediately on submit.
+- Poll only while the run status is queued/running.
+- Stop polling on completed, awaiting-tool, awaiting-approval, failed or cancelled.
+- Respect retryable HTTP errors and run status.
+- Never start a new run just because a status poll timed out.
+
+## 7. Error handling
+
+Important errors:
+- `INVALID_ATTACHMENT_METADATA` — required upload metadata missing.
+- `ATTACHMENT_TYPE_NOT_ALLOWED` — unsupported MIME type.
+- `ATTACHMENT_SIZE_INVALID` — zero, invalid or over-limit size.
+- `ATTACHMENT_OBJECT_NOT_UPLOADED` — signed upload did not create the object.
+- `ATTACHMENT_NOT_READY_OR_NOT_OWNED` — attachment is not ready or is not owned by the caller/thread.
+- `INVALID_CLIENT_MESSAGE_ID` — send idempotency ID is not a UUID.
+- `RUN_BUSY` — another tool/approval continuation is processing this run.
+- `RUN_NOT_ACTIVE` — run is terminal and cannot continue.
+
+Display a recoverable explanation and allow retry where appropriate. Never show raw signed URLs, tokens or server errors to the user.
