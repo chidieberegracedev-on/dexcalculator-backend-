@@ -111,7 +111,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
               processingLeaseToken = null;
             } catch (error) {
               processingFailed = true;
-              await failRunSafely(context.db, runId, context.user.id, error);
               await releaseAgentRunProcessing(context.db, runId, leaseToken);
               processingLeaseToken = null;
               throw error;
