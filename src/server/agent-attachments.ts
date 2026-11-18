@@ -55,7 +55,7 @@ export async function createAgentAttachmentUpload(
     contentType: string;
     byteSize: number;
   },
-): Promise<{ id: string; uploadUrl: string; storagePath: string; expiresInSeconds: number }> {
+): Promise<{ id: string; threadId: string; uploadUrl: string; storagePath: string; expiresInSeconds: number }> {
   if (!isAllowedAgentAttachment(args.contentType)) throw new Error("ATTACHMENT_TYPE_NOT_ALLOWED");
   if (!Number.isInteger(args.byteSize) || args.byteSize <= 0 || args.byteSize > MAX_ATTACHMENT_BYTES) {
     throw new Error("ATTACHMENT_SIZE_INVALID");
@@ -95,6 +95,7 @@ export async function createAgentAttachmentUpload(
 
   return {
     id,
+    threadId: args.threadId,
     uploadUrl: signed.signedUrl,
     storagePath,
     expiresInSeconds: 2 * 60 * 60,
