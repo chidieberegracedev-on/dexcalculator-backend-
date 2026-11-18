@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   getBody,
@@ -7,6 +8,8 @@ import {
   handleAgentAuth,
   isRecord,
   requireOpenAIConfig,
+  claimAgentRunProcessing,
+  releaseAgentRunProcessing,
   sendError,
   submitToolResults,
   successEnvelope,
@@ -49,20 +52,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       sendError(res, 400, "INVALID_TOOL_RESULTS", "Each tool result must be a JSON object.");
       return;
     }
-    const result = await submitToolResults({
-      db: context.db,
-      run,
-      runId,
-      userId: context.user.id,
-      toolResults,
-      interactionId: typeof body.interactionId === "string" ? body.interactionId : undefined,
-      clientContext: body.clientContext,
-    });
-    res.setHeader("Cache-Control", "private, no-store");
-    const envelope = successEnvelope(String(run.thread_id), runId, result);
-    envelope.events = await getRunEvents(context.db, runId, context.user.id);
-    envelope.messages = await getThreadMessages(context.db, String(run.thread_id), context.user.id);
-    res.status(200).json(envelope);
+    const leaseToken = randomUUID();
+    const claimed = await claimAgentRunProcessing(context.db, runId, leaseToken, 45);
+    if (!claimed) {
+      sendError(res, 409, "RUN_BUSY", "This agent run is already processing another operation. Retry shortly.");
+      return;
+    }
+    try {
+      const result = await submitToolResults({
+        db: context.db,
+        run,
+        runId,
+        userId: context.user.id,
+        toolResults,
+        interactionId: typeof body.interactionId === "string" ? body.interactionId : undefined,
+        clientContext: body.clientContext,
+      });
+      res.setHeader("Cache-Control", "private, no-store");
+      const envelope = successEnvelope(String(run.thread_id), runId, result);
+      envelope.events = await getRunEvents(context.db, runId, context.user.id);
+      envelope.messages = await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId);
+      res.status(200).json(envelope);
+    } finally {
+      await releaseAgentRunProcessing(context.db, runId, leaseToken);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message.includes("TOOL_RESULT") || message.includes("PENDING_TOOL")) {
