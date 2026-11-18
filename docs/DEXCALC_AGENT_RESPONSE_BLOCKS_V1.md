@@ -372,29 +372,38 @@ Checklist toggles must call the existing allowlisted Android action and update f
 
 Android component: `AgentChecklistBlock`.
 
-### 4.11 Approval card
+### 4.11 Approval card — trusted run envelope, not model block JSON
+
+Approval is deliberately **not** a model-generated block type. The backend creates this card from validated run state and returns it in the top-level `pendingApprovals` array beside `status: "awaiting_approval"`.
+
+Example run envelope fragment:
 
 ```json
 {
-  "id": "approval-delete-plan",
-  "type": "approval_card",
-  "title": "Confirm this action",
-  "approval": {
-    "approvalId": "approval-uuid",
-    "toolCallId": "call-uuid",
-    "title": "Delete financial plan",
-    "description": "This will permanently remove the selected plan.",
-    "impactSummary": "The plan and its tasks will be deleted. Saved calculations remain intact.",
-    "riskClassification": "DESTRUCTIVE_OR_SENSITIVE",
-    "requiresExplicitApproval": true,
-    "expiresAt": null
-  }
+  "status": "awaiting_approval",
+  "pendingApprovals": [
+    {
+      "approvalId": "approval-uuid",
+      "runId": "run-uuid",
+      "toolRequest": {
+        "requestId": "call-uuid",
+        "toolId": "plan.delete",
+        "arguments": {"planId": "42"},
+        "idempotencyKey": "call-uuid",
+        "requiresApproval": true,
+        "reason": "This operation permanently deletes a financial plan."
+      },
+      "title": "Confirm delete plan",
+      "description": "This will permanently remove the selected plan.",
+      "impactSummary": "The plan and its tasks will be deleted. Saved calculations remain intact.",
+      "riskClassification": "DESTRUCTIVE_OR_SENSITIVE",
+      "createdAt": 1795000000000
+    }
+  ]
 }
 ```
 
-Approval cards are rendered from the backend's validated `pendingApprovals` contract. The approve/decline controls must invoke the existing `/approve` endpoint with the exact run and approval IDs. Never allow the model to manufacture an approval ID or bypass Android's approval gate.
-
-Android component: `AgentApprovalCard`.
+Render each validated `pendingApprovals[]` entry using Android's `AgentApprovalCard`. Approve/decline must call the existing `/approve` endpoint using the real `runId` and `approvalId`. Never generate an approval ID from model content, and never allow a response block or ordinary action button to bypass the approval gate.
 
 ### 4.12 Document summary
 
