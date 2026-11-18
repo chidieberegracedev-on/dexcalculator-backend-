@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { randomUUID } from "node:crypto";
 import {
   getOpenAIResponse,
   getInteractionState,
@@ -8,12 +9,12 @@ import {
   handleAgentAuth,
   toAndroidRunStatus,
   toApprovalRequest,
-  insertAgentRunEvent,
   isRecord,
   processInteraction,
+  claimAgentRunProcessing,
+  releaseAgentRunProcessing,
+  failRunSafely,
   sendError,
-  successEnvelope,
-  updateAgentRun,
   validUuid,
 } from "../../../src/server/agent-runtime.js";
 
@@ -50,27 +51,86 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       approval: null as Record<string, unknown> | null,
     };
 
+    let processingLeaseToken: string | null = null;
+    let processingFailed = false;
+
     if (run.status === "running") {
       const state = await getInteractionState(context.db, runId);
       if (typeof state?.provider_interaction_id === "string") {
-        const interaction = await getOpenAIResponse(state.provider_interaction_id);
-        const processed = await processInteraction({
-          db: context.db,
-          interaction,
-          runId,
-          threadId: String(run.thread_id),
-          userId: context.user.id,
-          clientContext: isRecord(state?.provider_state) ? state.provider_state.clientContext : undefined,
-        });
-        envelope = {
-          status: toAndroidRunStatus(processed.status),
-          interactionId: processed.interactionId,
-          events: processed.events,
-          assistant: processed.assistant,
-          toolRequests: processed.toolRequests,
-          approval: processed.approval,
-        };
+        const providerResponseId = state.provider_interaction_id;
+        const response = await getOpenAIResponse(providerResponseId);
+        const providerStatus = typeof response.status === "string" ? response.status : "in_progress";
+
+        // Background Responses must be retrieved while queued/in_progress, but
+        // they must not be run through processInteraction until terminal.
+        // Previously every status poll called processInteraction even while the
+        // same provider response was still active.
+        if (["queued", "in_progress"].includes(providerStatus)) {
+          envelope = {
+            status: "running",
+            interactionId: providerResponseId,
+            events: [],
+            assistant: null,
+            toolRequests: [],
+            approval: null,
+          };
+        } else if (state.last_processed_response_id === providerResponseId) {
+          // A previous poll already handled this response. Return persisted state
+          // rather than attempting to save the same assistant response again.
+          envelope = {
+            status: toAndroidRunStatus(String(run.status)),
+            interactionId: providerResponseId,
+            events: [],
+            assistant: isRecord(run.response) ? run.response : null,
+            toolRequests: [],
+            approval: null,
+          };
+        } else {
+          const leaseToken = randomUUID();
+          const claimed = await claimAgentRunProcessing(context.db, runId, leaseToken, 30);
+          if (claimed) {
+            processingLeaseToken = leaseToken;
+            try {
+              const processed = await processInteraction({
+                db: context.db,
+                interaction: response,
+                runId,
+                threadId: String(run.thread_id),
+                userId: context.user.id,
+                clientContext: isRecord(state.provider_state) ? state.provider_state.clientContext : undefined,
+              });
+              envelope = {
+                status: toAndroidRunStatus(processed.status),
+                interactionId: processed.interactionId,
+                events: processed.events,
+                assistant: processed.assistant,
+                toolRequests: processed.toolRequests,
+                approval: processed.approval,
+              };
+              await releaseAgentRunProcessing(context.db, runId, leaseToken, providerResponseId);
+              processingLeaseToken = null;
+            } catch (error) {
+              processingFailed = true;
+              await failRunSafely(context.db, runId, context.user.id, error);
+              await releaseAgentRunProcessing(context.db, runId, leaseToken);
+              processingLeaseToken = null;
+              throw error;
+            }
+          } else {
+            // Another poller is processing the same response. Return the active
+            // run state; the next normal poll will observe its committed result.
+            envelope = {
+              status: "running",
+              interactionId: providerResponseId,
+              events: [],
+              assistant: null,
+              toolRequests: [],
+              approval: null,
+            };
+          }
+        }
       }
+    }
     } else if (run.status === "awaiting_tool" || run.status === "awaiting_approval") {
       const state = await getInteractionState(context.db, runId);
       const pending = Array.isArray(state?.pending_tool_calls)
@@ -130,14 +190,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       pendingToolRequests: envelope.toolRequests,
       pendingApprovals: envelope.approval ? [toApprovalRequest(envelope.approval, runId)] : [],
       activeSkills: [],
-      messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id),
+      // The current run's assistant payload is returned once in
+      // assistant/structuredResponse. Exclude that same row from messages.
+      messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId),
       structuredResponse: envelope.assistant,
       errorCode: isRecord(run.error) && typeof run.error.code === "string" ? run.error.code : null,
       errorMessage: isRecord(run.error) && typeof run.error.message === "string" ? run.error.message : null,
       updatedAt: Date.parse(String(run.updated_at)) || Date.now(),
       approval: envelope.approval,
     });
-  } catch {
-    sendError(res, 502, "AGENT_STATUS_FAILED", "DexCalc Agent status could not be retrieved.");
+  } catch (error) {
+    if (processingLeaseToken) {
+      try { await releaseAgentRunProcessing(context.db, runId, processingLeaseToken); } catch { /* lease expires automatically */ }
+    }
+    // Processing failures are terminal and must not leave Android polling a run
+    // that can never complete. Retrieval/network failures remain retryable.
+    if (processingFailed) {
+      await failRunSafely(context.db, runId, context.user.id, error);
+    }
+    sendError(res, 502, "AGENT_STATUS_FAILED", "DexCalc Agent status could not be retrieved. Please retry.");
   }
 }
