@@ -207,6 +207,21 @@ function buildSystemInstruction(clientContext: unknown): string {
   ].join("\n");
 }
 
+function shouldUseBackgroundMode(args: {
+  message?: string;
+  attachments?: AgentAttachmentInput[];
+  functionResults?: Array<Record<string, unknown>>;
+}): boolean {
+  if ((args.attachments?.length ?? 0) > 0 || (args.functionResults?.length ?? 0) > 0) return true;
+  const message = (args.message ?? "").trim();
+  if (!message) return false;
+  // Quick conversational turns should not incur background queue/polling overhead.
+  // Anything that may mutate or inspect device state stays in the durable background flow.
+  const actionOrAnalysis = /\\b(create|schedule|remind|calculate|compute|run|set up|make a plan|save|delete|remove|update|edit|archive|recalculate|compare|analyse|analyze|summari[sz]e|break down|read this|review this|find my|show my|list my|check my|what are my)\\b/i;
+  const financialOperation = /(?:₦|\\$|€|£)\\s?\\d|\\d+(?:\\.\\d+)?\\s?%|compound interest|mortgage|loan|salary|tax|budget|savings goal/i;
+  return message.length > 320 || actionOrAnalysis.test(message) || financialOperation.test(message);
+}
+
 export async function createOpenAIResponse(args: {
   message?: string;
   attachments?: AgentAttachmentInput[];
@@ -215,6 +230,7 @@ export async function createOpenAIResponse(args: {
   functionResults?: Array<Record<string, unknown>>;
 }): Promise<OpenAIResponse> {
   const availableToolIds = getAvailableToolIds(args.clientContext);
+  const background = shouldUseBackgroundMode(args);
   const body: JsonObject = {
     model: serverConfig.openaiModelId,
     instructions: buildSystemInstruction(args.clientContext),
@@ -223,8 +239,8 @@ export async function createOpenAIResponse(args: {
       : undefined,
     tool_choice: "auto",
     parallel_tool_calls: true,
-    reasoning: { effort: "medium" },
-    background: true,
+    reasoning: { effort: background ? "medium" : "low" },
+    ...(background ? { background: true } : {}),
     store: true,
     max_output_tokens: 4096,
     text: {
