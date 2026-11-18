@@ -1121,34 +1121,25 @@ export async function beginRun(args: {
   message: string;
   clientMessageId?: string;
   attachments?: Array<{ id: string; fileName: string; contentType: string; byteSize: number }>;
-}): Promise<string> {
-  const { data, error } = await args.db.from("agent_runs").insert({
-    thread_id: args.threadId,
-    user_id: args.userId,
-    status: "planning",
-  }).select("id").single();
-  if (error || !data) throw new Error(`AGENT_RUN_CREATE_FAILED: ${error?.message ?? "No run returned"}`);
-  const runId = String(data.id);
-  const { error: stateError } = await args.db.from("agent_run_state").insert({
-    run_id: runId,
-    provider: "openai",
-    pending_tool_calls: [],
+}): Promise<{ runId: string; created: boolean }> {
+  const { data, error } = await args.db.rpc("begin_agent_run", {
+    p_user_id: args.userId,
+    p_thread_id: args.threadId,
+    p_message: args.message,
+    p_client_message_id: args.clientMessageId ?? null,
+    p_attachments: args.attachments ?? [],
   });
-  if (stateError) throw new Error(`AGENT_STATE_CREATE_FAILED: ${stateError.message}`);
-  const { error: messageError } = await args.db.from("agent_messages").insert({
-    thread_id: args.threadId,
-    user_id: args.userId,
-    run_id: runId,
-    client_message_id: args.clientMessageId ?? null,
-    role: "user",
-    content: {
-      text: args.message,
-      attachments: args.attachments ?? [],
-    },
-  });
-  if (messageError) throw new Error(`AGENT_USER_MESSAGE_WRITE_FAILED: ${messageError.message}`);
-  await insertEvent(args.db, runId, args.userId, "planning", { label: "Planning your request" });
-  return runId;
+  if (error) throw new Error(`AGENT_RUN_CREATE_FAILED: ${error.message}`);
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!isRecord(row) || typeof row.run_id !== "string") {
+    throw new Error("AGENT_RUN_CREATE_FAILED: no run returned");
+  }
+  const runId = row.run_id;
+  const created = row.created === true;
+  if (created) {
+    await insertEvent(args.db, runId, args.userId, "planning", { label: "Planning your request" });
+  }
+  return { runId, created };
 }
 
 export function successEnvelope(
