@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { getBody, handleAgentAuth, sendError, validUuid } from "../../../../src/server/agent-runtime.js";
+import { ensureThread, getBody, handleAgentAuth, sendError, validUuid } from "../../../../src/server/agent-runtime.js";
 import { createAgentAttachmentUpload } from "../../../../src/server/agent-attachments.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
@@ -12,7 +12,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   if (!context) return;
   const body = getBody(req);
 
-  if (!validUuid(body.threadId)
+  if ((body.threadId !== undefined && body.threadId !== null && !validUuid(body.threadId))
     || typeof body.fileName !== "string"
     || typeof body.contentType !== "string"
     || typeof body.byteSize !== "number") {
@@ -21,9 +21,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   }
 
   try {
+    const thread = await ensureThread(
+      context.db,
+      context.user.id,
+      typeof body.threadId === "string" ? body.threadId : null,
+      "New conversation",
+    );
+    if (!thread) {
+      sendError(res, 404, "THREAD_NOT_FOUND", "The requested conversation was not found.");
+      return;
+    }
     const result = await createAgentAttachmentUpload(context.db, {
       userId: context.user.id,
-      threadId: body.threadId,
+      threadId: thread.id,
       fileName: body.fileName,
       contentType: body.contentType,
       byteSize: body.byteSize,
@@ -32,6 +42,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(201).json({
       ok: true,
       attachmentId: result.id,
+      threadId: result.threadId,
       uploadUrl: result.uploadUrl,
       expiresInSeconds: result.expiresInSeconds,
       method: "PUT",
