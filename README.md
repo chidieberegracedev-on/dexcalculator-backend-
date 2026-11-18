@@ -99,6 +99,7 @@ The integration contract is versioned and documented in:
 - `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` — native Android render block types and exact JSON examples
 - `docs/DEXCALC_AGENT_RESPONSE_V1.schema.json` — strict machine-readable schema used by OpenAI Structured Outputs
 - `docs/DEXCALC_ANDROID_BACKEND_CONTRACT_V1.md` — Android request/response, upload and run lifecycle contracts
+- `docs/DEXCALC_ANDROID_RENDERER_IMPLEMENTATION_ADDENDUM.md` — ready-to-send AI Studio renderer implementation instructions
 
 New private attachment endpoints:
 - `POST /api/v1/agent/attachments/upload-url` — authenticated conversation-scoped signed upload reservation
