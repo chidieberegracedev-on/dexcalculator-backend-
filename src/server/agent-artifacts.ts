@@ -1,4 +1,3 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createSupabaseAdminClient } from "./supabase-admin.js";
 import { serverConfig } from "./config.js";
@@ -404,6 +403,6 @@ export function setArtifactPreviewSecurityHeaders(res: {
   res.setHeader("Cache-Control", "private, no-store, max-age=0");
 }
 
-export function newArtifactAdminClient(): SupabaseClient {
+export function newArtifactAdminClient(): AdminDb {
   return createSupabaseAdminClient();
 }
