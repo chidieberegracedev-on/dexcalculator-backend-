@@ -416,7 +416,13 @@ function normalizeStructuredResponse(text: string, requestedSchemaVersion: "1.0"
 
       if (!allowedTypes.has(blockType) || providerGatedTypes.has(blockType)) {
         return fallbackText
-          ? [{ id, type: "paragraph", text: fallbackText, tone: "muted" }]
+          ? [{
+              id,
+              type: "paragraph",
+              text: fallbackText,
+              tone: "muted",
+              ...(requestedSchemaVersion === "1.1" ? { fallbackText } : {}),
+            }]
           : [];
       }
 
