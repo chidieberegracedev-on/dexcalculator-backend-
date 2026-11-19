@@ -833,6 +833,110 @@ JSON
 }
 ```
 
+
+## 6. Stage 3 — Website previews and downloadable artifacts
+
+The response schema adds two canonical blocks while retaining the existing `version: "1.0"` envelope.
+
+### 6.1 Website Preview (`website_preview`)
+
+The model returns source files in `website.files[]`. Backend materialization stores them in private Supabase Storage, creates a source ZIP, and replaces source contents in the persisted chat response with artifact metadata.
+
+Model input shape:
+
+```json
+{
+  "id": "blk_website_1",
+  "type": "website_preview",
+  "title": "Business landing page",
+  "fallbackText": "A responsive landing page is ready to preview.",
+  "website": {
+    "title": "Northstar Advisory",
+    "description": "A polished business landing page.",
+    "entryFile": "index.html",
+    "files": [
+      {
+        "path": "index.html",
+        "contentType": "text/html",
+        "content": "<!doctype html><html><head><style>body{font-family:Arial}</style></head><body><h1>Northstar</h1></body></html>"
+      },
+      {
+        "path": "README.md",
+        "contentType": "text/markdown",
+        "content": "# Northstar Advisory"
+      }
+    ],
+    "artifactId": null,
+    "fileCount": 0,
+    "previewUrl": null,
+    "downloadUrl": null,
+    "downloadExpiresInSeconds": 0
+  }
+}
+```
+
+After backend materialization, the actual response stored and returned to Android has the same shape but:
+- `website.files` is an empty array; raw source is stored privately, not copied into chat history.
+- `artifactId` is the persistent owner-scoped artifact UUID.
+- `fileCount` is the number of source files stored.
+- `previewUrl` is a short-lived signed Vercel preview URL (10 minutes).
+- `downloadUrl` is a short-lived Supabase signed URL for the ZIP source bundle (60 minutes).
+- `downloadExpiresInSeconds` is 3600.
+
+The entry HTML must be self-contained (inline CSS and JavaScript) for the in-app sandbox preview. Companion source files are retained in the ZIP.
+
+### 6.2 Downloadable File (`file_artifact`)
+
+Model input shape:
+
+```json
+{
+  "id": "blk_file_1",
+  "type": "file_artifact",
+  "title": "Downloadable business brief",
+  "fallbackText": "Your Markdown file is ready to download.",
+  "file": {
+    "title": "Business brief",
+    "description": "A concise project brief.",
+    "fileName": "business-brief.md",
+    "contentType": "text/markdown",
+    "content": "# Business brief\\n\\nProject overview...",
+    "artifactId": null,
+    "downloadUrl": null,
+    "byteSize": 0,
+    "downloadExpiresInSeconds": 0
+  }
+}
+```
+
+After backend materialization the stored response has `file.content = ""`, a persistent `artifactId`, a short-lived `downloadUrl`, the actual `byteSize`, and `downloadExpiresInSeconds = 3600`.
+
+Supported generated text MIME types are listed in `src/server/agent-artifacts.ts`. Source files are currently capped at 1 MiB each; a website project is capped at 12 files and 2 MiB total.
+
+### 6.3 Artifact endpoints
+
+- `POST /api/v1/agent/artifacts/resolve` — authenticated. Request: `{ "artifactId": "<uuid>" }`. Returns a refreshed download URL and (for websites) a fresh preview URL.
+- `GET /api/v1/agent/artifacts/preview?artifactId=<uuid>&token=<short-lived-token>` — signed capability URL used by Android WebView. No user bearer token is embedded in the WebView URL.
+- Website preview responses use a restrictive Content Security Policy, no native JavaScript bridge, no network fetch/connect, no form submission, no object embeds, and no iframe embedding. Images/styles may load over HTTPS or data URLs. Inline page JavaScript is permitted; arbitrary remote scripts are not.
+- The ZIP download is private and time-limited. Android should refresh it through the authenticated resolve endpoint after expiry.
+- Artifacts are tied to an authenticated user, conversation thread, originating run, and response block. They are not public website deployments.
+
+### 6.4 Android presentation contract
+
+Render `website_preview` as a compact native artifact card with title, short description, file count and two primary actions: **Preview** and **Download source ZIP**. Preview opens an approximately 90%-height full-screen sheet with a dedicated WebView and visible close/reload controls. Download uses Android's download mechanism and a refreshed signed URL. Render `file_artifact` as a file card with file name, type, size and **Download**.
+
+Security requirements for the Android WebView:
+- Use a dedicated WebView instance for previews. Do not reuse a WebView with application authenticated content.
+- Do not expose `addJavascriptInterface` or any native bridge.
+- Disable file access, content access, file URL access, universal file URL access, popups and automatic window opening.
+- Enable Safe Browsing where available.
+- Keep mixed content disabled.
+- Intercept navigations: internal artifact preview navigation is allowed; external links require explicit external-browser handoff.
+- Do not inject Supabase or app bearer tokens into page JavaScript or local storage.
+- Do not assume the remote HTML is trusted. CSP is enforced by the backend preview endpoint as an additional boundary.
+
+If the preview token has expired, call the authenticated resolve endpoint and reload with the new URL. Never persist the signed URL as permanent artifact identity; persist only `artifactId`.
+
 ## Backend compatibility notes
 
 - The API returns the structured response under the root `structuredResponse` field and keeps `assistant` as a legacy alias. The structured response includes `version: "1.0"`, `mode`, `title`, `summaryText`, `blocks`, `continuationSuggestions`, `isPartial`, and `partialReason`.
