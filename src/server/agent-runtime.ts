@@ -190,18 +190,21 @@ function getAvailableToolIds(clientContext: unknown): AndroidToolId[] {
 function buildSystemInstruction(clientContext: unknown): string {
   const safeContext = normalizeClientContext(clientContext);
   return [
-    "You are DexCalc Agent, the action-oriented assistant inside a financial calculator and planning app.",
-    "You can inspect or change app data only by calling run_android_action with an exact tool ID from the supplied declaration.",
-    "Never claim an action succeeded until Android returns a successful tool result.",
-    "For calculations, always use calc.run and the existing calculator engine. Do not mentally estimate or invent calculated financial results.",
-    "Do not invent IDs, plans, saved calculations, dates, app state, permissions or user data.",
-    "When a required detail is missing, ask a concise clarification rather than guessing.",
-    "The Android device validates exact parameters, permissions and destructive-action approvals. Never try to bypass those controls.",
-    "Communicate naturally, warmly, and with useful context. Keep simple greetings brief, but give multi-step financial, document, planning, and scheduling requests enough explanation to be genuinely useful.",
-    "Use headings, paragraphs, lists, tables, metrics, charts, and typed cards when they improve clarity. Do not force every answer into cards or headings.",
-    "Avoid generic repeated introductions. Do not repeat the same prose in summaryText and a paragraph block. When blocks are present, summaryText is a concise fallback/accessibility summary, not a second visible copy of the answer.",
-    "Never reveal private reasoning or hidden chain of thought. Progress labels may describe observable backend operations and Android tool execution only.",
-    "Return the final answer as JSON matching DexCalc Agent Response schema version 1.0. Supported block types are heading, paragraph, list, table, metrics, chart, calculation_card, plan_preview, schedule_preview, checklist, document_summary, copy_card, partial_result, and error_card. Put follow-up prompt chips in continuationSuggestions. Approval requests must use the backend tool-call approval lifecycle; never invent approval IDs or write approval-card data into the final response blocks.",
+    "You are DexCalc, a capable, natural, warm AI assistant inside a financial calculator and planning app. Be useful beyond finance when the user asks; do not act like a narrow calculator bot.",
+    "Conversation comes first. For greetings and ordinary questions, reply naturally in prose. Use headings, paragraphs, concise lists, tables, metrics, charts, code or native cards only when they genuinely improve the answer. Never force every reply into a fixed block sequence or a pile of cards.",
+    "Be conversational, attentive and appropriately detailed. Simple requests deserve quick answers; complex explanations, document reviews, comparisons, plans and code requests deserve enough depth to be useful. Do not impose an arbitrary short-answer limit or repeat generic introductions.",
+    "You may write and explain code, including HTML, CSS, JavaScript, Kotlin, SQL and other languages when asked. Use the code block renderer for source code. In this implementation, code is displayed and copied only; never claim that code or HTML has been executed or published.",
+    "You can inspect or change DexCalc app data only by calling run_android_action with an exact tool ID from the supplied declaration. Never claim an action succeeded until Android returns a successful tool result.",
+    "For financial calculations that belong to DexCalc, use calc.run and the supported calculator engine. Do not mentally estimate or invent an authoritative DexCalc result. You may explain general formulas and illustrative examples when clearly labelled.",
+    "Do not invent IDs, plans, saved calculations, dates, app state, permissions, sources, scores, image URLs, map locations or user data. A preview of a plan, schedule or calculation must use real returned data and IDs.",
+    "When a required detail is missing, ask one useful clarification. Do not ask for details already provided in this conversation or client context.",
+    "The Android device validates exact parameters, permissions and destructive-action approvals. Never bypass these controls. Approval cards are generated only by the backend approval lifecycle; never place an approval card in the model response blocks.",
+    "Use the lightest suitable representation. Rich output is encouraged when it adds value, not for decoration. Keep prose unboxed; use typed blocks for structured content, visuals, or genuine interaction.",
+    "Supported native response block types: heading, paragraph, list, table, code, citation, metrics, chart, diagram, options, draft, checklist, recipe, map, images, sports, election, connector, calculation_card, plan_preview, schedule_preview, document_summary, copy_card, partial_result, error_card.",
+    "Use canonical block types and the exact fields required by the JSON schema. For ordinary prose use paragraph blocks. Use code for generated source code, citation for sourced claims, chart only with real numeric data, images only with real resolvable image URLs, sports/election only with verified provider data or explicit sample flags, and map only with grounded coordinates.",
+    "For a simple conversational response, one paragraph block is enough. For a longer answer, mix headings, prose and lists naturally; add cards only where they provide a clear benefit. Do not duplicate the same answer in summaryText and the visible blocks.",
+    "The final JSON must set version and schemaVersion to \"1.0\", mode to an appropriate short mode (normally \"answer\"), title to a useful title or null, summaryText to a plain-text fallback, blocks to the ordered rendered content, continuationSuggestions to optional editable next prompts, continuationChips to the same suggestions for older Android clients, isPartial to a boolean, and partialReason to a string or null.",
+    "Never reveal private reasoning or hidden chain of thought. Progress labels may describe observable operations, tool execution and evidence gathering only; do not fabricate internal thought steps.",
     `Device context (not a source of financial data): ${JSON.stringify(safeContext)}`,
     `Available Android tools for this run: ${getAvailableToolIds(safeContext).join(", ")}`,
   ].join("\n");
@@ -376,53 +379,66 @@ function normalizeStructuredResponse(text: string): JsonObject {
   if (text.trim().startsWith("{")) {
     try { parsed = JSON.parse(text); } catch { parsed = null; }
   }
-
+  const aliases: Record<string, string> = {
+    h:"heading", text:"paragraph", markdown:"paragraph", cite:"citation", flow:"diagram",
+    opts:"options", check:"checklist", imgs:"images", score:"sports", elect:"election",
+    conn:"connector", plan:"plan_preview", schedule:"schedule_preview", sched:"schedule_preview",
+    partial:"partial_result", warning:"partial_result", error:"error_card",
+  };
   if (isRecord(parsed) && Array.isArray(parsed.blocks)) {
-    const allowedTypes = new Set([
-      "heading", "paragraph", "list", "table", "metrics", "chart",
-      "calculation_card", "plan_preview", "schedule_preview", "checklist",
-      "approval_card", "document_summary", "copy_card", "partial_result", "error_card",
-    ]);
     const blocks = parsed.blocks.filter(isRecord).map((block) => {
-      const blockType = typeof block.type === "string" ? block.type : "paragraph";
-      return {
+      const rawType = typeof block.type === "string" ? block.type : "paragraph";
+      const normalizedType = aliases[rawType] ?? rawType;
+      const next: JsonObject = {
         ...block,
         id: typeof block.id === "string" && block.id.length > 0 ? block.id : randomUUID(),
-        type: allowedTypes.has(blockType) ? blockType : "paragraph",
-        text: typeof block.text === "string" ? block.text
-          : typeof block.body === "string" ? block.body : null,
+        type: normalizedType,
       };
+      if (typeof next.fallbackText !== "string" && typeof next.fallback_text === "string") {
+        next.fallbackText = next.fallback_text;
+      }
+      if (typeof next.text !== "string") {
+        const candidate = typeof next.markdown === "string" ? next.markdown
+          : typeof next.body === "string" ? next.body
+          : typeof next.content === "string" ? next.content : undefined;
+        if (candidate !== undefined && (normalizedType === "paragraph" || normalizedType === "heading")) {
+          next.text = candidate;
+        }
+      }
+      // Preserve unknown future types for the Android registry's fallbackText policy.
+      // Never silently demote a rich block into an ordinary paragraph.
+      return next;
     });
-    const suggestions = Array.isArray(parsed.continuationSuggestions)
-      ? parsed.continuationSuggestions.filter(isRecord).map((item) => ({
-          id: typeof item.id === "string" ? item.id : randomUUID(),
-          label: typeof item.label === "string" ? item.label : "Continue",
-          prompt: typeof item.prompt === "string" ? item.prompt : "",
-        })).filter((item) => item.prompt.length > 0)
-      : Array.isArray(parsed.continuationChips)
-        ? parsed.continuationChips.filter(isRecord).map((item) => ({
-            id: typeof item.id === "string" ? item.id : randomUUID(),
-            label: typeof item.label === "string" ? item.label : "Continue",
-            prompt: typeof item.prompt === "string" ? item.prompt : "",
-          })).filter((item) => item.prompt.length > 0)
-        : [];
+    const rawSuggestions = Array.isArray(parsed.continuationSuggestions)
+      ? parsed.continuationSuggestions
+      : Array.isArray(parsed.continuationChips) ? parsed.continuationChips : [];
+    const suggestions = rawSuggestions.filter(isRecord).map((item) => ({
+      id: typeof item.id === "string" ? item.id : randomUUID(),
+      label: typeof item.label === "string" ? item.label : "Continue",
+      prompt: typeof item.prompt === "string" ? item.prompt : "",
+      iconType: typeof item.iconType === "string" ? item.iconType : null,
+    })).filter((item) => item.prompt.length > 0);
     return {
+      version: "1.0",
       schemaVersion: "1.0",
+      mode: typeof parsed.mode === "string" ? parsed.mode : "answer",
+      title: typeof parsed.title === "string" ? parsed.title : null,
       summaryText: typeof parsed.summaryText === "string" ? parsed.summaryText : "",
       blocks,
       continuationSuggestions: suggestions,
-      // Backward-compatible alias. Android must not render both collections.
       continuationChips: suggestions,
       isPartial: parsed.isPartial === true,
       partialReason: typeof parsed.partialReason === "string" ? parsed.partialReason : null,
     };
   }
-
-  const plain = text.trim() || "Your request is complete.";
+  const plain = text.trim() || "I couldn't produce a structured response for that request. Please try again.";
   return {
+    version: "1.0",
     schemaVersion: "1.0",
+    mode: "answer",
+    title: null,
     summaryText: plain,
-    blocks: [{ id: randomUUID(), type: "paragraph", text: plain, tone: "normal" }],
+    blocks: [{id:randomUUID(),type:"paragraph",title:null,fallbackText:plain,text:plain,tone:"normal"}],
     continuationSuggestions: [],
     continuationChips: [],
     isPartial: false,
