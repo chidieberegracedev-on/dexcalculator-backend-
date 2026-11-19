@@ -239,7 +239,7 @@ async function persistWebsiteArtifact(args: {
   const downloadPath = `${prefix}/source.zip`;
   const zipBytes = createStoredZip(files.map(({ path, bytes }) => ({ path, bytes })));
   const { error: previewError } = await args.db.storage.from(AGENT_ARTIFACT_BUCKET)
-    .upload(previewPath, entry.bytes, { contentType: "text/html; charset=utf-8", upsert: false, cacheControl: "3600" });
+    .upload(previewPath, entry.bytes, { contentType: "text/html", upsert: false, cacheControl: "3600" });
   if (previewError) throw new Error("ARTIFACT_PREVIEW_STORE_FAILED");
   const { error: zipError } = await args.db.storage.from(AGENT_ARTIFACT_BUCKET)
     .upload(downloadPath, zipBytes, { contentType: "application/zip", upsert: false, cacheControl: "3600" });
