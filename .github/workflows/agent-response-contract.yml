@@ -1,0 +1,29 @@
+name: Agent response contract validation
+
+on:
+  push:
+    branches:
+      - backend/agent-output-v1-1-stage-1-2
+  pull_request:
+    branches:
+      - backend/agent-reliability-response-contract-v1
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: Validate response schema contract
+        run: npm run test:agent-contract

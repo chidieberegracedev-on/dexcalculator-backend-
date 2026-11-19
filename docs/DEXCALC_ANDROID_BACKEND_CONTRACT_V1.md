@@ -266,3 +266,25 @@ Important errors:
 - `RUN_NOT_ACTIVE` — run is terminal and cannot continue.
 
 Display a recoverable explanation and allow retry where appropriate. Never show raw signed URLs, tokens or server errors to the user.
+
+
+## 6. Response schema version negotiation
+
+The default response contract remains schema `1.0` for backward compatibility. Android may opt in to the additive v1.1 response block contract by including the following property in `clientContext` on `POST /api/v1/agent/start`:
+
+```json
+{
+  "agentResponseSchemaVersion": "1.1"
+}
+```
+
+The backend selects the v1.1 strict JSON Schema and matching model instructions only when this exact value is present. Missing, invalid, or unsupported values resolve to v1.0. Android must not send the opt-in until the app has implemented and tested the matching v1.1 models and renderers.
+
+The v1.1 envelope retains the existing top-level fields and adds no new transport endpoint. New blocks use camelCase and each block includes a nullable `fallbackText`. The authoritative definitions are:
+
+- `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1_1.md`
+- `docs/DEXCALC_AGENT_RESPONSE_V1_1.schema.json`
+
+The original v1.0 schema and its existing payloads remain supported. Never return v1.1 block types under `schemaVersion: "1.0"`.
+
+Provider-backed v1.1 blocks (`map`, `sports`, `election`, `images`, and `connector`) are reserved in the schema but must not be emitted from model knowledge. They remain unavailable until the backend has a verified provider/catalogue and server-side validation. Model-generated approvals remain prohibited; approvals continue to come only from the trusted `pendingApprovals[]` run envelope.
