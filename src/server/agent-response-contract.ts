@@ -2,10 +2,29 @@
 export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
   "type": "object",
   "properties": {
+    "version": {
+      "type": "string",
+      "enum": [
+        "1.0"
+      ]
+    },
     "schemaVersion": {
       "type": "string",
       "enum": [
         "1.0"
+      ]
+    },
+    "mode": {
+      "type": "string"
+    },
+    "title": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "summaryText": {
@@ -37,13 +56,35 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "2",
                   "3"
                 ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "id",
               "type",
               "text",
-              "level"
+              "level",
+              "title",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -71,13 +112,35 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "warning",
                   "critical"
                 ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "id",
               "type",
               "text",
-              "tone"
+              "tone",
+              "title",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -135,6 +198,16 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   ],
                   "additionalProperties": false
                 }
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -142,7 +215,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "type",
               "title",
               "ordered",
-              "items"
+              "items",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -192,6 +266,16 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     "type": "null"
                   }
                 ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -200,7 +284,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "title",
               "headers",
               "rows",
-              "caption"
+              "caption",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -278,6 +363,9 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                           "type": "null"
                         }
                       ]
+                    },
+                    "positive": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -287,17 +375,29 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     "unit",
                     "comparison",
                     "trend",
-                    "description"
+                    "description",
+                    "positive"
                   ],
                   "additionalProperties": false
                 }
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "id",
               "type",
               "title",
-              "metrics"
+              "metrics",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -341,6 +441,7 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     "enum": [
                       "line",
                       "bar",
+                      "scatter",
                       "area",
                       "donut"
                     ]
@@ -409,11 +510,33 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                               },
                               "value": {
                                 "type": "number"
+                              },
+                              "xValue": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "secondaryValue": {
+                                "anyOf": [
+                                  {
+                                    "type": "number"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
                               "label",
-                              "value"
+                              "value",
+                              "xValue",
+                              "secondaryValue"
                             ],
                             "additionalProperties": false
                           }
@@ -426,6 +549,35 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "headline": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "takeaway": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "xLabels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "isSample": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -435,9 +587,23 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "valuePrefix",
                   "valueSuffix",
                   "legendVisible",
-                  "series"
+                  "series",
+                  "headline",
+                  "takeaway",
+                  "xLabels",
+                  "isSample"
                 ],
                 "additionalProperties": false
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -445,7 +611,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "type",
               "title",
               "description",
-              "chart"
+              "chart",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -664,6 +831,16 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   ],
                   "additionalProperties": false
                 }
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -671,7 +848,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "type",
               "title",
               "calculation",
-              "actions"
+              "actions",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -740,7 +918,7 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     ]
                   },
                   "progressPercent": {
-                    "type": "integer"
+                    "type": "number"
                   },
                   "completedCount": {
                     "type": "integer"
@@ -834,6 +1012,16 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   ],
                   "additionalProperties": false
                 }
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -841,7 +1029,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "type",
               "title",
               "plan",
-              "actions"
+              "actions",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -1014,6 +1203,16 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   ],
                   "additionalProperties": false
                 }
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -1021,7 +1220,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "type",
               "title",
               "schedule",
-              "actions"
+              "actions",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -1120,13 +1320,24 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "items"
                 ],
                 "additionalProperties": false
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "id",
               "type",
               "title",
-              "checklist"
+              "checklist",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -1303,13 +1514,24 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "sourceReferences"
                 ],
                 "additionalProperties": false
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "id",
               "type",
               "title",
-              "document"
+              "document",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -1370,13 +1592,24 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "message"
                 ],
                 "additionalProperties": false
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "id",
               "type",
               "title",
-              "copy"
+              "copy",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -1458,13 +1691,24 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "relatedOperationId"
                 ],
                 "additionalProperties": false
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "id",
               "type",
               "title",
-              "partial"
+              "partial",
+              "fallbackText"
             ],
             "additionalProperties": false
           },
@@ -1531,13 +1775,1248 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "relatedOperationId"
                 ],
                 "additionalProperties": false
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "id",
               "type",
               "title",
-              "error"
+              "error",
+              "fallbackText"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "code"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "codeBlock": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "language": {
+                    "type": "string"
+                  },
+                  "fileName": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "content": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "label",
+                  "language",
+                  "fileName",
+                  "content"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "codeBlock"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "citation"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "citation": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "domain": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "url",
+                        "domain"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "text",
+                  "sources"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "citation"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "diagram"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "diagram": {
+                "type": "object",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "highlight": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "isSample": {
+                    "type": "boolean"
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "edges": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to",
+                        "label"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "label",
+                  "highlight",
+                  "isSample",
+                  "nodes",
+                  "edges"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "diagram"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "options"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "question": {
+                    "type": "string"
+                  },
+                  "select": {
+                    "type": "string",
+                    "enum": [
+                      "single",
+                      "multi",
+                      "rank"
+                    ]
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "submitLabel": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "question",
+                  "select",
+                  "choices",
+                  "submitLabel"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "options"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "draft"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "draft": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "email",
+                      "text",
+                      "message",
+                      "social",
+                      "other"
+                    ]
+                  },
+                  "recipient": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "variants": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "subject": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "body": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "subject",
+                        "body"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "recipient",
+                  "variants"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "draft"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "recipe"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "recipe": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "baseServings": {
+                    "type": "integer"
+                  },
+                  "ingredients": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "amount": {
+                          "type": "number"
+                        },
+                        "unit": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "amount",
+                        "unit"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "timerSeconds": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "text",
+                        "timerSeconds"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "title",
+                  "baseServings",
+                  "ingredients",
+                  "steps",
+                  "notes"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "recipe"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "map"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "map": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "markers",
+                      "itinerary"
+                    ]
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "travelMode": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "providerConnected": {
+                    "type": "boolean"
+                  },
+                  "isSample": {
+                    "type": "boolean"
+                  },
+                  "locations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "lat": {
+                          "type": "number"
+                        },
+                        "lng": {
+                          "type": "number"
+                        },
+                        "distanceLabel": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "note": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "lat",
+                        "lng",
+                        "distanceLabel",
+                        "note"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "days": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "locations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "lat": {
+                                "type": "number"
+                              },
+                              "lng": {
+                                "type": "number"
+                              },
+                              "distanceLabel": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "note": {
+                                "anyOf": [
+                                  {
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "lat",
+                              "lng",
+                              "distanceLabel",
+                              "note"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "locations"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "mode",
+                  "title",
+                  "travelMode",
+                  "providerConnected",
+                  "isSample",
+                  "locations",
+                  "days"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "map"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "images"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "imageGallery": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  },
+                  "isSample": {
+                    "type": "boolean"
+                  },
+                  "images": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "caption": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "url",
+                        "caption"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "query",
+                  "isSample",
+                  "images"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "imageGallery"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sports"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sports": {
+                "type": "object",
+                "properties": {
+                  "league": {
+                    "type": "string"
+                  },
+                  "asOf": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "providerConnected": {
+                    "type": "boolean"
+                  },
+                  "isSample": {
+                    "type": "boolean"
+                  },
+                  "games": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "home": {
+                          "type": "string"
+                        },
+                        "away": {
+                          "type": "string"
+                        },
+                        "scoreHome": {
+                          "type": "number"
+                        },
+                        "scoreAway": {
+                          "type": "number"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "home",
+                        "away",
+                        "scoreHome",
+                        "scoreAway",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "standings": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "team": {
+                          "type": "string"
+                        },
+                        "record": {
+                          "type": "string"
+                        },
+                        "rank": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "team",
+                        "record",
+                        "rank"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "league",
+                  "asOf",
+                  "source",
+                  "providerConnected",
+                  "isSample",
+                  "games",
+                  "standings"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "sports"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "election"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "election": {
+                "type": "object",
+                "properties": {
+                  "race": {
+                    "type": "string"
+                  },
+                  "asOf": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "providerConnected": {
+                    "type": "boolean"
+                  },
+                  "isSample": {
+                    "type": "boolean"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "number"
+                        },
+                        "displayValue": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isLeading": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "value",
+                        "displayValue",
+                        "isLeading"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "race",
+                  "asOf",
+                  "source",
+                  "providerConnected",
+                  "isSample",
+                  "rows"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "election"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "connector"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "connector": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "actionLabel": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "isSupportedInApp": {
+                          "type": "boolean"
+                        },
+                        "isConnected": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "reason",
+                        "actionLabel",
+                        "isSupportedInApp",
+                        "isConnected"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "title",
+                  "options"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "connector"
             ],
             "additionalProperties": false
           }
@@ -1557,12 +3036,57 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
           },
           "prompt": {
             "type": "string"
+          },
+          "iconType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "id",
           "label",
-          "prompt"
+          "prompt",
+          "iconType"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "continuationChips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "iconType": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "prompt",
+          "iconType"
         ],
         "additionalProperties": false
       }
@@ -1582,10 +3106,14 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
     }
   },
   "required": [
+    "version",
     "schemaVersion",
+    "mode",
+    "title",
     "summaryText",
     "blocks",
     "continuationSuggestions",
+    "continuationChips",
     "isPartial",
     "partialReason"
   ],
