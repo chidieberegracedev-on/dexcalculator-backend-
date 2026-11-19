@@ -456,9 +456,15 @@ function normalizeStructuredResponse(text: string, requestedSchemaVersion: "1.0"
 
   const plain = text.trim() || "Your request is complete.";
   return {
-    schemaVersion: "1.0",
+    schemaVersion: requestedSchemaVersion,
     summaryText: plain,
-    blocks: [{ id: randomUUID(), type: "paragraph", text: plain, tone: "normal" }],
+    blocks: [{
+      id: randomUUID(),
+      type: "paragraph",
+      text: plain,
+      tone: "normal",
+      ...(requestedSchemaVersion === "1.1" ? { fallbackText: plain } : {}),
+    }],
     continuationSuggestions: [],
     continuationChips: [],
     isPartial: false,
