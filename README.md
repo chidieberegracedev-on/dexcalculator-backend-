@@ -122,5 +122,17 @@ Migrations are versioned under `supabase/migrations/`. The current DexCalc proje
 - `20261118112200_create_private_agent_attachments`
 - `20261118131706_agent_execution_idempotency`
 - `20261118144038_atomic_agent_run_start`
+- `20261119153000_create_private_agent_artifacts`
 
 Do not run a migration twice manually if Supabase already records its version. Check `supabase_migrations.schema_migrations` or the Supabase migration list first.
+
+
+## Generated artifact support (Stage 3)
+
+DexCalc AI can create private website previews and downloadable files:
+- `POST /api/v1/agent/artifacts/resolve` — refresh an authenticated user's preview/download links by artifact ID.
+- `GET /api/v1/agent/artifacts/preview` — serve an owner-bound, short-lived website preview with restrictive CSP headers.
+
+The agent runtime materializes `website_preview` blocks into a private HTML preview plus a ZIP source bundle, and `file_artifact` blocks into private downloadable files. Raw generated source is not retained in the chat message JSON. The app stores `artifactId`, not expiring URLs, and refreshes links on demand.
+
+Apply `20261119153000_create_private_agent_artifacts` once in the DexCalc Supabase project before testing artifact creation. See `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` for the exact Stage 3 wire contract and Android WebView security requirements.
