@@ -2,9 +2,13 @@ name: Backend CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - backend/agent-output-v1-1-stage-1-2
   pull_request:
-    branches: [main]
+    branches:
+      - main
+      - backend/agent-reliability-response-contract-v1
 
 permissions:
   contents: read
@@ -27,3 +31,5 @@ jobs:
           node -e 'const a=require("/tmp/npm-audit.json"); for (const [name,v] of Object.entries(a.vulnerabilities ?? {})) { console.log(JSON.stringify({name,severity:v.severity,range:v.range,via:(v.via ?? []).map(x => typeof x === "string" ? x : {title:x.title,url:x.url,range:x.range}),fixAvailable:v.fixAvailable})); } console.log("Summary:", JSON.stringify(a.metadata?.vulnerabilities ?? {}));'
       - name: TypeScript typecheck
         run: npm run typecheck
+      - name: Validate agent response contract
+        run: npm run test:agent-contract
