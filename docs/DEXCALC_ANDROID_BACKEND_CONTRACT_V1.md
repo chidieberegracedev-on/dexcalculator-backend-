@@ -168,8 +168,7 @@ A response may include legacy aliases during migration. Android must not render 
   "pendingToolRequests": [],
   "pendingApprovals": [],
   "messages": [],
-  "structuredResponse": {
-    "schemaVersion": "1.0",
+  "structuredResponse": {\n    "version": "1.0",\n    "schemaVersion": "1.0",\n    "mode": "answer",\n    "title": null,
     "summaryText": "The invoice is for ₦245,000 and is due on 1 December.",
     "blocks": [
       {
@@ -185,7 +184,7 @@ A response may include legacy aliases during migration. Android must not render 
         "tone": "normal"
       }
     ],
-    "continuationSuggestions": [],
+    "continuationSuggestions": [],\n    "continuationChips": [],
     "isPartial": false,
     "partialReason": null
   },
@@ -266,3 +265,13 @@ Important errors:
 - `RUN_NOT_ACTIVE` — run is terminal and cannot continue.
 
 Display a recoverable explanation and allow retry where appropriate. Never show raw signed URLs, tokens or server errors to the user.
+
+## 10. Expanded Stage 1 and Stage 2 output support
+
+Canonical block types: `heading`, `paragraph`, `list`, `table`, `code`, `citation`, `metrics`, `chart`, `diagram`, `options`, `draft`, `checklist`, `recipe`, `map`, `images`, `sports`, `election`, `connector`, `calculation_card`, `plan_preview`, `schedule_preview`, `document_summary`, `copy_card`, `partial_result`, and `error_card`.
+
+Canonical nested data objects include `codeBlock`, `citation`, `chart`, `diagram`, `options`, `draft`, `checklist`, `recipe`, `map`, `imageGallery`, `sports`, `election`, and `connector`. Exact property definitions are in `docs/DEXCALC_AGENT_RESPONSE_V1.schema.json` and the renderer contract.
+
+Legacy aliases (`h`, `text`, `markdown`, `cite`, `flow`, `opts`, `check`, `imgs`, `score`, `elect`, `conn`, `plan`, `schedule`, `sched`, `partial`, `warning`, `error`) are normalized server-side to canonical block types.
+
+Ordinary conversation remains the default. The model may mix prose, headings, lists and a useful visual/card, but it must not force components into every response.
