@@ -122,7 +122,8 @@ Migrations are versioned under `supabase/migrations/`. The current DexCalc proje
 - `20261118112200_create_private_agent_attachments`
 - `20261118131706_agent_execution_idempotency`
 - `20261118144038_atomic_agent_run_start`
-- `20261119153000_create_private_agent_artifacts`
+- `20261119140016_create_private_agent_artifacts`
+- `20261119140130_index_agent_artifacts_thread_id`
 
 Do not run a migration twice manually if Supabase already records its version. Check `supabase_migrations.schema_migrations` or the Supabase migration list first.
 
