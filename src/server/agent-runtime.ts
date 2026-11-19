@@ -12,6 +12,8 @@ import {
   type AndroidToolId,
 } from "./agent-tool-catalog.js";
 import { verifyRequestUser, sendAuthError } from "./auth.js";
+import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
+import { toOpenAIFileInput, type AgentAttachmentInput } from "./agent-attachments.js";
 
 type JsonObject = Record<string, unknown>;
 type RunStatus =
@@ -188,582 +190,50 @@ function getAvailableToolIds(clientContext: unknown): AndroidToolId[] {
 function buildSystemInstruction(clientContext: unknown): string {
   const safeContext = normalizeClientContext(clientContext);
   return [
-    "You are DexCalc Agent, the action-oriented assistant inside a financial calculator and planning app.",
-    "You can inspect or change app data only by calling run_android_action with an exact tool ID from the supplied declaration.",
-    "Never claim an action succeeded until Android returns a successful tool result.",
-    "For calculations, always use calc.run and the existing calculator engine. Do not mentally estimate or invent calculated financial results.",
-    "Do not invent IDs, plans, saved calculations, dates, app state, permissions or user data.",
-    "When a required detail is missing, ask a concise clarification rather than guessing.",
-    "The Android device validates exact parameters, permissions and destructive-action approvals. Never try to bypass those controls.",
-    "Keep final answers concise and useful. Do not reveal internal reasoning or hidden chain of thought.",
-    `For the final answer, return JSON matching AgentStructuredResponse: { "summaryText": string, "blocks": [{ "id": string, "type": "heading|text|list|table|metrics|chart|calculation_card|plan_preview|schedule_preview|checklist|copy_card|action_buttons|error", "title"?: string, "subtitle"?: string, "body"?: string, "items"?: string[], "ordered"?: boolean, "tableHeaders"?: string[], "tableRows"?: string[][], "metrics"?: [{"label": string, "value": string}], "chartPoints"?: [{"label": string, "value": number}], "copyText"?: string }], "continuationChips": [{"id": string, "label": string, "prompt": string}], "isPartial": false }. Every block must include id and type. Do not return HTML or executable content.`,
+    "You are DexCalc, a capable, natural, warm AI assistant inside a financial calculator and planning app. Be useful beyond finance when the user asks; do not act like a narrow calculator bot.",
+    "Conversation comes first. For greetings and ordinary questions, reply naturally in prose. Use headings, paragraphs, concise lists, tables, metrics, charts, code or native cards only when they genuinely improve the answer. Never force every reply into a fixed block sequence or a pile of cards.",
+    "Be conversational, attentive and appropriately detailed. Simple requests deserve quick answers; complex explanations, document reviews, comparisons, plans and code requests deserve enough depth to be useful. Do not impose an arbitrary short-answer limit or repeat generic introductions.",
+    "You may write and explain code, including HTML, CSS, JavaScript, Kotlin, SQL and other languages when asked. Use the code block renderer for source code. In this implementation, code is displayed and copied only; never claim that code or HTML has been executed or published.",
+    "You can inspect or change DexCalc app data only by calling run_android_action with an exact tool ID from the supplied declaration. Never claim an action succeeded until Android returns a successful tool result.",
+    "For financial calculations that belong to DexCalc, use calc.run and the supported calculator engine. Do not mentally estimate or invent an authoritative DexCalc result. You may explain general formulas and illustrative examples when clearly labelled.",
+    "Do not invent IDs, plans, saved calculations, dates, app state, permissions, sources, scores, image URLs, map locations or user data. A preview of a plan, schedule or calculation must use real returned data and IDs.",
+    "When a required detail is missing, ask one useful clarification. Do not ask for details already provided in this conversation or client context.",
+    "The Android device validates exact parameters, permissions and destructive-action approvals. Never bypass these controls. Approval cards are generated only by the backend approval lifecycle; never place an approval card in the model response blocks.",
+    "Use the lightest suitable representation. Rich output is encouraged when it adds value, not for decoration. Keep prose unboxed; use typed blocks for structured content, visuals, or genuine interaction.",
+    "Supported native response block types: heading, paragraph, list, table, code, citation, metrics, chart, diagram, options, draft, checklist, recipe, map, images, sports, election, connector, calculation_card, plan_preview, schedule_preview, document_summary, copy_card, partial_result, error_card.",
+    "Use canonical block types and the exact fields required by the JSON schema. For ordinary prose use paragraph blocks. Use code for generated source code, citation for sourced claims, chart only with real numeric data, images only with real resolvable image URLs, sports/election only with verified provider data or explicit sample flags, and map only with grounded coordinates.",
+    "For a simple conversational response, one paragraph block is enough. For a longer answer, mix headings, prose and lists naturally; add cards only where they provide a clear benefit. Do not duplicate the same answer in summaryText and the visible blocks.",
+    "The final JSON must set version and schemaVersion to \"1.0\", mode to an appropriate short mode (normally \"answer\"), title to a useful title or null, summaryText to a plain-text fallback, blocks to the ordered rendered content, continuationSuggestions to optional editable next prompts, continuationChips to the same suggestions for older Android clients, isPartial to a boolean, and partialReason to a string or null.",
+    "Never reveal private reasoning or hidden chain of thought. Progress labels may describe observable operations, tool execution and evidence gathering only; do not fabricate internal thought steps.",
     `Device context (not a source of financial data): ${JSON.stringify(safeContext)}`,
     `Available Android tools for this run: ${getAvailableToolIds(safeContext).join(", ")}`,
   ].join("\n");
 }
 
-const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
-  "type": "object",
-  "properties": {
-    "summaryText": {
-      "type": "string"
-    },
-    "blocks": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "heading",
-              "text",
-              "list",
-              "table",
-              "metrics",
-              "chart",
-              "calculation_card",
-              "plan_preview",
-              "schedule_preview",
-              "checklist",
-              "copy_card",
-              "action_buttons",
-              "approval_card",
-              "error"
-            ]
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "subtitle": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "body": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "ordered": {
-            "type": "boolean"
-          },
-          "tableHeaders": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "tableRows": {
-            "type": "array",
-            "items": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "metrics": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "label": {
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                },
-                "delta": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "isPositive": {
-                  "anyOf": [
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "label",
-                "value",
-                "delta",
-                "isPositive"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "chartPoints": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "label": {
-                  "type": "string"
-                },
-                "value": {
-                  "type": "number"
-                },
-                "secondaryValue": {
-                  "anyOf": [
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "label",
-                "value",
-                "secondaryValue"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "calculationCard": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "calculatorId": {
-                    "type": "string"
-                  },
-                  "calculatorTitle": {
-                    "type": "string"
-                  },
-                  "primaryLabel": {
-                    "type": "string"
-                  },
-                  "primaryResult": {
-                    "type": "string"
-                  },
-                  "inputsSummary": {
-                    "type": "string"
-                  },
-                  "savedCalculationId": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "supportingMetrics": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "label": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": "string"
-                        },
-                        "delta": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "isPositive": {
-                          "anyOf": [
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "label",
-                        "value",
-                        "delta",
-                        "isPositive"
-                      ],
-                      "additionalProperties": false
-                    }
-                  },
-                  "breakdownRows": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "label": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": "string"
-                        },
-                        "delta": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        "isPositive": {
-                          "anyOf": [
-                            {
-                              "type": "boolean"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
-                      },
-                      "required": [
-                        "label",
-                        "value",
-                        "delta",
-                        "isPositive"
-                      ],
-                      "additionalProperties": false
-                    }
-                  }
-                },
-                "required": [
-                  "calculatorId",
-                  "calculatorTitle",
-                  "primaryLabel",
-                  "primaryResult",
-                  "inputsSummary",
-                  "savedCalculationId",
-                  "supportingMetrics",
-                  "breakdownRows"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "planPreview": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "planId": {
-                    "type": "integer"
-                  },
-                  "title": {
-                    "type": "string"
-                  },
-                  "planType": {
-                    "type": "string"
-                  },
-                  "completedCount": {
-                    "type": "integer"
-                  },
-                  "totalCount": {
-                    "type": "integer"
-                  },
-                  "progressPercent": {
-                    "type": "integer"
-                  },
-                  "highlights": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
-                  }
-                },
-                "required": [
-                  "planId",
-                  "title",
-                  "planType",
-                  "completedCount",
-                  "totalCount",
-                  "progressPercent",
-                  "highlights"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "schedulePreview": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "scheduleId": {
-                    "type": "string"
-                  },
-                  "title": {
-                    "type": "string"
-                  },
-                  "scheduleType": {
-                    "type": "string"
-                  },
-                  "startAtMillis": {
-                    "type": "integer"
-                  },
-                  "formattedDateTime": {
-                    "type": "string"
-                  },
-                  "recurrenceSummary": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "reminderOffsetMinutes": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "amountFormatted": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "scheduleId",
-                  "title",
-                  "scheduleType",
-                  "startAtMillis",
-                  "formattedDateTime",
-                  "recurrenceSummary",
-                  "reminderOffsetMinutes",
-                  "amountFormatted"
-                ],
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "checklistItems": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "integer"
-                },
-                "planId": {
-                  "type": "integer"
-                },
-                "text": {
-                  "type": "string"
-                },
-                "isChecked": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "id",
-                "planId",
-                "text",
-                "isChecked"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "copyText": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "actions": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string"
-                },
-                "label": {
-                  "type": "string"
-                },
-                "route": {
-                  "anyOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "toolRequest": {
-                  "type": "null"
-                },
-                "isPrimary": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "id",
-                "label",
-                "route",
-                "toolRequest",
-                "isPrimary"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "approvalRequest": {
-            "type": "null"
-          },
-          "errorCode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "isRecoverable": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "id",
-          "type",
-          "title",
-          "subtitle",
-          "body",
-          "items",
-          "ordered",
-          "tableHeaders",
-          "tableRows",
-          "metrics",
-          "chartPoints",
-          "calculationCard",
-          "planPreview",
-          "schedulePreview",
-          "checklistItems",
-          "copyText",
-          "actions",
-          "approvalRequest",
-          "errorCode",
-          "isRecoverable"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "continuationChips": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "prompt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "label",
-          "prompt"
-        ],
-        "additionalProperties": false
-      }
-    },
-    "isPartial": {
-      "type": "boolean"
-    }
-  },
-  "required": [
-    "summaryText",
-    "blocks",
-    "continuationChips",
-    "isPartial"
-  ],
-  "additionalProperties": false
-} as const;
+function shouldUseBackgroundMode(args: {
+  message?: string;
+  attachments?: AgentAttachmentInput[];
+  functionResults?: Array<Record<string, unknown>>;
+}): boolean {
+  if ((args.attachments?.length ?? 0) > 0 || (args.functionResults?.length ?? 0) > 0) return true;
+  const message = (args.message ?? "").trim();
+  if (!message) return false;
+  // Quick conversational turns should not incur background queue/polling overhead.
+  // Anything that may mutate or inspect device state stays in the durable background flow.
+  const actionOrAnalysis = /\b(create|schedule|remind|calculate|compute|run|set up|make a plan|save|delete|remove|update|edit|archive|recalculate|compare|analyse|analyze|summari[sz]e|break down|read this|review this|find my|show my|list my|check my|what are my)\b/i;
+  const financialOperation = /(?:₦|\$|€|£)\s?\d|\d+(?:\.\d+)?\s?%|compound interest|mortgage|loan|salary|tax|budget|savings goal/i;
+  return message.length > 320 || actionOrAnalysis.test(message) || financialOperation.test(message);
+}
 
 export async function createOpenAIResponse(args: {
   message?: string;
+  attachments?: AgentAttachmentInput[];
   clientContext?: unknown;
   previousResponseId?: string;
   functionResults?: Array<Record<string, unknown>>;
 }): Promise<OpenAIResponse> {
   const availableToolIds = getAvailableToolIds(args.clientContext);
+  const background = shouldUseBackgroundMode(args);
   const body: JsonObject = {
     model: serverConfig.openaiModelId,
     instructions: buildSystemInstruction(args.clientContext),
@@ -772,8 +242,8 @@ export async function createOpenAIResponse(args: {
       : undefined,
     tool_choice: "auto",
     parallel_tool_calls: true,
-    reasoning: { effort: "low" },
-    background: true,
+    reasoning: { effort: background ? "medium" : "low" },
+    ...(background ? { background: true } : {}),
     store: true,
     max_output_tokens: 4096,
     text: {
@@ -783,9 +253,17 @@ export async function createOpenAIResponse(args: {
         strict: true,
         schema: AGENT_STRUCTURED_RESPONSE_SCHEMA,
       },
-      verbosity: "low",
+      verbosity: "medium",
     },
-    input: args.functionResults ?? args.message ?? "",
+    input: args.functionResults ?? (args.message !== undefined || (args.attachments?.length ?? 0) > 0
+      ? [{
+          role: "user",
+          content: [
+            ...(args.message?.trim() ? [{ type: "input_text", text: args.message.trim() }] : []),
+            ...(args.attachments ?? []).map(toOpenAIFileInput),
+          ],
+        }]
+      : ""),
   };
   if (args.previousResponseId) body.previous_response_id = args.previousResponseId;
   return openAIRequest("", { method: "POST", body: JSON.stringify(body) });
@@ -845,7 +323,7 @@ function parseToolCalls(
   return found;
 }
 
-function toToolRequest(call: PendingAndroidTool): JsonObject {
+export function toToolRequest(call: PendingAndroidTool): JsonObject {
   return {
     toolCallId: call.toolCallId,
     requestId: call.toolCallId,
@@ -901,30 +379,70 @@ function normalizeStructuredResponse(text: string): JsonObject {
   if (text.trim().startsWith("{")) {
     try { parsed = JSON.parse(text); } catch { parsed = null; }
   }
+  const aliases: Record<string, string> = {
+    h:"heading", text:"paragraph", markdown:"paragraph", cite:"citation", flow:"diagram",
+    opts:"options", check:"checklist", imgs:"images", score:"sports", elect:"election",
+    conn:"connector", plan:"plan_preview", schedule:"schedule_preview", sched:"schedule_preview",
+    partial:"partial_result", warning:"partial_result", error:"error_card",
+  };
   if (isRecord(parsed) && Array.isArray(parsed.blocks)) {
-    const blocks = parsed.blocks.filter(isRecord).map((block) => ({
-      ...block,
-      id: typeof block.id === "string" ? block.id : randomUUID(),
-      type: typeof block.type === "string"
-        ? block.type
-        : typeof block.kind === "string" ? (block.kind === "metric" ? "metrics" : block.kind) : "text",
-      body: typeof block.body === "string" ? block.body
-        : typeof block.text === "string" ? block.text : undefined,
-    }));
+    const blocks = parsed.blocks.filter(isRecord).map((block) => {
+      const rawType = typeof block.type === "string" ? block.type : "paragraph";
+      const normalizedType = aliases[rawType] ?? rawType;
+      const next: JsonObject = {
+        ...block,
+        id: typeof block.id === "string" && block.id.length > 0 ? block.id : randomUUID(),
+        type: normalizedType,
+      };
+      if (typeof next.fallbackText !== "string" && typeof next.fallback_text === "string") {
+        next.fallbackText = next.fallback_text;
+      }
+      if (typeof next.text !== "string") {
+        const candidate = typeof next.markdown === "string" ? next.markdown
+          : typeof next.body === "string" ? next.body
+          : typeof next.content === "string" ? next.content : undefined;
+        if (candidate !== undefined && (normalizedType === "paragraph" || normalizedType === "heading")) {
+          next.text = candidate;
+        }
+      }
+      // Preserve unknown future types for the Android registry's fallbackText policy.
+      // Never silently demote a rich block into an ordinary paragraph.
+      return next;
+    });
+    const rawSuggestions = Array.isArray(parsed.continuationSuggestions)
+      ? parsed.continuationSuggestions
+      : Array.isArray(parsed.continuationChips) ? parsed.continuationChips : [];
+    const suggestions = rawSuggestions.filter(isRecord).map((item) => ({
+      id: typeof item.id === "string" ? item.id : randomUUID(),
+      label: typeof item.label === "string" ? item.label : "Continue",
+      prompt: typeof item.prompt === "string" ? item.prompt : "",
+      iconType: typeof item.iconType === "string" ? item.iconType : null,
+    })).filter((item) => item.prompt.length > 0);
     return {
-      summaryText: typeof parsed.summaryText === "string" ? parsed.summaryText
-        : typeof parsed.summary === "string" ? parsed.summary : "",
+      version: "1.0",
+      schemaVersion: "1.0",
+      mode: typeof parsed.mode === "string" ? parsed.mode : "answer",
+      title: typeof parsed.title === "string" ? parsed.title : null,
+      summaryText: typeof parsed.summaryText === "string" ? parsed.summaryText : "",
       blocks,
-      continuationChips: Array.isArray(parsed.continuationChips) ? parsed.continuationChips : [],
+      continuationSuggestions: suggestions,
+      continuationChips: suggestions,
       isPartial: parsed.isPartial === true,
+      partialReason: typeof parsed.partialReason === "string" ? parsed.partialReason : null,
     };
   }
-  const plain = text.trim() || "Your request is complete.";
+  const plain = text.trim() || "I couldn't produce a structured response for that request. Please try again.";
   return {
+    version: "1.0",
+    schemaVersion: "1.0",
+    mode: "answer",
+    title: null,
     summaryText: plain,
-    blocks: [{ id: randomUUID(), type: "text", body: plain }],
+    blocks: [{id:randomUUID(),type:"paragraph",title:null,fallbackText:plain,text:plain,tone:"normal"}],
+    continuationSuggestions: [],
     continuationChips: [],
     isPartial: false,
+    partialReason: null,
   };
 }
 
@@ -941,7 +459,9 @@ async function insertEvent(
     event_type: eventType,
     payload,
   });
-  if (error) throw new Error(`AGENT_EVENT_WRITE_FAILED: ${error.message}`);
+  if (error && error.code !== "23505") {
+    throw new Error(`AGENT_EVENT_WRITE_FAILED: ${error.message}`);
+  }
 }
 
 /** Return persisted timeline rows so Android can merge events deterministically by ID. */
@@ -982,32 +502,40 @@ export async function getThreadMessages(
   db: ReturnType<typeof createSupabaseAdminClient>,
   threadId: string,
   userId: string,
+  excludeCurrentAssistantRunId?: string,
 ): Promise<JsonObject[]> {
   const { data, error } = await db.from("agent_messages")
-    .select("id,role,content,created_at")
+    .select("id,run_id,client_message_id,role,content,created_at")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .order("id", { ascending: true })
     .limit(100);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
-  return (data ?? []).map((row) => {
-    const content = isRecord(row.content) ? row.content : {};
-    const structured = row.role === "assistant" && Array.isArray(content.blocks) ? content : null;
-    const messageText = typeof content.text === "string" ? content.text
-      : typeof content.summaryText === "string" ? content.summaryText
-      : typeof content.message === "string" ? content.message
-      : row.role === "assistant" && Array.isArray(content.blocks)
-        ? content.blocks.filter(isRecord).map((block) => typeof block.body === "string"
-          ? block.body : typeof block.text === "string" ? block.text : "").filter(Boolean).join("\n")
-        : JSON.stringify(row.content ?? {});
-    return {
-      id: String(row.id),
-      role: row.role,
-      content: messageText,
-      createdAt: Date.parse(String(row.created_at)) || Date.now(),
-      structuredResponse: structured,
-    };
-  });
+  return (data ?? [])
+    .filter((row) => !(row.role === "assistant" && excludeCurrentAssistantRunId
+      && row.run_id === excludeCurrentAssistantRunId))
+    .map((row) => {
+      const content = isRecord(row.content) ? row.content : {};
+      const structured = row.role === "assistant" && Array.isArray(content.blocks) ? content : null;
+      const messageText = typeof content.text === "string" ? content.text
+        : typeof content.summaryText === "string" ? content.summaryText
+        : typeof content.message === "string" ? content.message
+        : row.role === "assistant" && Array.isArray(content.blocks)
+          ? content.blocks.filter(isRecord).map((block) => typeof block.text === "string"
+            ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\n")
+          : JSON.stringify(row.content ?? {});
+      return {
+        id: String(row.id),
+        clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
+        runId: typeof row.run_id === "string" ? row.run_id : null,
+        role: row.role,
+        // Structured responses are rendered from structuredResponse only.
+        // Keeping content empty prevents summaryText + blocks from appearing twice.
+        content: structured ? "" : messageText,
+        createdAt: Date.parse(String(row.created_at)) || Date.now(),
+        structuredResponse: structured,
+      };
+    });
 }
 
 async function updateRun(
@@ -1026,15 +554,23 @@ async function saveAssistantMessage(
   db: ReturnType<typeof createSupabaseAdminClient>,
   threadId: string,
   userId: string,
+  runId: string,
+  providerResponseId: string,
   response: JsonObject,
 ): Promise<void> {
   const { error } = await db.from("agent_messages").insert({
     thread_id: threadId,
     user_id: userId,
+    run_id: runId,
+    provider_response_id: providerResponseId,
     role: "assistant",
     content: response,
   });
-  if (error) throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
+  // A concurrent status poll may reach the same completed response. The
+  // unique (run_id, provider_response_id) index makes this a safe no-op.
+  if (error && error.code !== "23505") {
+    throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
+  }
 }
 
 async function saveInteractionState(
@@ -1067,6 +603,51 @@ export async function getInteractionState(
     .select("*").eq("run_id", runId).maybeSingle();
   if (error) throw new Error(`AGENT_STATE_READ_FAILED: ${error.message}`);
   return isRecord(data) ? data : null;
+}
+
+export async function claimAgentRunProcessing(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  leaseToken: string,
+  leaseSeconds = 30,
+): Promise<boolean> {
+  const { data, error } = await db.rpc("claim_agent_run_processing", {
+    p_run_id: runId,
+    p_lease_token: leaseToken,
+    p_lease_seconds: leaseSeconds,
+  });
+  if (error) throw new Error(`AGENT_PROCESSING_LEASE_FAILED: ${error.message}`);
+  return data === true;
+}
+
+export async function releaseAgentRunProcessing(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  leaseToken: string,
+  processedResponseId?: string | null,
+): Promise<void> {
+  const { error } = await db.rpc("release_agent_run_processing", {
+    p_run_id: runId,
+    p_lease_token: leaseToken,
+    p_processed_response_id: processedResponseId ?? null,
+  });
+  if (error) throw new Error(`AGENT_PROCESSING_LEASE_RELEASE_FAILED: ${error.message}`);
+}
+
+export async function findRunForClientMessage(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  userId: string,
+  clientMessageId: string,
+): Promise<{ runId: string; threadId: string } | null> {
+  const { data, error } = await db.from("agent_messages")
+    .select("run_id,thread_id")
+    .eq("user_id", userId)
+    .eq("role", "user")
+    .eq("client_message_id", clientMessageId)
+    .maybeSingle();
+  if (error) throw new Error(`AGENT_IDEMPOTENCY_READ_FAILED: ${error.message}`);
+  if (!data || typeof data.run_id !== "string" || typeof data.thread_id !== "string") return null;
+  return { runId: data.run_id, threadId: data.thread_id };
 }
 
 export async function getLatestThreadInteraction(
@@ -1236,7 +817,8 @@ export async function processInteraction(args: {
         clientContext: safeClientContext,
       },
     });
-    await saveAssistantMessage(args.db, args.threadId, args.userId, assistant);
+    if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+    await saveAssistantMessage(args.db, args.threadId, args.userId, args.runId, interactionId, assistant);
     await updateRun(args.db, args.runId, {
       status: "completed",
       response: assistant,
@@ -1569,29 +1151,27 @@ export async function beginRun(args: {
   userId: string;
   threadId: string;
   message: string;
-}): Promise<string> {
-  const { data, error } = await args.db.from("agent_runs").insert({
-    thread_id: args.threadId,
-    user_id: args.userId,
-    status: "planning",
-  }).select("id").single();
-  if (error || !data) throw new Error(`AGENT_RUN_CREATE_FAILED: ${error?.message ?? "No run returned"}`);
-  const runId = String(data.id);
-  const { error: stateError } = await args.db.from("agent_run_state").insert({
-    run_id: runId,
-    provider: "openai",
-    pending_tool_calls: [],
+  clientMessageId?: string;
+  attachments?: Array<{ id: string; fileName: string; contentType: string; byteSize: number }>;
+}): Promise<{ runId: string; created: boolean }> {
+  const { data, error } = await args.db.rpc("begin_agent_run", {
+    p_user_id: args.userId,
+    p_thread_id: args.threadId,
+    p_message: args.message,
+    p_client_message_id: args.clientMessageId ?? null,
+    p_attachments: args.attachments ?? [],
   });
-  if (stateError) throw new Error(`AGENT_STATE_CREATE_FAILED: ${stateError.message}`);
-  const { error: messageError } = await args.db.from("agent_messages").insert({
-    thread_id: args.threadId,
-    user_id: args.userId,
-    role: "user",
-    content: { text: args.message },
-  });
-  if (messageError) throw new Error(`AGENT_USER_MESSAGE_WRITE_FAILED: ${messageError.message}`);
-  await insertEvent(args.db, runId, args.userId, "planning", { label: "Planning your request" });
-  return runId;
+  if (error) throw new Error(`AGENT_RUN_CREATE_FAILED: ${error.message}`);
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!isRecord(row) || typeof row.run_id !== "string") {
+    throw new Error("AGENT_RUN_CREATE_FAILED: no run returned");
+  }
+  const runId = row.run_id;
+  const created = row.created === true;
+  if (created) {
+    await insertEvent(args.db, runId, args.userId, "planning", { label: "Planning your request" });
+  }
+  return { runId, created };
 }
 
 export function successEnvelope(

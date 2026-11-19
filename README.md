@@ -91,3 +91,36 @@ npx vercel dev
 ``
 
 Do not use production credentials in local development.
+
+
+## Agent reliability and response-contract work
+
+The integration contract is versioned and documented in:
+- `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` — native Android render block types and exact JSON examples
+- `docs/DEXCALC_AGENT_RESPONSE_V1.schema.json` — strict machine-readable schema used by OpenAI Structured Outputs
+- `docs/DEXCALC_ANDROID_BACKEND_CONTRACT_V1.md` — Android request/response, upload and run lifecycle contracts
+- `docs/DEXCALC_ANDROID_RENDERER_IMPLEMENTATION_ADDENDUM.md` — ready-to-send AI Studio renderer implementation instructions
+
+New private attachment endpoints:
+- `POST /api/v1/agent/attachments/upload-url` — authenticated conversation-scoped signed upload reservation
+- `POST /api/v1/agent/attachments/complete` — verify actual uploaded object and mark it ready
+- `POST /api/v1/agent/attachments/resolve` — mint short-lived private preview URLs for the owning user/thread
+
+For a new conversation, the upload-url endpoint may create a thread and return `threadId`. Android uploads the actual bytes directly to the returned signed Storage URL, then calls complete and includes the resulting `attachmentId` in `POST /api/v1/agent/start`.
+
+Agent start now accepts `clientMessageId` (a UUID generated once per intentional send) and up to eight ready `attachmentIds`. The backend uses an atomic database function and unique constraints to prevent duplicate run/message creation on retries.
+
+Short conversational turns use the synchronous Responses API path; longer tool/attachment/follow-up work retains background mode. Background status polling only processes a provider response after it reaches a terminal status and obtains an atomic processing lease.
+
+## Applying database migrations
+
+Migrations are versioned under `supabase/migrations/`. The current DexCalc project must have the following versions applied:
+
+- `20261116165149_initial_agent_schema`
+- `20261116171048_move_agent_run_state_to_public`
+- `20261117155525_create_profiles_for_onboarding`
+- `20261118112200_create_private_agent_attachments`
+- `20261118131706_agent_execution_idempotency`
+- `20261118144038_atomic_agent_run_start`
+
+Do not run a migration twice manually if Supabase already records its version. Check `supabase_migrations.schema_migrations` or the Supabase migration list first.

@@ -1,10 +1,20 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
   failRunSafely,
   getBody,
   getRunEvents,
   getThreadMessages,
   getLatestThreadInteraction,
+  getOwnedRun,
+  getInteractionState,
+  findRunForClientMessage,
+  toAndroidRunStatus,
+  toToolRequest,
+  toApprovalRequest,
+  isRecord,
+  type PendingAndroidTool,
+  validUuid,
   handleAgentAuth,
   ensureThread,
   beginRun,
@@ -14,6 +24,56 @@ import {
   requireOpenAIConfig,
   sendError,
 } from "../../../src/server/agent-runtime.js";
+
+async function respondWithExistingRun(
+  context: Awaited<ReturnType<typeof handleAgentAuth>> & {},
+  res: VercelResponse,
+  runId: string,
+): Promise<boolean> {
+  if (!context) return false;
+  const run = await getOwnedRun(context.db, runId, context.user.id);
+  if (!run) return false;
+  const state = await getInteractionState(context.db, runId);
+  const pendingCalls = Array.isArray(state?.pending_tool_calls)
+    ? state.pending_tool_calls.filter(isRecord) as unknown as PendingAndroidTool[]
+    : [];
+  const pendingApproval = isRecord(state?.pending_approval) ? state.pending_approval : null;
+  let approval: Record<string, unknown> | null = null;
+  if (pendingApproval && isRecord(pendingApproval.toolCall)) {
+    const call = pendingApproval.toolCall;
+    approval = {
+      approvalId: pendingApproval.approvalId,
+      toolCallId: call.toolCallId,
+      name: call.toolId,
+      arguments: isRecord(call.arguments) ? call.arguments : {},
+      summary: pendingApproval.summary,
+    };
+  }
+  const response = isRecord(run.response) ? run.response : null;
+  res.setHeader("Cache-Control", "private, no-store");
+  res.status(200).json({
+    ok: true,
+    idempotentReplay: true,
+    threadId: run.thread_id,
+    conversationId: run.thread_id,
+    runId,
+    interactionId: typeof state?.provider_interaction_id === "string" ? state.provider_interaction_id : null,
+    status: toAndroidRunStatus(String(run.status)),
+    activeSkills: [],
+    events: await getRunEvents(context.db, runId, context.user.id),
+    pendingToolRequests: pendingCalls.map((call) => toToolRequest(call)),
+    pendingApprovals: approval ? [toApprovalRequest(approval, runId)] : [],
+    messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId),
+    structuredResponse: response,
+    assistant: response,
+    toolRequests: pendingCalls.map((call) => toToolRequest(call)),
+    approval,
+    errorCode: isRecord(run.error) && typeof run.error.code === "string" ? run.error.code : null,
+    errorMessage: isRecord(run.error) && typeof run.error.message === "string" ? run.error.message : null,
+    updatedAt: Date.parse(String(run.updated_at)) || Date.now(),
+  });
+  return true;
+}
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (req.method !== "POST") {
@@ -29,13 +89,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   const body = getBody(req);
   const rawMessage = typeof body.prompt === "string" ? body.prompt : body.message;
   const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
-  if (!message || message.length > 8000) {
-    sendError(res, 400, "INVALID_MESSAGE", "Message is required and must be 8,000 characters or fewer.");
+  const rawAttachmentIds = body.attachmentIds === undefined ? [] : body.attachmentIds;
+  if (!Array.isArray(rawAttachmentIds)
+    || rawAttachmentIds.length > MAX_ATTACHMENT_COUNT
+    || rawAttachmentIds.some((id) => !validUuid(id))) {
+    sendError(res, 400, "INVALID_ATTACHMENT_IDS", "attachmentIds must contain up to 8 valid attachment UUIDs.");
+    return;
+  }
+  const attachmentIds = [...new Set(rawAttachmentIds as string[])];
+  if ((!message && attachmentIds.length === 0) || message.length > 8000) {
+    sendError(res, 400, "INVALID_MESSAGE", "A message or at least one uploaded attachment is required.");
+    return;
+  }
+
+  const rawClientMessageId = body.clientMessageId
+    ?? (typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"] : null);
+  const clientMessageId = typeof rawClientMessageId === "string" ? rawClientMessageId.trim() : null;
+  if (rawClientMessageId !== null && (!clientMessageId || !validUuid(clientMessageId))) {
+    sendError(res, 400, "INVALID_CLIENT_MESSAGE_ID", "clientMessageId must be a UUID generated once for this user submission.");
     return;
   }
 
   let runId: string | null = null;
   try {
+    if (clientMessageId) {
+      const existing = await findRunForClientMessage(context.db, context.user.id, clientMessageId);
+      if (existing && await respondWithExistingRun(context, res, existing.runId)) return;
+    }
     const threadIdInput = body.conversationId ?? body.threadId ?? null;
     const thread = await ensureThread(context.db, context.user.id, threadIdInput, message);
     if (!thread) {
@@ -49,15 +129,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       context.user.id,
     );
 
-    runId = await beginRun({
+    const attachments = await resolveAgentAttachments(context.db, {
+      userId: context.user.id,
+      threadId: thread.id,
+      attachmentIds,
+    });
+
+    const begun = await beginRun({
       db: context.db,
       userId: context.user.id,
       threadId: thread.id,
       message,
+      clientMessageId: clientMessageId ?? undefined,
+      attachments: attachments.map(({ id, fileName, contentType, byteSize }) => ({
+        id, fileName, contentType, byteSize,
+      })),
     });
+    runId = begun.runId;
+    if (!begun.created) {
+      await respondWithExistingRun(context, res, begun.runId);
+      return;
+    }
 
     const interaction = await createOpenAIResponse({
       message,
+      attachments,
       clientContext: body.clientContext,
       previousResponseId: previousInteractionId ?? undefined,
     });
@@ -74,10 +170,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.setHeader("Cache-Control", "private, no-store");
     const envelope = successEnvelope(thread.id, runId, result);
     envelope.events = await getRunEvents(context.db, runId, context.user.id);
-    envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id);
+    // The current run's structured assistant answer is carried once in
+    // structuredResponse/assistant; do not include the same assistant row again.
+    envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id, runId);
     res.status(200).json(envelope);
   } catch (error) {
     if (runId) await failRunSafely(context.db, runId, context.user.id, error);
-    sendError(res, 502, "AGENT_START_FAILED", "DexCalc Agent could not start this request. Please try again.");
+    const code = error instanceof Error ? error.message : "AGENT_START_FAILED";
+    const status = code === "ATTACHMENT_NOT_READY_OR_NOT_OWNED" || code === "ATTACHMENT_NOT_FOUND"
+      ? 409 : code.startsWith("ATTACHMENT_") ? 400 : 502;
+    sendError(res, status, code, status === 409
+      ? "One or more attachments are not uploaded, ready, or owned by this conversation."
+      : "DexCalc Agent could not start this request. Please try again.");
   }
 }

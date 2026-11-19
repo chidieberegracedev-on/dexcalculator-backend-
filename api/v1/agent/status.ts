@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { randomUUID } from "node:crypto";
 import {
   getOpenAIResponse,
   getInteractionState,
@@ -8,12 +9,12 @@ import {
   handleAgentAuth,
   toAndroidRunStatus,
   toApprovalRequest,
-  insertAgentRunEvent,
   isRecord,
   processInteraction,
+  claimAgentRunProcessing,
+  releaseAgentRunProcessing,
+  failRunSafely,
   sendError,
-  successEnvelope,
-  updateAgentRun,
   validUuid,
 } from "../../../src/server/agent-runtime.js";
 
@@ -34,6 +35,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  let processingLeaseToken: string | null = null;
+  let processingFailed = false;
+
   try {
     const run = await getOwnedRun(context.db, runId, context.user.id);
     if (!run) {
@@ -52,24 +56,76 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     if (run.status === "running") {
       const state = await getInteractionState(context.db, runId);
-      if (typeof state?.provider_interaction_id === "string") {
-        const interaction = await getOpenAIResponse(state.provider_interaction_id);
-        const processed = await processInteraction({
-          db: context.db,
-          interaction,
-          runId,
-          threadId: String(run.thread_id),
-          userId: context.user.id,
-          clientContext: isRecord(state?.provider_state) ? state.provider_state.clientContext : undefined,
-        });
+      if (typeof state?.provider_interaction_id !== "string") {
+        processingFailed = true;
+        throw new Error("AGENT_PROVIDER_RESPONSE_ID_MISSING");
+      }
+
+      const providerResponseId = state.provider_interaction_id;
+      const response = await getOpenAIResponse(providerResponseId);
+      const providerStatus = typeof response.status === "string" ? response.status : "in_progress";
+
+      // Background Responses are retrieved while queued/in_progress, but must
+      // not be processed until terminal. This prevents every Android status
+      // poll from re-running the same OpenAI interaction.
+      if (["queued", "in_progress"].includes(providerStatus)) {
         envelope = {
-          status: toAndroidRunStatus(processed.status),
-          interactionId: processed.interactionId,
-          events: processed.events,
-          assistant: processed.assistant,
-          toolRequests: processed.toolRequests,
-          approval: processed.approval,
+          status: "running",
+          interactionId: providerResponseId,
+          events: [],
+          assistant: null,
+          toolRequests: [],
+          approval: null,
         };
+      } else if (state.last_processed_response_id === providerResponseId) {
+        envelope = {
+          status: toAndroidRunStatus(String(run.status)),
+          interactionId: providerResponseId,
+          events: [],
+          assistant: isRecord(run.response) ? run.response : null,
+          toolRequests: [],
+          approval: null,
+        };
+      } else {
+        const leaseToken = randomUUID();
+        const claimed = await claimAgentRunProcessing(context.db, runId, leaseToken, 45);
+        if (!claimed) {
+          envelope = {
+            status: "running",
+            interactionId: providerResponseId,
+            events: [],
+            assistant: null,
+            toolRequests: [],
+            approval: null,
+          };
+        } else {
+          processingLeaseToken = leaseToken;
+          try {
+            const processed = await processInteraction({
+              db: context.db,
+              interaction: response,
+              runId,
+              threadId: String(run.thread_id),
+              userId: context.user.id,
+              clientContext: isRecord(state.provider_state) ? state.provider_state.clientContext : undefined,
+            });
+            envelope = {
+              status: toAndroidRunStatus(processed.status),
+              interactionId: processed.interactionId,
+              events: processed.events,
+              assistant: processed.assistant,
+              toolRequests: processed.toolRequests,
+              approval: processed.approval,
+            };
+            await releaseAgentRunProcessing(context.db, runId, leaseToken, providerResponseId);
+            processingLeaseToken = null;
+          } catch (error) {
+            processingFailed = true;
+            await releaseAgentRunProcessing(context.db, runId, leaseToken);
+            processingLeaseToken = null;
+            throw error;
+          }
+        }
       }
     } else if (run.status === "awaiting_tool" || run.status === "awaiting_approval") {
       const state = await getInteractionState(context.db, runId);
@@ -78,6 +134,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         : [];
       envelope.interactionId = typeof state?.provider_interaction_id === "string"
         ? state.provider_interaction_id : null;
+
       const approval = isRecord(state?.pending_approval) ? state.pending_approval : null;
       if (approval && isRecord(approval.toolCall)) {
         const call = approval.toolCall;
@@ -89,6 +146,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           summary: approval.summary,
         };
       }
+
       envelope.toolRequests = pending.map((call) => {
         const toolId = typeof call.toolId === "string" ? call.toolId : "";
         const requiresApproval = ["plan.delete", "saved.delete", "history.delete", "calendar.delete_item"].includes(toolId);
@@ -110,7 +168,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           idempotencyKey: call.toolCallId,
           requiresApproval,
           riskClass,
-          reason: requiresApproval ? "This operation permanently deletes local DexCalc data and requires your confirmation." : undefined,
+          reason: requiresApproval
+            ? "This operation permanently deletes local DexCalc data and requires your confirmation."
+            : undefined,
         };
       });
     }
@@ -130,14 +190,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       pendingToolRequests: envelope.toolRequests,
       pendingApprovals: envelope.approval ? [toApprovalRequest(envelope.approval, runId)] : [],
       activeSkills: [],
-      messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id),
+      // The current run's assistant payload is returned once in
+      // assistant/structuredResponse. Do not include the same assistant row twice.
+      messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId),
       structuredResponse: envelope.assistant,
       errorCode: isRecord(run.error) && typeof run.error.code === "string" ? run.error.code : null,
       errorMessage: isRecord(run.error) && typeof run.error.message === "string" ? run.error.message : null,
       updatedAt: Date.parse(String(run.updated_at)) || Date.now(),
       approval: envelope.approval,
     });
-  } catch {
-    sendError(res, 502, "AGENT_STATUS_FAILED", "DexCalc Agent status could not be retrieved.");
+  } catch (error) {
+    if (processingLeaseToken) {
+      try {
+        await releaseAgentRunProcessing(context.db, runId, processingLeaseToken);
+      } catch {
+        // The lease is time-bounded and will expire automatically.
+      }
+    }
+    if (processingFailed) {
+      await failRunSafely(context.db, runId, context.user.id, error);
+    }
+    sendError(res, 502, "AGENT_STATUS_FAILED", "DexCalc Agent status could not be retrieved. Please retry.");
   }
 }
