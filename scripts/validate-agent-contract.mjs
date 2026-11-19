@@ -7,7 +7,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const schema = JSON.parse(readFileSync(resolve(root, "docs/DEXCALC_AGENT_RESPONSE_V1.schema.json"), "utf8"));
 
 function matches(candidate, value) {
-  if (candidate.anyOf) return candidate.anyOf.some((part) => {
+  if (candidate.anyOf) {\n    const matched = candidate.anyOf.some((part) => {
     try { validate(part, value, "$candidate"); return true; } catch { return false; }
   });
   if (candidate.enum && !candidate.enum.includes(value)) throw new Error("enum mismatch");
