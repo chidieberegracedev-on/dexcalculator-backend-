@@ -137,3 +137,11 @@ DexCalc AI can create private website previews and downloadable files:
 The agent runtime materializes `website_preview` blocks into a private HTML preview plus a ZIP source bundle, and `file_artifact` blocks into private downloadable files. Raw generated source is not retained in the chat message JSON. The app stores `artifactId`, not expiring URLs, and refreshes links on demand.
 
 Apply `20261119153000_create_private_agent_artifacts` once in the DexCalc Supabase project before testing artifact creation. See `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` for the exact Stage 3 wire contract and Android WebView security requirements.
+
+
+## Stage 3 and Stage 4 handoff
+
+- `docs/DEXCALC_AI_STUDIO_STAGE_3_HANDOFF.md` — exact Android implementation instructions for website preview and downloadable artifact cards.
+- `docs/DEXCALC_STAGE_4_INTEGRATION_REGRESSION_PLAN.md` — end-to-end release verification gate.
+- `npm run validate:agent-contract` — validates strict response schema structure and website/file artifact input + materialized payload examples.
+- `npm run build` now runs TypeScript typecheck and the response-contract validation.
