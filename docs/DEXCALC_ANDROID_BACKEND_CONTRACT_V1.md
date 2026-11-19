@@ -275,3 +275,16 @@ Canonical nested data objects include `codeBlock`, `citation`, `chart`, `diagram
 Legacy aliases (`h`, `text`, `markdown`, `cite`, `flow`, `opts`, `check`, `imgs`, `score`, `elect`, `conn`, `plan`, `schedule`, `sched`, `partial`, `warning`, `error`) are normalized server-side to canonical block types.
 
 Ordinary conversation remains the default. The model may mix prose, headings, lists and a useful visual/card, but it must not force components into every response.
+
+## 11. Stage 3 artifact delivery
+
+Generated `website_preview` and `file_artifact` response blocks are materialized by the backend before the assistant response is stored.
+
+- The model response source is validated and written to the private `agent-artifacts` Supabase Storage bucket.
+- A website artifact stores a self-contained HTML preview object and a ZIP of the complete source project.
+- A single file artifact stores the requested text file.
+- The assistant response stores artifact IDs and expiring URLs, not the entire generated source.
+- The client refreshes expired links with authenticated `POST /api/v1/agent/artifacts/resolve`.
+- Website preview loads through `GET /api/v1/agent/artifacts/preview` using a short-lived signed capability token. The response has CSP and other security headers; it does not use a native JavaScript bridge.
+- The migration `20261119153000_create_private_agent_artifacts` must be applied once before artifact creation is enabled.
+- No public hosting/publishing of generated websites is provided by this stage.
