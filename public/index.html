@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101114">
+  <meta name="robots" content="noindex, nofollow">
+  <title>DexCalc Backend</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #101114; color: #f3f4f6; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; }
+    main { width: min(100%, 520px); border: 1px solid #2a2c32; border-radius: 24px; background: #17191e; padding: 32px; }
+    .mark { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: #25212f; color: #b79aff; font-size: 25px; }
+    h1 { margin: 22px 0 8px; font-size: 25px; letter-spacing: -.04em; }
+    p { margin: 0; color: #a8abb4; line-height: 1.65; }
+    .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+    a { color: #c7b2ff; text-decoration: none; border: 1px solid #393344; border-radius: 12px; padding: 10px 14px; }
+    a:hover { background: #25212f; }
+    small { display: block; margin-top: 26px; color: #777b85; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark" aria-hidden="true">✦</div>
+    <h1>DexCalc Backend</h1>
+    <p>Private application API for DexCalc. The service provides authenticated agent, conversation, attachment and application integration endpoints.</p>
+    <nav class="links" aria-label="Service links">
+      <a href="/api/health">Service health</a>
+      <a href="/api/v1/agent/skills">Agent skills</a>
+    </nav>
+    <small>DexCalc · API service · Dublin region</small>
+  </main>
+</body>
+</html>
