@@ -1,0 +1,220 @@
+{
+  "schemaVersion": "1.1",
+  "summaryText": "Test fixture only; never use as production data.",
+  "blocks": [
+    {
+      "id": "code-1",
+      "type": "code_block",
+      "fallbackText": "A sample code block.",
+      "title": "Sample",
+      "language": "kotlin",
+      "fileName": null,
+      "content": "fun main() = Unit"
+    },
+    {
+      "id": "citation-1",
+      "type": "citation",
+      "fallbackText": "A sample source citation.",
+      "text": "Sample source note.",
+      "sources": [
+        {
+          "id": "source-1",
+          "title": "Example source",
+          "url": "https://example.invalid/source",
+          "publisher": "Test only"
+        }
+      ]
+    },
+    {
+      "id": "diagram-1",
+      "type": "diagram",
+      "fallbackText": "A sample process diagram.",
+      "title": "Sample flow",
+      "nodes": [
+        {
+          "id": "a",
+          "label": "A",
+          "description": null
+        },
+        {
+          "id": "b",
+          "label": "B",
+          "description": null
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "b",
+          "label": null
+        }
+      ],
+      "highlightNodeId": "b"
+    },
+    {
+      "id": "options-1",
+      "type": "options",
+      "fallbackText": "A sample selection card.",
+      "question": "Choose a sample option.",
+      "selectionMode": "single",
+      "choices": [
+        {
+          "id": "one",
+          "label": "One",
+          "description": null
+        },
+        {
+          "id": "two",
+          "label": "Two",
+          "description": "Test fixture"
+        }
+      ],
+      "minSelections": 1,
+      "maxSelections": 1,
+      "submitLabel": "Continue"
+    },
+    {
+      "id": "draft-1",
+      "type": "draft",
+      "fallbackText": "A sample draft.",
+      "draftType": "email",
+      "variants": [
+        {
+          "id": "default",
+          "label": "Default",
+          "subject": "Sample subject",
+          "body": "Sample body."
+        }
+      ]
+    },
+    {
+      "id": "recipe-1",
+      "type": "recipe",
+      "fallbackText": "A sample recipe.",
+      "title": "Sample recipe",
+      "baseServings": 2,
+      "ingredients": [
+        {
+          "id": "rice",
+          "name": "Rice",
+          "quantity": 1,
+          "unit": "cup",
+          "amountText": ""
+        },
+        {
+          "id": "salt",
+          "name": "Salt",
+          "quantity": null,
+          "unit": null,
+          "amountText": "to taste"
+        }
+      ],
+      "steps": [
+        {
+          "id": "step-1",
+          "title": "Prepare",
+          "text": "Wash the rice.",
+          "timerSeconds": null
+        }
+      ],
+      "notes": null
+    },
+    {
+      "id": "map-1",
+      "type": "map",
+      "fallbackText": "A sample map.",
+      "title": "Sample locations",
+      "mode": "markers",
+      "locations": [
+        {
+          "id": "loc-1",
+          "name": "Sample location",
+          "latitude": 0,
+          "longitude": 0,
+          "placeId": null,
+          "note": null,
+          "dayLabel": null
+        }
+      ],
+      "travelMode": null
+    },
+    {
+      "id": "sports-1",
+      "type": "sports",
+      "fallbackText": "Sample sports data.",
+      "title": "Sample fixture",
+      "league": "Test league",
+      "asOf": "2026-01-01T00:00:00Z",
+      "sourceName": "Test-only source",
+      "sourceUrl": null,
+      "games": [
+        {
+          "id": "game-1",
+          "homeTeam": "Home",
+          "awayTeam": "Away",
+          "homeScore": 1,
+          "awayScore": 0,
+          "status": "final",
+          "statusText": "Test only"
+        }
+      ],
+      "standings": []
+    },
+    {
+      "id": "election-1",
+      "type": "election",
+      "fallbackText": "Sample election data.",
+      "title": "Sample fixture",
+      "jurisdiction": "Test jurisdiction",
+      "race": "Test race",
+      "asOf": "2026-01-01T00:00:00Z",
+      "sourceName": "Test-only source",
+      "sourceUrl": null,
+      "candidates": [
+        {
+          "id": "candidate-1",
+          "name": "Sample candidate",
+          "party": null,
+          "votes": null,
+          "voteShare": null,
+          "status": "unknown"
+        }
+      ]
+    },
+    {
+      "id": "images-1",
+      "type": "images",
+      "fallbackText": "A sample image gallery.",
+      "query": "Test fixture",
+      "images": [
+        {
+          "id": "image-1",
+          "url": "https://example.invalid/image.jpg",
+          "altText": "Test image",
+          "caption": null,
+          "sourceName": "Test only"
+        }
+      ]
+    },
+    {
+      "id": "connector-1",
+      "type": "connector",
+      "fallbackText": "A sample connector list.",
+      "title": "Test connectors",
+      "description": "Test fixture only.",
+      "connectors": [
+        {
+          "id": "connector-test",
+          "name": "Test provider",
+          "providerId": "test-only",
+          "reason": "Test fixture.",
+          "connectionState": "unavailable",
+          "actionLabel": null
+        }
+      ]
+    }
+  ],
+  "continuationSuggestions": [],
+  "isPartial": false,
+  "partialReason": null
+}
