@@ -13,6 +13,7 @@ import {
 } from "./agent-tool-catalog.js";
 import { verifyRequestUser, sendAuthError } from "./auth.js";
 import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
+import { AGENT_STRUCTURED_RESPONSE_SCHEMA_V1_1 } from "./agent-response-contract-v1-1.js";
 import { toOpenAIFileInput, type AgentAttachmentInput } from "./agent-attachments.js";
 
 type JsonObject = Record<string, unknown>;
@@ -177,6 +178,7 @@ function normalizeClientContext(clientContext: unknown): JsonObject {
     locale: typeof context.locale === "string" ? context.locale.slice(0, 20) : "en",
     appVersion: typeof context.appVersion === "string" ? context.appVersion.slice(0, 40) : "unknown",
     availableToolIds: available,
+    agentResponseSchemaVersion: context.agentResponseSchemaVersion === "1.1" ? "1.1" : "1.0",
   };
 }
 
@@ -201,7 +203,9 @@ function buildSystemInstruction(clientContext: unknown): string {
     "Use headings, paragraphs, lists, tables, metrics, charts, and typed cards when they improve clarity. Do not force every answer into cards or headings.",
     "Avoid generic repeated introductions. Do not repeat the same prose in summaryText and a paragraph block. When blocks are present, summaryText is a concise fallback/accessibility summary, not a second visible copy of the answer.",
     "Never reveal private reasoning or hidden chain of thought. Progress labels may describe observable backend operations and Android tool execution only.",
-    "Return the final answer as JSON matching DexCalc Agent Response schema version 1.0. Supported block types are heading, paragraph, list, table, metrics, chart, calculation_card, plan_preview, schedule_preview, checklist, document_summary, copy_card, partial_result, and error_card. Put follow-up prompt chips in continuationSuggestions. Approval requests must use the backend tool-call approval lifecycle; never invent approval IDs or write approval-card data into the final response blocks.",
+    safeContext.agentResponseSchemaVersion === "1.1"
+      ? "Return JSON matching DexCalc Agent Response schema version 1.1 exactly. The supported block types are all v1.0 types plus code_block, citation, diagram, options, draft, recipe, map, sports, election, images, and connector. Every block must contain id, type, and fallbackText (a string or null). Preserve camelCase field names. Use code_block for display-only code; never imply it was executed. Use options only for a genuine user choice, draft for copy-ready text, recipe for scalable ingredient quantities and preparation steps, and diagram only with structured nodes and edges. Maps, sports, election, image-gallery, and connector blocks are provider-backed/reserved: NEVER emit them from model knowledge or invented data. Emit them only when this run contains actual trusted structured provider results. The current backend has no verified Maps/Places, sports, election, image-retrieval, or connector-catalogue provider wired in, so omit those blocks for now and explain limitations in normal prose. Citations must refer only to source material actually supplied or retrieved in this run; never invent source titles or URLs. Use null for unavailable nullable fields. Approval requests must use the trusted backend tool-call approval lifecycle and must never be model-generated blocks or IDs."
+      : "Return the final answer as JSON matching DexCalc Agent Response schema version 1.0. Supported block types are heading, paragraph, list, table, metrics, chart, calculation_card, plan_preview, schedule_preview, checklist, document_summary, copy_card, partial_result, and error_card. Put follow-up prompt chips in continuationSuggestions. Approval requests must use the backend tool-call approval lifecycle; never invent approval IDs or write approval-card data into the final response blocks.",
     `Device context (not a source of financial data): ${JSON.stringify(safeContext)}`,
     `Available Android tools for this run: ${getAvailableToolIds(safeContext).join(", ")}`,
   ].join("\n");
@@ -248,7 +252,9 @@ export async function createOpenAIResponse(args: {
         type: "json_schema",
         name: "dexcalc_agent_response",
         strict: true,
-        schema: AGENT_STRUCTURED_RESPONSE_SCHEMA,
+        schema: normalizeClientContext(args.clientContext).agentResponseSchemaVersion === "1.1"
+          ? AGENT_STRUCTURED_RESPONSE_SCHEMA_V1_1
+          : AGENT_STRUCTURED_RESPONSE_SCHEMA,
       },
       verbosity: "medium",
     },
@@ -371,7 +377,7 @@ export function toApprovalRequest(approval: JsonObject, runId: string): JsonObje
   };
 }
 
-function normalizeStructuredResponse(text: string): JsonObject {
+function normalizeStructuredResponse(text: string, requestedSchemaVersion: "1.0" | "1.1" = "1.0"): JsonObject {
   let parsed: unknown = null;
   if (text.trim().startsWith("{")) {
     try { parsed = JSON.parse(text); } catch { parsed = null; }
@@ -381,17 +387,47 @@ function normalizeStructuredResponse(text: string): JsonObject {
     const allowedTypes = new Set([
       "heading", "paragraph", "list", "table", "metrics", "chart",
       "calculation_card", "plan_preview", "schedule_preview", "checklist",
-      "approval_card", "document_summary", "copy_card", "partial_result", "error_card",
+      "document_summary", "copy_card", "partial_result", "error_card",
+      ...(requestedSchemaVersion === "1.1" ? [
+        "code_block", "citation", "diagram", "options", "draft", "recipe",
+        "map", "sports", "election", "images", "connector",
+      ] : []),
     ]);
-    const blocks = parsed.blocks.filter(isRecord).map((block) => {
-      const blockType = typeof block.type === "string" ? block.type : "paragraph";
-      return {
-        ...block,
-        id: typeof block.id === "string" && block.id.length > 0 ? block.id : randomUUID(),
-        type: allowedTypes.has(blockType) ? blockType : "paragraph",
-        text: typeof block.text === "string" ? block.text
-          : typeof block.body === "string" ? block.body : null,
-      };
+    // These block families are part of the v1.1 wire schema so Android can
+    // build typed renderers, but they are not enabled until their trusted
+    // server-side providers are connected. Never let model-authored data
+    // masquerade as live external data.
+    const providerGatedTypes = new Set(["map", "sports", "election", "images", "connector"]);
+    const safeHttpUrl = (value: unknown): string | null => {
+      if (typeof value !== "string" || value.length > 2048) return null;
+      try {
+        const parsedUrl = new URL(value);
+        return parsedUrl.protocol === "https:" || parsedUrl.protocol === "http:" ? parsedUrl.toString() : null;
+      } catch {
+        return null;
+      }
+    };
+    const blocks = parsed.blocks.filter(isRecord).flatMap((block) => {
+      const blockType = typeof block.type === "string" ? block.type : "";
+      const id = typeof block.id === "string" && block.id.length > 0 ? block.id : randomUUID();
+      const fallbackText = typeof block.fallbackText === "string" ? block.fallbackText
+        : typeof block.text === "string" ? block.text
+        : typeof block.body === "string" ? block.body : null;
+
+      if (!allowedTypes.has(blockType) || providerGatedTypes.has(blockType)) {
+        return fallbackText
+          ? [{ id, type: "paragraph", text: fallbackText, tone: "muted" }]
+          : [];
+      }
+
+      const normalized: JsonObject = { ...block, id, type: blockType };
+      if (blockType === "citation" && Array.isArray(block.sources)) {
+        normalized.sources = block.sources.filter(isRecord).map((source) => ({
+          ...source,
+          url: safeHttpUrl(source.url),
+        }));
+      }
+      return [normalized];
     });
     const suggestions = Array.isArray(parsed.continuationSuggestions)
       ? parsed.continuationSuggestions.filter(isRecord).map((item) => ({
@@ -407,7 +443,7 @@ function normalizeStructuredResponse(text: string): JsonObject {
           })).filter((item) => item.prompt.length > 0)
         : [];
     return {
-      schemaVersion: "1.0",
+      schemaVersion: requestedSchemaVersion,
       summaryText: typeof parsed.summaryText === "string" ? parsed.summaryText : "",
       blocks,
       continuationSuggestions: suggestions,
@@ -790,7 +826,8 @@ export async function processInteraction(args: {
 
   if (status === "completed") {
     const text = extractText(args.interaction);
-    const assistant = normalizeStructuredResponse(text);
+    const responseSchemaVersion = safeClientContext.agentResponseSchemaVersion === "1.1" ? "1.1" : "1.0";
+    const assistant = normalizeStructuredResponse(text, responseSchemaVersion);
     await saveInteractionState(args.db, args.runId, {
       interactionId,
       pendingToolCalls: [],
