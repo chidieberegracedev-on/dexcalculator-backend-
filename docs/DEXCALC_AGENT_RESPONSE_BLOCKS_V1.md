@@ -1,216 +1,271 @@
 # DexCalc Agent Response Blocks — Android Renderer Contract v1.0
 
-**Status:** Canonical backend/frontend contract  
-**Schema version:** `1.0`  
-**Backend owner:** DexCalc Vercel backend  
-**Android consumer:** DexCalc AI Agent renderer
+**Canonical source:** Android Stage 1 and Stage 2 `AgentModels.kt` and `AgentBlockRendererRegistry`.
+**Schema version:** `1.0`
+**Backend schema source:** `src/server/agent-response-contract.ts`
+**Machine schema:** `docs/DEXCALC_AGENT_RESPONSE_V1.schema.json`
 
-This document defines the exact JSON that the Vercel backend returns for assistant content and the native Android components that must render it. The Android renderer must not infer component types from prose, parse HTML, or rely on undocumented fields.
+This document is the backend-facing copy of the Android renderer contract supplied for this implementation. It preserves Android field names and examples. Do not substitute a different envelope or invent fields.
 
-## 1. Response envelope
+Here is the exact JSON schema that the Android app’s Moshi models (AgentModels.kt) and AgentBlockRendererRegistry expect for each renderer.
 
-Every completed assistant response uses this envelope:
+---
 
-```json
+## 1. Top-Level Response Envelope (AgentRun & AgentStructuredResponse)
+
+The backend can return the structured payload under run.structuredResponse (or run.assistant).
+
+JSON
+
+```
 {
-  "schemaVersion": "1.0",
-  "summaryText": "Your savings projection is ready.",
-  "blocks": [],
-  "continuationSuggestions": [],
-  "isPartial": false,
-  "partialReason": null
+  "ok": true,
+  "run": {
+    "runId": "run_123",
+    "conversationId": "conv_456",
+    "status": "completed",
+    "structuredResponse": {
+      "version": "1.0",
+      "mode": "answer",
+      "title": "Optional Turn Title",
+      "summaryText": "Short plain summary for notifications, thread previews, and fallback ONLY when blocks[] is empty.",
+      "blocks": [
+        // Ordered list of AgentUiBlock objects (see below)
+      ],
+      "continuationSuggestions": [
+        {
+          "id": "sug_1",
+          "label": "Compare with 15-year term",
+          "prompt": "Compare this loan against a 15-year term at 5.75%.",
+          "iconType": "calculator"
+        }
+      ],
+      "isPartial": false,
+      "partialReason": null
+    },
+    "pendingApprovals": [
+      // Security rule: Approval cards are ONLY rendered from here, NEVER from blocks[]
+    ]
+  }
 }
 ```
 
-| Field | Type | Rule |
-|---|---|---|
-| `schemaVersion` | string | Currently always `1.0` |
-| `summaryText` | string | Plain-text fallback/accessibility summary. **Do not render it as a second visible answer when blocks are present.** |
-| `blocks` | array | Ordered native render blocks. Render in array order. |
-| `continuationSuggestions` | array | Suggested next prompts, rendered as chips/actions after the answer. |
-| `isPartial` | boolean | True when the response is explicitly incomplete. |
-| `partialReason` | string or null | Explains why the answer is partial. |
+### Global AgentUiBlock Base Fields
 
-### Duplicate-rendering rule — mandatory
+Every object inside blocks[] shares these base fields:
 
-A response can arrive in more than one API field for backward compatibility (for example, `assistant`, `structuredResponse`, and the latest assistant message inside `messages`). Android must select **one authoritative representation** for a given assistant message:
+- id: string (required, unique per block, e.g. "blk_1")
+- type: string (required, determines which renderer is invoked)
+- title (or label): string? (optional section/card header)
+- fallbackText (or fallback_text): string? (optional plain-text summary; rendered as a muted fallback card if type is an unknown future block type)
 
-1. Prefer the structured response attached to that message.
-2. If the current run's `structuredResponse` is returned separately, use it only when the same assistant message is not already present in the message list.
-3. Treat `summaryText` as fallback/accessibility text, not an additional visible paragraph when `blocks` is non-empty.
-4. Merge messages by stable message ID. Never deduplicate different messages solely because their text is identical.
+---
 
-The backend's `messages[].structuredResponse` is authoritative for a persisted structured assistant message. The legacy `messages[].content` string is a fallback only when `structuredResponse` is null.
+## 2. Stage 1 — Core Rich Content & Data Visualization Renderers
 
-## 2. Common rendering rules
+### 2.1 Heading (AgentHeadingBlock)
 
-- Every block has a stable `id` and a `type`.
-- Render blocks sequentially; do not reorder them by component type.
-- Unknown block types must be skipped safely, while preserving the rest of the answer.
-- Missing or malformed optional display data must degrade gracefully.
-- Do not execute HTML, JavaScript, arbitrary URLs, arbitrary routes, or model-supplied Android tool calls from a response block.
-- Actions use the finite `kind` enum documented below. Android maps each kind to an existing, explicitly allowed app action.
-- Monetary values are supplied as formatted strings. Do not reformat or recalculate them in the renderer.
-- Use DexCalc's existing Inter typography and light/dark semantic colour tokens. The JSON controls content, not theme colours.
-- A preview must represent an object that Android has actually persisted or retrieved. Do not treat model-generated values as proof that a plan, schedule, calculation or checklist was saved.
+- **Accepted type**: "heading" or "h"
+- **Levels**: "1" (20sp Bold), "2" (17sp Bold), "3" (15sp SemiBold)
 
-## 3. Shared action object
+JSON
 
-Components that expose actions use this structure:
-
-```json
-{
-  "id": "open-plan-1",
-  "label": "Open plan",
-  "kind": "open_plan",
-  "targetId": "plan-uuid",
-  "prompt": null,
-  "isPrimary": true
-}
 ```
-
-Allowed `kind` values:
-
-- `open_plan`
-- `open_schedule`
-- `open_calculator`
-- `open_saved_calculation`
-- `copy_text`
-- `continue_prompt`
-
-`targetId` and `prompt` are nullable. Do not allow arbitrary route strings or arbitrary tool IDs in response actions. Destructive actions and writes must go through the existing Android tool/approval protocol, not through a decorative response button.
-
-## 4. Component types and exact JSON shapes
-
-### 4.1 Heading
-
-Use for section titles and hierarchy. `level` is the string `"1"`, `"2"`, or `"3"`.
-
-```json
 {
-  "id": "heading-overview",
+  "id": "blk_heading_1",
   "type": "heading",
-  "text": "Your savings projection",
-  "level": "1"
+  "level": "1",
+  "text": "Q4 Tax & Cashflow Breakdown"
 }
 ```
 
-Android component: `AgentHeadingBlock`.
+### 2.2 Paragraph / Prose (AgentParagraphBlock)
 
-### 4.2 Paragraph
+- **Accepted type**: "paragraph", "text", or "markdown"
+- **Behavior**: Splits on \n\n into separate unboxed paragraphs (10dp gap) and parses inline \*\*bold\*\*, \*italic\*, \`inline code\`, and [label]\(https\://...).
+- **Tones**: "normal" (default), "muted", "positive", "warning", "critical"
 
-Use for normal assistant prose. Do not put every paragraph in a card.
+JSON
 
-```json
+```
 {
-  "id": "paragraph-intro",
+  "id": "blk_para_1",
   "type": "paragraph",
-  "text": "Based on your monthly contribution and the annual rate, here is the estimated growth over time.",
-  "tone": "normal"
+  "tone": "normal",
+  "text": "Your **net monthly take-home** increases by `$412.50` after adjusting withholding.\n\nSee the [IRS Withholding Estimator](https://www.irs.gov) for filing thresholds."
 }
 ```
 
-Allowed tone values: `normal`, `muted`, `positive`, `warning`, `critical`.
+*(Alias fields accepted for text content: text, markdown, body, or content)*
 
-Android component: `AgentParagraphBlock`.
+### 2.3 List (AgentListBlock)
 
-### 4.3 Ordered and unordered lists
+- **Accepted type**: "list"
+- **Behavior**: Renders a 28dp rounded card with numbered circular badges (ordered: true) or green dot markers (ordered: false).
 
-```json
+JSON
+
+```
 {
-  "id": "list-next-steps",
+  "id": "blk_list_1",
   "type": "list",
-  "title": "What happens next",
+  "title": "Action Steps",
   "ordered": true,
   "items": [
-    {"id": "step-1", "text": "Set your monthly contribution.", "detail": null},
-    {"id": "step-2", "text": "Review the target date.", "detail": "You can change it at any time."}
-  ]
-}
-```
-
-Set `ordered` to false for bullets and true for numbered steps.
-
-Android component: `AgentListBlock`.
-
-### 4.4 Table
-
-```json
-{
-  "id": "table-projection",
-  "type": "table",
-  "title": "Year-by-year projection",
-  "headers": ["Year", "Contributions", "Estimated balance"],
-  "rows": [
-    ["1", "$3,600", "$3,750"],
-    ["2", "$7,200", "$7,820"],
-    ["3", "$10,800", "$12,190"]
-  ],
-  "caption": "Illustrative values returned by the calculation workflow."
-}
-```
-
-Every row must have the same number of cells as `headers`. Monetary values remain strings.
-
-Android component: `AgentTableBlock`.
-
-### 4.5 Metrics
-
-```json
-{
-  "id": "metrics-summary",
-  "type": "metrics",
-  "title": "Key figures",
-  "metrics": [
     {
-      "id": "target",
-      "label": "Target balance",
-      "value": "$25,000",
-      "unit": null,
-      "comparison": null,
-      "trend": "unknown",
-      "description": "Your selected savings target."
+      "id": "li_1",
+      "text": "Max out employer 401(k) match",
+      "detail": "Contributes $6,500/yr pre-tax"
     },
     {
-      "id": "monthly",
-      "label": "Monthly contribution",
-      "value": "$300",
-      "unit": "per month",
-      "comparison": null,
-      "trend": "flat",
-      "description": null
+      "id": "li_2",
+      "text": "Refinance high-APR revolving balance",
+      "detail": null
     }
   ]
 }
 ```
 
-Metric `trend` values: `up`, `down`, `flat`, `unknown`.
+### 2.4 Table (AgentTableBlock)
 
-Android component: `AgentMetricsBlock`.
+- **Accepted type**: "table"
+- **Behavior**: Supports arbitrary column counts; automatically enables horizontal scroll when headers.size > 3 or cells are wide, right-aligns numeric columns, and highlights positive + deltas in #22E07A green.
 
-### 4.6 Chart
+JSON
 
-```json
+```
 {
-  "id": "chart-growth",
+  "id": "blk_table_1",
+  "type": "table",
+  "title": "Scenario Comparison",
+  "headers": ["Scenario", "Monthly", "Total Interest", "Delta"],
+  "rows": [
+    ["Current 30Y", "$2,410", "$367,600", "0.0%"],
+    ["Refi 15Y", "$3,120", "$161,600", "+$206,000 saved"]
+  ],
+  "caption": "Assumes fixed APR and no prepayment penalty."
+}
+```
+
+### 2.5 Code Block (AgentCodeBlock)
+
+- **Accepted type**: "code"
+- **Behavior**: Monospace card with header bar, horizontal scroll, and clipboard Copy button. Never executes code.
+
+**Canonical Nested Form** (or flat top-level language, content/code, fileName directly on the block):
+
+JSON
+
+```
+{
+  "id": "blk_code_1",
+  "type": "code",
+  "title": "Compound Interest Formula",
+  "codeBlock": {
+    "label": "Code block · kotlin",
+    "language": "kotlin",
+    "fileName": "CompoundCalc.kt",
+    "content": "fun compound(principal: Double, rate: Double, years: Int): Double {\n    return principal * Math.pow(1.0 + rate, years.toDouble())\n}"
+  }
+}
+```
+
+### 2.6 Citation / Sources (AgentCitationBlock)
+
+- **Accepted type**: "citation" or "cite"
+- **Behavior**: Renders claim text and clickable source pills. Only opens URLs that pass strict https\:// validation (isTrustedHttpsUrl).
+
+**Canonical Nested Form** (or flat top-level text and sources directly on the block):
+
+JSON
+
+```
+{
+  "id": "blk_cite_1",
+  "type": "citation",
+  "citation": {
+    "text": "Conforming baseline loan limits increased to $806,500 in 2025.",
+    "sources": [
+      {
+        "id": "src_1",
+        "title": "FHFA Loan Limit Announcement",
+        "url": "https://www.fhfa.gov/data",
+        "domain": "fhfa.gov"
+      }
+    ]
+  }
+}
+```
+
+### 2.7 Metrics Grid (AgentMetricsBlock)
+
+- **Accepted type**: "metrics"
+- **Behavior**: 2-column metric grid where the **first item (index == 0)** renders as an inverted light hero tile (#F5F5F5 background, #0E0E0F dark text) and items with positive: true or trend: "up" render their value in #22E07A green.
+
+JSON
+
+```
+{
+  "id": "blk_metrics_1",
+  "type": "metrics",
+  "title": "Portfolio Snapshot",
+  "metrics": [
+    {
+      "id": "m_1",
+      "label": "Net Worth",
+      "value": "$148,920",
+      "unit": "USD",
+      "comparison": "+$12,400 YoY",
+      "trend": "up",
+      "positive": true,
+      "description": "Hero inverted card"
+    },
+    {
+      "id": "m_2",
+      "label": "Savings Rate",
+      "value": "28.4%",
+      "comparison": "+3.2% vs target",
+      "trend": "up",
+      "positive": true
+    }
+  ]
+}
+```
+
+### 2.8 Chart (AgentChartBlock)
+
+- **Accepted type**: "chart"
+- **Supported chartType (or style) values**: "line", "bar", "scatter", "area", "donut"
+- **Data Format**: All numeric values must be raw JSON numbers (Double). Supports either points: [{ "label", "value", "xValue", "secondaryValue" }] OR shorthand values: [120.0, 145.5, 190.0] paired with xLabels: ["Jan", "Feb", "Mar"].
+
+JSON
+
+```
+{
+  "id": "blk_chart_1",
   "type": "chart",
-  "title": "Projected growth",
-  "description": "Estimated balance over the selected period.",
+  "title": "Savings Trajectory",
+  "description": "Projected 6-month reserve growth",
   "chart": {
     "chartType": "line",
-    "xAxisLabel": "Year",
+    "headline": "$24,800 projected by June",
+    "takeaway": "Staying at $1,200/mo puts you 8% ahead of target.",
+    "xAxisLabel": "Month",
     "yAxisLabel": "Balance",
+    "xLabels": ["Jan", "Feb", "Mar", "Apr"],
     "valuePrefix": "$",
-    "valueSuffix": null,
-    "legendVisible": false,
+    "valueSuffix": "",
+    "legendVisible": true,
+    "isSample": false,
     "series": [
       {
-        "id": "balance",
-        "label": "Estimated balance",
+        "id": "s_1",
+        "label": "Projected Balance",
         "points": [
-          {"label": "Year 1", "value": "3750"},
-          {"label": "Year 2", "value": "7820"},
-          {"label": "Year 3", "value": "12190"}
+          { "label": "Jan", "value": 18200.0, "xValue": 0.0 },
+          { "label": "Feb", "value": 20400.0, "xValue": 1.0 },
+          { "label": "Mar", "value": 22600.0, "xValue": 2.0 },
+          { "label": "Apr", "value": 24800.0, "xValue": 3.0 }
         ]
       }
     ]
@@ -218,353 +273,570 @@ Android component: `AgentMetricsBlock`.
 }
 ```
 
-Allowed chart types: `line`, `bar`, `area`, `donut`. Series values are numeric JSON values. The model must not invent chart points; they must be derived from the relevant calculation or source data.
+### 2.9 Diagram / Process Flow (AgentDiagramBlock)
 
-Android component: `AgentChartBlock`.
+- **Accepted type**: "diagram" or "flow"
+- **Behavior**: Renders validated nodes and directed edges, highlighting the node matching highlight.
 
-### 4.7 Calculation card
+**Canonical Nested Form** (or flat top-level nodes, edges, highlight directly on the block):
 
-```json
+JSON
+
+```
 {
-  "id": "calculation-compound",
-  "type": "calculation_card",
-  "title": "Compound interest calculation",
-  "calculation": {
-    "calculatorId": "COMPOUND",
-    "calculatorTitle": "Compound Interest",
-    "primaryLabel": "Estimated future balance",
-    "primaryValue": "$59,365.38",
-    "currencyCode": "USD",
-    "inputsSummary": "$1,000 initial deposit · 10 years · 8.5% annual rate",
-    "savedCalculationId": null,
-    "supportingMetrics": [
+  "id": "blk_diagram_1",
+  "type": "diagram",
+  "title": "Paycheck Allocation Flow",
+  "diagram": {
+    "label": "Monthly Cashflow Routing",
+    "highlight": "n2",
+    "isSample": false,
+    "nodes": [
+      { "id": "n1", "text": "Gross Pay ($8,500)" },
+      { "id": "n2", "text": "401(k) & Tax ($2,350)" },
+      { "id": "n3", "text": "Net Checking ($6,150)" }
+    ],
+    "edges": [
+      { "from": "n1", "to": "n2", "label": "Pre-tax deduction" },
+      { "from": "n2", "to": "n3", "label": "Direct deposit" }
+    ]
+  }
+}
+```
+
+---
+
+## 3. Stage 2 — Interactive & Rich Native Cards
+
+### 3.1 Options Card (AgentOptionsCard)
+
+- **Accepted type**: "options" or "opts"
+- **Supported select modes**: "single", "multi", "rank"
+- **Behavior**: Users can select/change choices until they tap submitLabel ("Continue"), which locks the card into "Got it · ..." and sends the choice back to the conversation.
+
+**Canonical Nested Form** (or flat top-level question, select, choices on the block):
+
+JSON
+
+```
+{
+  "id": "blk_opts_1",
+  "type": "options",
+  "options": {
+    "question": "Which repayment strategy should we model next?",
+    "select": "single",
+    "choices": [
+      "Avalanche (highest APR first)",
+      "Snowball (smallest balance first)",
+      "Hybrid 50/50 split"
+    ],
+    "submitLabel": "Continue"
+  }
+}
+```
+
+### 3.2 Draft Card (AgentDraftCard)
+
+- **Accepted type**: "draft"
+- **Supported kind values**: "email", "text", "message", "social", "other"
+- **Behavior**: Multi-variant tabs, live inline Edit mode (subject + body), clipboard Copy, and system share/email intent handoff.
+
+**Canonical Nested Form** (or flat top-level kind, subject, variants on the block):
+
+JSON
+
+```
+{
+  "id": "blk_draft_1",
+  "type": "draft",
+  "draft": {
+    "kind": "email",
+    "recipient": "payroll@company.com",
+    "variants": [
       {
-        "id": "interest",
-        "label": "Interest earned",
-        "value": "$22,365.38",
-        "unit": null,
-        "comparison": null,
-        "trend": "up",
-        "description": null
+        "id": "var_concise",
+        "label": "Concise",
+        "subject": "Updated W-4 Withholding Request",
+        "body": "Hi Payroll Team,\n\nPlease update my additional federal withholding to $150 per pay period effective next cycle.\n\nThanks,\nAlex"
+      },
+      {
+        "id": "var_detailed",
+        "label": "Detailed",
+        "subject": "Q4 Federal Tax Withholding Adjustment",
+        "body": "Hello,\n\nAttached is my revised W-4 form..."
+      }
+    ]
+  }
+}
+```
+
+### 3.3 Checklist Card (AgentChecklistBlock)
+
+- **Accepted type**: "checklist" or "check"
+- **Behavior**: Renders 26dp circular check badges (#22E07A when checked). When planId and a numeric item id correspond to a Room-persisted plan item, toggling executes plan.toggle_checklist_item and updates the UI after Room persistence succeeds.
+
+JSON
+
+```
+{
+  "id": "blk_check_1",
+  "type": "checklist",
+  "checklist": {
+    "checklistId": "chk_tax_q4",
+    "planId": "42",
+    "title": "Q4 Tax Prep Checklist",
+    "completedCount": 1,
+    "totalCount": 2,
+    "items": [
+      {
+        "id": "101",
+        "text": "Download 1099-INT statements",
+        "detail": "From high-yield savings accounts",
+        "checked": true,
+        "canToggle": true
+      },
+      {
+        "id": "102",
+        "text": "Submit estimated quarterly voucher",
+        "detail": "Due Jan 15",
+        "checked": false,
+        "canToggle": true
+      }
+    ]
+  }
+}
+```
+
+### 3.4 Recipe Card (AgentRecipeCard)
+
+- **Accepted type**: "recipe"
+- **Behavior**: Interactive servings stepper (1..12) scales amount dynamically (amount \* currentServings / baseServings), and steps with timerSeconds show a timer button that checks AlarmClock.ACTION_SET_TIMER.
+
+JSON
+
+```
+{
+  "id": "blk_recipe_1",
+  "type": "recipe",
+  "recipe": {
+    "title": "High-Protein Meal Prep Bowl",
+    "baseServings": 2,
+    "ingredients": [
+      { "id": "ing_1", "name": "Chicken breast", "amount": 1.0, "unit": "lb" },
+      { "id": "ing_2", "name": "Brown rice", "amount": 1.5, "unit": "cups" }
+    ],
+    "steps": [
+      {
+        "id": "stp_1",
+        "title": "Simmer rice",
+        "text": "Bring water to a boil, cover, and simmer on low heat.",
+        "timerSeconds": 1200
       }
     ],
+    "notes": "Estimated cost: $3.40 per serving."
+  }
+}
+```
+
+### 3.5 Map / Place & Itinerary Card (AgentMapCard)
+
+- **Accepted type**: "map"
+- **Supported mode values**: "markers" (uses locations[]) or "itinerary" (uses days[])
+- **Behavior**: If providerConnected: false, renders an honest unavailable notice (agent_map_unavailable\_\<id>). Otherwise renders a coordinate pin Canvas preview and numbered stop rows.
+
+JSON
+
+```
+{
+  "id": "blk_map_1",
+  "type": "map",
+  "map": {
+    "mode": "itinerary",
+    "title": "Property Tour Route",
+    "travelMode": "driving",
+    "providerConnected": true,
+    "isSample": false,
+    "locations": [],
+    "days": [
+      {
+        "id": "day_1",
+        "title": "Morning Stops",
+        "locations": [
+          {
+            "id": "loc_1",
+            "name": "Downtown Credit Union",
+            "lat": 37.7897,
+            "lng": -122.4014,
+            "distanceLabel": "0.8 mi",
+            "note": "Pre-approval document pickup"
+          },
+          {
+            "id": "loc_2",
+            "name": "742 Evergreen Terrace",
+            "lat": 37.7812,
+            "lng": -122.4110,
+            "distanceLabel": "2.1 mi",
+            "note": "Open house inspection"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+### 3.6 Image Gallery Card (AgentImageGalleryCard)
+
+- **Accepted type**: "images" or "imgs"
+- **Behavior**: 2-column grid (4:3 tiles, 22dp corner radius). Loads real bitmaps from https\://, content://, or local file paths; shows an explicit "Image unavailable" state (agent_gallery_tile_failed\_\<blockId>\_\<imgId>) if a URL fails or is missing.
+
+JSON
+
+```
+{
+  "id": "blk_imgs_1",
+  "type": "images",
+  "imageGallery": {
+    "query": "Uploaded Receipt Scans",
+    "isSample": false,
+    "images": [
+      {
+        "id": "img_1",
+        "url": "https://example.com/receipt_q4.png",
+        "caption": "Office equipment receipt · $349.00"
+      }
+    ]
+  }
+}
+```
+
+### 3.7 Sports Card (AgentSportsCard)
+
+- **Accepted type**: "sports" or "score"
+- **Behavior**: Renders scores and standings only when providerConnected: true or isSample: true; otherwise displays an explicit "Live sports data provider is not connected" notice.
+
+JSON
+
+```
+{
+  "id": "blk_sports_1",
+  "type": "sports",
+  "sports": {
+    "league": "NBA",
+    "asOf": "Final · Nov 18",
+    "source": "Official Box Score",
+    "providerConnected": true,
+    "isSample": false,
+    "games": [
+      {
+        "id": "gm_1",
+        "home": "BOS",
+        "away": "NYK",
+        "scoreHome": 114,
+        "scoreAway": 108,
+        "status": "Final"
+      }
+    ],
+    "standings": [
+      { "team": "BOS", "record": "11-3", "rank": 1 },
+      { "team": "NYK", "record": "9-5", "rank": 2 }
+    ]
+  }
+}
+```
+
+### 3.8 Election Card (AgentElectionCard)
+
+- **Accepted type**: "election" or "elect"
+- **Behavior**: Renders candidate progress bars, source attribution, and "As of ..." timestamp when providerConnected: true or isSample: true; otherwise renders an explicit unavailable notice.
+
+JSON
+
+```
+{
+  "id": "blk_elect_1",
+  "type": "election",
+  "election": {
+    "race": "Municipal Bond Measure A",
+    "asOf": "Nov 18, 11:45 PM EST · 94% reporting",
+    "source": "Associated Press",
+    "providerConnected": true,
+    "isSample": false,
+    "rows": [
+      { "label": "Yes (Approve Bond)", "value": 58.4, "displayValue": "58.4%", "isLeading": true },
+      { "label": "No (Reject Bond)", "value": 41.6, "displayValue": "41.6%", "isLeading": false }
+    ]
+  }
+}
+```
+
+### 3.9 Connector Recommendation Card (AgentConnectorCard)
+
+- **Accepted type**: "connector" or "conn"
+- **Behavior**: When isSupportedInApp: true, tapping navigates to Settings/Account integration. When isSupportedInApp: false, displays an "Unavailable" badge and shows "\<Name> integration is not configured in this build." on tap.
+
+JSON
+
+```
+{
+  "id": "blk_conn_1",
+  "type": "connector",
+  "connector": {
+    "title": "Recommended Integrations",
+    "options": [
+      {
+        "id": "conn_supabase",
+        "name": "DexCalc Cloud Account",
+        "reason": "Sync saved calculations and plans with your Supabase profile.",
+        "actionLabel": "Open Settings",
+        "isSupportedInApp": true,
+        "isConnected": true
+      },
+      {
+        "id": "conn_plaid",
+        "name": "Live Bank Feed",
+        "reason": "Import checking transactions automatically.",
+        "actionLabel": "Unavailable",
+        "isSupportedInApp": false,
+        "isConnected": false
+      }
+    ]
+  }
+}
+```
+
+---
+
+## 4. Existing v1.0 DexCalc Native Cards
+
+### 4.1 Calculation Card (AgentCalculationCard)
+
+- **Accepted type**: "calculation_card"
+- **Supported actions[].actionType**: "open_calculator", "open_saved_calculation", "open_plan", "open_schedule", "copy_text", "continue_prompt"
+
+JSON
+
+```
+{
+  "id": "blk_calc_1",
+  "type": "calculation_card",
+  "title": "Mortgage Payment Estimate",
+  "calculation": {
+    "calculatorId": "loan",
+    "calculatorTitle": "Loan & Mortgage Calculator",
+    "primaryLabel": "Monthly Payment",
+    "primaryValue": "$2,531.42",
+    "currencyCode": "USD",
+    "inputsSummary": "$400,000 principal · 6.5% APR · 30 years",
+    "savedCalculationId": "12",
+    "supportingMetrics": [
+      { "id": "sm_1", "label": "Total Interest", "value": "$511,311.20" }
+    ],
     "breakdown": [
-      {"label": "Initial deposit", "value": "$1,000.00"},
-      {"label": "Total contributions", "value": "$37,000.00"}
+      { "label": "Principal & Interest", "value": "$2,531.42" },
+      { "label": "Total of 360 Payments", "value": "$911,311.20" }
     ]
   },
   "actions": [
     {
-      "id": "open-calculator",
-      "label": "Open calculator",
-      "kind": "open_calculator",
-      "targetId": "COMPOUND",
-      "prompt": null,
-      "isPrimary": true
+      "id": "act_1",
+      "label": "Open in Loan Calculator",
+      "actionType": "open_calculator",
+      "calculatorId": "loan"
     }
   ]
 }
 ```
 
-Only display a saved calculation action/ID if Android confirms that the calculation was saved. Never treat the AI's proposed number as an authoritative calculator result.
+### 4.2 Plan Preview Card (AgentPlanPreviewCard)
 
-Android component: `AgentCalculationCard`.
+- **Accepted type**: "plan_preview" or "plan"
 
-### 4.8 Plan preview
+JSON
 
-```json
+```
 {
-  "id": "plan-preview-samsung",
+  "id": "blk_plan_1",
   "type": "plan_preview",
-  "title": "Your new savings plan",
   "plan": {
-    "planId": "plan-uuid",
-    "title": "Samsung Galaxy savings",
-    "planType": "SAVINGS_PLAN",
-    "description": "Save towards your new phone.",
-    "targetAmountFormatted": "₦1,200,000",
-    "deadlineFormatted": "30 June 2027",
-    "progressPercent": 0,
-    "completedCount": 0,
-    "totalCount": 3,
+    "planId": "15",
+    "title": "6-Month Emergency Fund",
+    "planType": "savings_goal",
+    "description": "Build a liquid cushion covering core monthly expenses.",
+    "targetAmountFormatted": "$18,000",
+    "deadlineFormatted": "Jun 30, 2027",
+    "progressPercent": 65.0,
+    "completedCount": 3,
+    "totalCount": 5,
     "status": "active",
-    "highlights": ["Set a monthly savings target", "Review progress each month"]
+    "highlights": [
+      "Auto-transfer $750 every payday",
+      "Keep in 4.6% APY high-yield savings"
+    ]
   },
   "actions": [
     {
-      "id": "open-plan",
-      "label": "Open plan",
-      "kind": "open_plan",
-      "targetId": "plan-uuid",
-      "prompt": null,
-      "isPrimary": true
+      "id": "act_open_plan",
+      "label": "Open Plan",
+      "actionType": "open_plan",
+      "targetId": "15"
     }
   ]
 }
 ```
 
-A plan preview is only valid after Android returns a successful persisted plan result and real plan ID. Do not fabricate IDs, progress, checklist counts or persistence confirmations.
+### 4.3 Schedule Preview Card (AgentSchedulePreviewCard)
 
-Android component: `AgentPlanPreviewCard`.
+- **Accepted type**: "schedule_preview", "schedule", or "sched"
 
-### 4.9 Schedule preview
+JSON
 
-```json
+```
 {
-  "id": "schedule-preview-meeting",
+  "id": "blk_sched_1",
   "type": "schedule_preview",
-  "title": "Meeting reminder created",
   "schedule": {
-    "scheduleId": "schedule-uuid",
-    "title": "Coffee with my brand",
-    "scheduleType": "reminder",
-    "formattedDateTime": "18 November 2026, 11:50 AM",
-    "timezone": "Africa/Lagos",
+    "scheduleId": "88",
+    "title": "Q4 Estimated Tax Payment",
+    "scheduleType": "financial_date",
+    "formattedDateTime": "Jan 15, 2027 · 9:00 AM",
+    "timezone": "America/New_York",
     "allDay": false,
-    "recurrenceSummary": null,
-    "reminderOffsetMinutes": 0,
-    "amountFormatted": null,
-    "category": "Meeting",
+    "recurrenceSummary": "Quarterly",
+    "reminderOffsetMinutes": 1440,
+    "amountFormatted": "$1,240.00",
+    "category": "Taxes",
     "status": "scheduled"
   },
   "actions": [
     {
-      "id": "open-schedule",
-      "label": "View schedule",
-      "kind": "open_schedule",
-      "targetId": "schedule-uuid",
-      "prompt": null,
-      "isPrimary": true
+      "id": "act_open_sched",
+      "label": "View Reminder",
+      "actionType": "open_schedule",
+      "targetId": "88"
     }
   ]
 }
 ```
 
-Allowed schedule types: `task`, `reminder`, `event`, `financial_date`. Allowed status values: `scheduled`, `completed`, `cancelled`.
+### 4.4 Document Summary Card (AgentDocumentSummaryCard)
 
-A successful preview requires Android to confirm both Room persistence and the requested alarm/notification scheduling outcome. If alarm scheduling fails, show a partial-result or error component, not a successful reminder card.
+- **Accepted type**: "document_summary"
 
-Android component: `AgentSchedulePreviewCard`.
+JSON
 
-### 4.10 Interactive checklist
-
-```json
-{
-  "id": "checklist-savings",
-  "type": "checklist",
-  "title": "Savings milestones",
-  "checklist": {
-    "checklistId": "checklist-uuid",
-    "planId": "plan-uuid",
-    "title": "Samsung Galaxy savings",
-    "completedCount": 1,
-    "totalCount": 3,
-    "items": [
-      {"id": "item-1", "text": "Choose a target amount", "detail": null, "checked": true, "canToggle": true},
-      {"id": "item-2", "text": "Set monthly contributions", "detail": null, "checked": false, "canToggle": true},
-      {"id": "item-3", "text": "Review the savings target", "detail": "Review at the end of each month.", "checked": false, "canToggle": true}
-    ]
-  }
-}
 ```
-
-Checklist toggles must call the existing allowlisted Android action and update from the actual tool result. The renderer must not locally mark an item complete before persistence succeeds.
-
-Android component: `AgentChecklistBlock`.
-
-### 4.11 Approval card — trusted run envelope, not model block JSON
-
-Approval is deliberately **not** a model-generated block type. The backend creates this card from validated run state and returns it in the top-level `pendingApprovals` array beside `status: "awaiting_approval"`.
-
-Example run envelope fragment:
-
-```json
 {
-  "status": "awaiting_approval",
-  "pendingApprovals": [
-    {
-      "approvalId": "approval-uuid",
-      "runId": "run-uuid",
-      "toolRequest": {
-        "requestId": "call-uuid",
-        "toolId": "plan.delete",
-        "arguments": {"planId": "42"},
-        "idempotencyKey": "call-uuid",
-        "requiresApproval": true,
-        "reason": "This operation permanently deletes a financial plan."
-      },
-      "title": "Confirm delete plan",
-      "description": "This will permanently remove the selected plan.",
-      "impactSummary": "The plan and its tasks will be deleted. Saved calculations remain intact.",
-      "riskClassification": "DESTRUCTIVE_OR_SENSITIVE",
-      "createdAt": 1795000000000
-    }
-  ]
-}
-```
-
-Render each validated `pendingApprovals[]` entry using Android's `AgentApprovalCard`. Approve/decline must call the existing `/approve` endpoint using the real `runId` and `approvalId`. Never generate an approval ID from model content, and never allow a response block or ordinary action button to bypass the approval gate.
-
-### 4.12 Document summary
-
-```json
-{
-  "id": "document-summary-invoice",
+  "id": "blk_doc_1",
   "type": "document_summary",
-  "title": "Invoice overview",
   "document": {
-    "fileName": "vendor-invoice.pdf",
+    "fileName": "Closing_Disclosure_2026.pdf",
     "mimeType": "application/pdf",
-    "pageCount": 2,
-    "summary": "The invoice requests payment for the listed services.",
+    "pageCount": 5,
+    "summary": "Final loan terms match the revised Loan Estimate with $0 prepayment penalty.",
     "keyFigures": [
-      {
-        "id": "invoice-total",
-        "label": "Total due",
-        "value": "₦245,000",
-        "unit": null,
-        "comparison": null,
-        "trend": "unknown",
-        "description": null
-      }
+      { "id": "kf_1", "label": "Cash to Close", "value": "$42,180.00" }
     ],
     "dates": [
-      {"label": "Due date", "date": "2026-12-01"}
+      { "label": "Closing Date", "date": "Dec 1, 2026" }
     ],
-    "warnings": [],
+    "warnings": [
+      "Escrow property tax estimate may adjust after year 1 reassessment."
+    ],
     "sourceReferences": [
-      {"label": "Invoice total", "page": 2}
+      { "label": "Loan Terms Table", "page": 1 }
     ]
   }
 }
 ```
 
-Only present extracted values supported by the actual uploaded document. Include uncertainty or unreadable sections in `warnings`. Page references are one-based.
+### 4.5 Copy Card (AgentCopyCard)
 
-Android component: `AgentDocumentSummaryCard`.
+- **Accepted type**: "copy_card" or "copy"
 
-### 4.13 Copy card
+JSON
 
-```json
+```
 {
-  "id": "copy-payment-reference",
+  "id": "blk_copy_1",
   "type": "copy_card",
-  "title": "Payment details",
   "copy": {
-    "label": "Payment reference",
-    "text": "DEXCALC-2026-001",
+    "label": "Amortization Summary",
+    "text": "Loan: $400,000 | 6.5% APR | 30Y | Monthly: $2,531.42",
     "contentType": "plain_text",
-    "message": "Tap to copy this reference."
+    "message": "Copied to clipboard"
   }
 }
 ```
 
-Allowed content types: `plain_text`, `markdown`, `csv`.
+### 4.6 Partial Result & Error Cards (AgentPartialResultCard, AgentErrorCard)
 
-Android component: `AgentCopyCard`.
+- **Partial Result type**: "partial_result", "partial", or "warning"
+- **Error Card type**: "error_card" or "error"
 
-### 4.14 Partial-result warning
+JSON
 
-```json
+```
 {
-  "id": "partial-invoice",
+  "id": "blk_partial_1",
   "type": "partial_result",
-  "title": "Some invoice details need confirmation",
   "partial": {
-    "message": "The total and supplier are readable, but the due date is unclear.",
-    "reason": "unreadable_attachment",
-    "missingInformation": ["Due date"],
+    "message": "Calculated federal tax, but state tax requires your filing state.",
+    "reason": "Missing state jurisdiction",
+    "missingInformation": ["State of residence", "Local city tax status"],
     "canRetry": true,
-    "retryLabel": "Upload a clearer copy",
-    "relatedOperationId": "attachment-uuid"
+    "retryLabel": "Provide State"
   }
 }
 ```
 
-Allowed reasons: `missing_information`, `unreadable_attachment`, `incomplete_data`, `tool_failed`, `permission_required`, `partial_processing`.
+JSON
 
-Android component: `AgentPartialResultCard`.
-
-### 4.15 Error card
-
-```json
+```
 {
-  "id": "error-reminder",
+  "id": "blk_err_1",
   "type": "error_card",
-  "title": "Reminder not scheduled",
   "error": {
-    "code": "ALARM_SCHEDULING_FAILED",
-    "message": "DexCalc saved the event, but Android could not register its reminder alarm. Check notification and alarm permissions.",
+    "code": "TOOL_TIMEOUT",
+    "message": "Unable to read attachment pages.",
     "recoverable": true,
-    "retryLabel": "Retry reminder setup",
-    "relatedOperationId": "schedule-uuid"
+    "retryLabel": "Retry"
   }
 }
 ```
 
-An error card must represent a real failed operation or unavailable capability. Never fabricate success after an error.
+---
 
-Android component: `AgentErrorCard`.
+## 5. Approval Requests (AgentApprovalCard — Top-Level pendingApprovals[] Only)
 
-## 5. Continuation suggestions
+Any block inside blocks[] with type: "approval" or "approval_card" is **ignored** for security. Destructive or sensitive tool approvals are rendered exclusively from run.pendingApprovals[]:
 
-Suggestions are returned at the response root, not as a prose block:
+JSON
 
-```json
+```
 {
-  "continuationSuggestions": [
-    {"id": "add-reminder", "label": "Add a reminder", "prompt": "Remind me to review this plan next month."},
-    {"id": "show-breakdown", "label": "Show the breakdown", "prompt": "Show me how this target was calculated."}
-  ]
+  "approvalId": "appr_99",
+  "runId": "run_123",
+  "title": "Delete Saved Plan?",
+  "description": "This will permanently delete your '2025 Vacation Fund' plan and its 6 checklist items.",
+  "impactSummary": "Removes 1 plan and 6 checklist items from local storage",
+  "riskClassification": "DESTRUCTIVE_OR_SENSITIVE",
+  "confirmLabel": "Delete Plan",
+  "declineLabel": "Cancel",
+  "toolRequest": {
+    "requestId": "req_99",
+    "toolCallId": "call_99",
+    "toolId": "plan.delete",
+    "arguments": { "planId": 15 },
+    "requiresApproval": true
+  }
 }
 ```
 
-Tapping a suggestion should populate the composer. It must not auto-submit. This mirrors DexCalc's existing preset-prompt behaviour.
+## Backend compatibility notes
 
-Android component: `AgentContinuationSuggestions`.
-
-## 6. Streaming and partial responses
-
-When backend streaming is available, text deltas and activity events are transport events, not completed render blocks. Android must not attempt to parse incomplete JSON as a finished component.
-
-Only render structured blocks after:
-- the final response JSON has completed,
-- the backend has validated the response against schema version 1.0,
-- and any Android tool operations represented by a preview have returned their actual results.
-
-A partial response may set `isPartial: true` and `partialReason`; it must not claim that incomplete actions succeeded.
-
-## 7. OpenAI strict-schema constraints
-
-The backend uses OpenAI Structured Outputs with `strict: true`. Therefore:
-- Every object has `additionalProperties: false`.
-- Every declared property is required.
-- Nullable values are represented explicitly with a null union.
-- Block types use an `anyOf` containing one strict object schema per component type.
-- No arbitrary HTML, script, CSS, route, tool-call or executable payload is permitted.
-
-This contract follows the supported Structured Outputs JSON Schema subset. Backend validation remains mandatory for business rules not expressible in the schema.
-
-## 8. Android implementation acceptance criteria
-
-1. Create one native renderer per component type above.
-2. Map each `type` to exactly one renderer.
-3. Preserve block order.
-4. Ignore unknown component types safely.
-5. Never display `summaryText` again when structured blocks are already rendered.
-6. Never render both legacy `assistant` and `structuredResponse` aliases for the same message.
-7. Deduplicate messages by stable message ID, not text.
-8. Render continuation suggestions as editable composer presets, not auto-submitting buttons.
-9. Route card actions only through the finite action-kind mapping.
-10. Use existing DexCalc tokens for light and dark themes.
-11. Add one fixture JSON file per component and screenshot/unit tests for every renderer.
-12. Test a complete answer containing multiple mixed block types in a single message.
-
-## 9. Source of truth
-
-- Backend schema: `src/server/agent-response-contract.ts`
-- JSON Schema export: `docs/DEXCALC_AGENT_RESPONSE_V1.schema.json`
-- Renderer contract and examples: this document
-- Android implementation: native Compose renderers consuming schema version `1.0`
-
-Any contract change must update all three artifacts together and increment `schemaVersion` for breaking changes.
+- The API returns the structured response under the root `structuredResponse` field and keeps `assistant` as a legacy alias. The structured response includes `version: "1.0"`, `mode`, `title`, `summaryText`, `blocks`, `continuationSuggestions`, `isPartial`, and `partialReason`.
+- The backend also emits `schemaVersion: "1.0"` and `continuationChips` as additive compatibility aliases for older Android builds.
+- Approval requests remain in the trusted root `pendingApprovals[]` run envelope. The model cannot create approval cards inside `blocks[]`.
+- Code blocks display source text only in this stage. They do not execute HTML, CSS or JavaScript. Website preview and downloadable artifacts belong to the later artifact stage.
+- Never show `summaryText` as a second visible answer when `blocks[]` already contains rendered content.
