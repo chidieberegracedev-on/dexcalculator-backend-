@@ -8,7 +8,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck"
+    "build": "npm run typecheck",
+    "test:agent-contract": "node --test tests/agent-response-contract-v1-1.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.0"
