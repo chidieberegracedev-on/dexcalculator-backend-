@@ -578,6 +578,69 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   },
                   "isSample": {
                     "type": "boolean"
+                  },
+                  "lineStyle": {
+                    "type": "string",
+                    "enum": [
+                      "straight",
+                      "smooth",
+                      "step"
+                    ]
+                  },
+                  "showPointMarkers": {
+                    "type": "boolean"
+                  },
+                  "showAreaFill": {
+                    "type": "boolean"
+                  },
+                  "interaction": {
+                    "type": "object",
+                    "properties": {
+                      "inspectable": {
+                        "type": "boolean"
+                      },
+                      "showStatistics": {
+                        "type": "boolean"
+                      },
+                      "showRangeSelector": {
+                        "type": "boolean"
+                      },
+                      "allowDataEditing": {
+                        "type": "boolean"
+                      },
+                      "rangeOptions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "1M",
+                            "3M",
+                            "6M",
+                            "12M",
+                            "ALL"
+                          ]
+                        }
+                      },
+                      "defaultRange": {
+                        "type": "string",
+                        "enum": [
+                          "1M",
+                          "3M",
+                          "6M",
+                          "12M",
+                          "ALL"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "inspectable",
+                      "showStatistics",
+                      "showRangeSelector",
+                      "allowDataEditing",
+                      "rangeOptions",
+                      "defaultRange"
+                    ],
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -591,7 +654,11 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "headline",
                   "takeaway",
                   "xLabels",
-                  "isSample"
+                  "isSample",
+                  "lineStyle",
+                  "showPointMarkers",
+                  "showAreaFill",
+                  "interaction"
                 ],
                 "additionalProperties": false
               },
@@ -2012,11 +2079,113 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                         },
                         "text": {
                           "type": "string"
+                        },
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "groupId": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "category": {
+                          "type": "string",
+                          "enum": [
+                            "input",
+                            "process",
+                            "decision",
+                            "tool",
+                            "data",
+                            "output",
+                            "person",
+                            "system",
+                            "event",
+                            "other"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "active",
+                            "completed",
+                            "warning",
+                            "failed",
+                            "unknown"
+                          ]
+                        },
+                        "x": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "y": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "icon": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "user",
+                                "message",
+                                "file",
+                                "calculator",
+                                "database",
+                                "cloud",
+                                "device",
+                                "code",
+                                "chart",
+                                "calendar",
+                                "shield",
+                                "output",
+                                "other"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "id",
-                        "text"
+                        "text",
+                        "description",
+                        "groupId",
+                        "category",
+                        "status",
+                        "x",
+                        "y",
+                        "icon"
                       ],
                       "additionalProperties": false
                     }
@@ -2041,12 +2210,121 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                               "type": "null"
                             }
                           ]
+                        },
+                        "directed": {
+                          "type": "boolean"
+                        },
+                        "relation": {
+                          "type": "string",
+                          "enum": [
+                            "flow",
+                            "dependency",
+                            "conditional",
+                            "feedback",
+                            "association",
+                            "sequence"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "idle",
+                            "active",
+                            "completed",
+                            "warning",
+                            "failed",
+                            "unknown"
+                          ]
                         }
                       },
                       "required": [
                         "from",
                         "to",
-                        "label"
+                        "label",
+                        "directed",
+                        "relation",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "layout": {
+                    "type": "object",
+                    "properties": {
+                      "direction": {
+                        "type": "string",
+                        "enum": [
+                          "LR",
+                          "TB",
+                          "AUTO"
+                        ]
+                      },
+                      "spacing": {
+                        "type": "string",
+                        "enum": [
+                          "compact",
+                          "comfortable",
+                          "spacious"
+                        ]
+                      },
+                      "allowPanZoom": {
+                        "type": "boolean"
+                      },
+                      "showMiniMap": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "direction",
+                      "spacing",
+                      "allowPanZoom",
+                      "showMiniMap"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "tone": {
+                          "type": "string",
+                          "enum": [
+                            "neutral",
+                            "positive",
+                            "warning",
+                            "critical"
+                          ]
+                        },
+                        "nodeIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "label",
+                        "description",
+                        "tone",
+                        "nodeIds"
                       ],
                       "additionalProperties": false
                     }
@@ -2057,7 +2335,9 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "highlight",
                   "isSample",
                   "nodes",
-                  "edges"
+                  "edges",
+                  "layout",
+                  "groups"
                 ],
                 "additionalProperties": false
               }
