@@ -77,7 +77,7 @@ function verifyPreviewToken(token: string, artifactId: string): { userId: string
   const expected = createHmac("sha256", getSigningSecret()).update(payload).digest();
   let received: Buffer;
   try { received = Buffer.from(signature, "base64url"); } catch { throw new Error("ARTIFACT_PREVIEW_TOKEN_INVALID"); }
-  if (expected.length !== received.length || !timingSafeEqual(expected, received)) {
+  if (expected.length !== received.length || !timingSafeEqual(Uint8Array.from(expected), Uint8Array.from(received))) {
     throw new Error("ARTIFACT_PREVIEW_TOKEN_INVALID");
   }
   let parsed: unknown;
@@ -159,7 +159,7 @@ export function createStoredZip(files: Array<{ path: string; bytes: Buffer }>): 
   end.writeUInt32LE(centralSize, 12);
   end.writeUInt32LE(offset, 16);
   end.writeUInt16LE(0, 20);
-  return Buffer.concat([...localParts, ...centralParts, end]);
+  return Buffer.concat([...localParts, ...centralParts, end].map((part) => Uint8Array.from(part)));
 }
 
 async function assertOwnedThread(db: AdminDb, threadId: string, userId: string): Promise<void> {
