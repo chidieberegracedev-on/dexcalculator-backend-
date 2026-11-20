@@ -105,6 +105,76 @@ const file = {
 };
 validate(schema, makeEnvelope([website, file]), "$");
 
+const chartBlock = {
+  id: "chart-interactive-1",
+  type: "chart",
+  title: "Monthly cash flow",
+  description: "Illustrative monthly values.",
+  fallbackText: "A monthly cash-flow chart.",
+  chart: {
+    chartType: "line",
+    xAxisLabel: "Month",
+    yAxisLabel: "Amount",
+    valuePrefix: "$",
+    valueSuffix: "",
+    legendVisible: true,
+    series: [{
+      id: "series-main",
+      label: "Net cash flow",
+      points: [
+        { label: "Jan", value: 1200, xValue: null, secondaryValue: null },
+        { label: "Feb", value: 1450, xValue: null, secondaryValue: null },
+        { label: "Mar", value: 1675, xValue: null, secondaryValue: null }
+      ]
+    }],
+    headline: "$1,675",
+    takeaway: "Cash flow increased over the three-month sample.",
+    xLabels: ["Jan", "Feb", "Mar"],
+    isSample: true,
+    lineStyle: "smooth",
+    showPointMarkers: true,
+    showAreaFill: true,
+    interaction: {
+      inspectable: true,
+      showStatistics: true,
+      showRangeSelector: false,
+      allowDataEditing: true,
+      rangeOptions: ["ALL"],
+      defaultRange: "ALL"
+    }
+  }
+};
+const diagramBlock = {
+  id: "diagram-flow-1",
+  type: "diagram",
+  title: "Invoice approval flow",
+  fallbackText: "An invoice approval process diagram.",
+  diagram: {
+    label: "Invoice approval flow",
+    highlight: "approve",
+    isSample: false,
+    layout: { direction: "LR", spacing: "comfortable", allowPanZoom: true, showMiniMap: false },
+    groups: [{
+      id: "review",
+      label: "Review",
+      description: "Initial validation and approval decision.",
+      tone: "neutral",
+      nodeIds: ["receive", "validate", "approve"]
+    }],
+    nodes: [
+      { id: "receive", text: "Receive invoice", description: "Capture supplier invoice details.", groupId: "review", category: "input", status: "completed", x: 100, y: 500, icon: "file" },
+      { id: "validate", text: "Validate", description: "Check totals and required fields.", groupId: "review", category: "process", status: "active", x: 500, y: 500, icon: "calculator" },
+      { id: "approve", text: "Approve", description: "Authorised reviewer confirms payment.", groupId: "review", category: "decision", status: "unknown", x: 900, y: 500, icon: "shield" }
+    ],
+    edges: [
+      { from: "receive", to: "validate", label: "Captured", directed: true, relation: "flow", status: "completed" },
+      { from: "validate", to: "approve", label: "Checks pass", directed: true, relation: "conditional", status: "active" }
+    ]
+  }
+};
+validate(schema, makeEnvelope([website, file, chartBlock, diagramBlock]), "$visualizations");
+
+
 const materializedWebsite = structuredClone(website);
 materializedWebsite.website.files = [];
 materializedWebsite.website.artifactId = "e93c1c2f-6f2e-4ce1-a12d-04c2a5c6b145";

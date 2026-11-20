@@ -145,3 +145,13 @@ Apply `20261119153000_create_private_agent_artifacts` once in the DexCalc Supaba
 - `docs/DEXCALC_STAGE_4_INTEGRATION_REGRESSION_PLAN.md` — end-to-end release verification gate.
 - `npm run validate:agent-contract` — validates strict response schema structure and website/file artifact input + materialized payload examples.
 - `npm run build` now runs TypeScript typecheck and the response-contract validation.
+
+
+## Visual and website preview refinement
+
+The additive chart/diagram schema expansion and Android implementation handoff are documented in:
+- `docs/DEXCALC_ANDROID_VISUAL_ARTIFACT_REFINEMENT_HANDOFF.md` — chart inspection/range/statistics/data-editor behaviour, interactive graph layout and the polished website preview sheet.
+- `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` — updated machine-aligned chart and diagram fields, while retaining the existing `website_preview` / `file_artifact` backend types.
+- `docs/DEXCALC_AGENT_RESPONSE_V1.schema.json` — strict structured-output contract.
+
+Run `npm run validate:agent-contract` to validate website/file artifact payloads and expanded chart/diagram fixtures. Existing website persistence, private preview and signed ZIP download endpoints are unchanged.

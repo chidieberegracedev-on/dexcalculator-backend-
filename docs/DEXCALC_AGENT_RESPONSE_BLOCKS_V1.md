@@ -944,3 +944,44 @@ If the preview token has expired, call the authenticated resolve endpoint and re
 - Approval requests remain in the trusted root `pendingApprovals[]` run envelope. The model cannot create approval cards inside `blocks[]`.
 - Code blocks display source text only in this stage. They do not execute HTML, CSS or JavaScript. Website preview and downloadable artifacts belong to the later artifact stage.
 - Never show `summaryText` as a second visible answer when `blocks[]` already contains rendered content.
+
+## 7. Expanded visualization and artifact rendering refinements
+
+These additions are backward-compatible extensions to the existing `chart`, `diagram`, `website_preview`, and `file_artifact` blocks. Existing required fields remain present. New fields are required by the strict v1.0 schema but may carry neutral values (for example, nullable node coordinates) so Android can add the richer renderer incrementally.
+
+### 7.1 Interactive charts
+
+The existing chart fields remain: `chartType`, axes, prefix/suffix, legend visibility, series and numeric points, headline, takeaway, xLabels and isSample. New fields:
+
+- `lineStyle`: `straight`, `smooth` or `step`.
+- `showPointMarkers` and `showAreaFill` control visual affordances.
+- `interaction.inspectable`: allow touch inspection of a point and its value.
+- `interaction.showStatistics`: renderer derives High, Low, Average and Change from the currently visible numeric data.
+- `interaction.showRangeSelector`: render selectable time ranges where labels/data support them.
+- `interaction.allowDataEditing`: permit editing only the chart's in-memory visualization; it must never write back to saved financial records or calculations.
+- `interaction.rangeOptions` and `defaultRange`: use only `1M`, `3M`, `6M`, `12M` and `ALL`; options must be supported by the number and order of points.
+
+Preserve raw numbers in `series[].points[].value`. The renderer computes statistics; the model must not invent them. A chart may contain multiple series. Use `isSample: true` whenever data is illustrative.
+
+### 7.2 Structured interactive diagrams
+
+The existing `diagram.label`, `highlight`, `isSample`, `nodes` and `edges` are retained. New fields:
+
+- `layout.direction`: `LR`, `TB` or `AUTO`; `spacing`: compact, comfortable or spacious; `allowPanZoom` and `showMiniMap` configure canvas interaction.
+- `groups[]`: logical swimlanes/sections with id, label, description, tone and nodeIds.
+- Each node retains id/text and adds description, groupId, category, status, x/y normalized coordinates (or null for auto-layout), and a semantic icon name (or null).
+- Each edge retains from/to/label and adds directed, relation and status. Relations include flow, dependency, conditional, feedback, association and sequence.
+
+The Android renderer should auto-layout nodes when x/y are null, draw clear directional connectors and arrowheads, support node selection and a detail panel, and expose fit, zoom and pan. Coordinates, when supplied, are normalized from 0 to 1000. Node and edge status should be visually restrained and semantic; avoid turning every node into a colored badge.
+
+### 7.3 Website preview and file artifact naming
+
+This backend's canonical Android response types remain `website_preview` and `file_artifact`. They map to the Agent Block Spec's conceptual `website` and `download/bundle` families respectively. A website preview persists a private project and provides a short-lived preview URL plus a source ZIP download URL. A single downloadable file uses `file_artifact`. Do not change the persisted artifact identity or API endpoints as part of a visual refinement.
+
+The existing API surface is:
+
+- `GET /api/v1/agent/artifacts/preview?artifactId=...&token=...` — short-lived capability URL for isolated HTML preview.
+- `POST /api/v1/agent/artifacts/resolve` — authenticated refresh of preview/download links from a persistent artifactId.
+- The website's `downloadUrl` — time-limited source ZIP link returned by artifact materialization/resolve.
+
+Signed URLs are ephemeral. Persist `artifactId`, not signed URL strings. The HTML preview must remain isolated from app credentials and local device files.
