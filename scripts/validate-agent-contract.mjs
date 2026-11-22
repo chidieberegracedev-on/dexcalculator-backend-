@@ -174,6 +174,83 @@ const diagramBlock = {
 };
 validate(schema, makeEnvelope([website, file, chartBlock, diagramBlock]), "$visualizations");
 
+const multiSeriesChart = structuredClone(chartBlock);
+multiSeriesChart.id = "chart-comparison-1";
+multiSeriesChart.chart.series.push({
+  id: "series-target",
+  label: "Target",
+  points: [
+    { label: "Jan", value: 1300, xValue: null, secondaryValue: null },
+    { label: "Feb", value: 1400, xValue: null, secondaryValue: null },
+    { label: "Mar", value: 1500, xValue: null, secondaryValue: null }
+  ]
+});
+multiSeriesChart.chart.legendVisible = true;
+multiSeriesChart.chart.interaction = {
+  inspectable: true,
+  showStatistics: true,
+  showRangeSelector: true,
+  allowDataEditing: false,
+  rangeOptions: ["3M", "6M", "12M", "ALL"],
+  defaultRange: "3M"
+};
+validate(schema, makeEnvelope([multiSeriesChart]), "$multiSeriesChart");
+
+const nodeLabels = [
+  "User request", "Parse intent", "Validate inputs",
+  "Plan workflow", "Select data sources", "Build execution plan",
+  "Read calculator", "Read calendar", "Read saved plans",
+  "Calculate result", "Validate result", "Prepare preview",
+  "Compose response", "Persist action", "Return confirmation"
+];
+const groupLabels = [
+  ["Input", "User input and context"],
+  ["Planner", "Intent analysis and plan"],
+  ["Tools", "Trusted app data and calculation tools"],
+  ["Builder", "Validation and output preparation"],
+  ["Output", "Persisted result and user response"]
+];
+const largeDiagramBlock = {
+  id: "diagram-agent-flow-15",
+  type: "diagram",
+  title: "DexCalc agent execution flow",
+  fallbackText: "A 15-node agent workflow with five logical groups.",
+  diagram: {
+    label: "Agent execution",
+    highlight: "n12",
+    isSample: false,
+    layout: { direction: "LR", spacing: "comfortable", allowPanZoom: true, showMiniMap: true },
+    groups: groupLabels.map((group, index) => ({
+      id: "group-" + (index + 1), label: group[0], description: group[1],
+      tone: index === 3 ? "positive" : "neutral",
+      nodeIds: [0,1,2].map((offset) => "n" + (index * 3 + offset + 1))
+    })),
+    nodes: nodeLabels.map((label, index) => ({
+      id: "n" + (index + 1),
+      text: label,
+      description: "Stage " + (index + 1) + " of the request execution lifecycle.",
+      groupId: "group-" + (Math.floor(index / 3) + 1),
+      category: ["input","process","decision","process","tool","process","tool","tool","tool","process","decision","process","output","data","output"][index],
+      status: index < 10 ? "completed" : index === 10 || index === 11 ? "active" : "idle",
+      x: (index % 3) * 400 + 100,
+      y: Math.floor(index / 3) * 100 + 100,
+      icon: index === 0 ? "user" : index === 6 || index === 7 || index === 8 ? "calculator" : "other"
+    })),
+    edges: nodeLabels.slice(0, -1).map((_, index) => ({
+      from: "n" + (index + 1),
+      to: "n" + (index + 2),
+      label: index === 2 ? "Plan ready" : null,
+      directed: true,
+      relation: index === 2 ? "dependency" : "flow",
+      status: index < 10 ? "completed" : index === 10 ? "active" : "idle"
+    })).concat([{
+      from: "n3", to: "n4", label: "Inputs valid", directed: true, relation: "conditional", status: "completed"
+    }])
+  }
+};
+validate(schema, makeEnvelope([largeDiagramBlock]), "$largeDiagram");
+
+
 
 const materializedWebsite = structuredClone(website);
 materializedWebsite.website.files = [];
