@@ -200,6 +200,7 @@ async function existingArtifact(db: AdminDb, userId: string, runId: string, bloc
 async function persistWebsiteArtifact(args: {
   db: AdminDb; userId: string; threadId: string; runId: string; blockId: string; website: Record<string, unknown>;
   mode?: "website" | "bundle";
+  downloadFileName?: string;
 }): Promise<SignedLinks> {
   const previous = await existingArtifact(args.db, args.userId, args.runId, args.blockId);
   if (previous) return createSignedLinks(args.db, previous);
@@ -256,7 +257,11 @@ async function persistWebsiteArtifact(args: {
     id, user_id: args.userId, thread_id: args.threadId, run_id: args.runId, block_id: args.blockId,
     artifact_type: "website", title, description, entry_file: entryFile,
     preview_storage_path: previewPath, download_storage_path: downloadPath,
-    download_file_name: `${title.replace(/[^\p{L}\p{N}._-]/gu, "-").slice(0, 70) || "website"}-source.zip`,
+    download_file_name: (() => {
+      const fallback = `${title.replace(/[^\\p{L}\\p{N}._-]/gu, "-").slice(0, 70) || "website"}-source.zip`;
+      const requested = args.downloadFileName ? cleanDisplayName(args.downloadFileName, fallback) : fallback;
+      return requested.toLowerCase().endsWith(".zip") ? requested : `${requested} .zip`.replace(" .zip", ".zip");
+    })(),
     download_content_type: "application/zip", file_count: files.length,
     byte_size: total, status: "ready",
   }).select("*").single();
@@ -407,6 +412,7 @@ export async function materializeAgentResponseArtifacts(args: {
           db: args.db, userId: args.userId, threadId: args.threadId,
           runId: args.runId, blockId: String(raw.id ?? randomUUID()),
           mode: type === "bundle" ? "bundle" : "website",
+          downloadFileName: type === "bundle" && typeof raw.name === "string" ? raw.name : undefined,
           website: {
             title: String(raw.title ?? raw.name ?? "Website"),
             description: String(raw.description ?? ""),
@@ -419,8 +425,11 @@ export async function materializeAgentResponseArtifacts(args: {
           raw.html = "";
           raw.files = manifest;
         } else {
-          raw.files = websiteFiles.map((file, index) => ({
-            path: file.path, mime: file.contentType, size: manifest[index]?.size ?? "", content: "",
+          raw.files = websiteFiles.map((file) => ({
+            path: file.path,
+            mime: file.contentType,
+            size: formatArtifactSize(Buffer.byteLength(file.content, "utf8")),
+            content: "",
           }));
         }
         raw.artifactId = links.artifactId;
