@@ -373,7 +373,6 @@ function artifactManifest(files: Array<{ path: string; contentType: string; cont
   return files.map((file) => ({
     path: file.path,
     mime: file.contentType,
-    size: formatArtifactSize(Buffer.byteLength(file.content, "utf8")),
     content: "",
   }));
 }
