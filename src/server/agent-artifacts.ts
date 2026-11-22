@@ -260,7 +260,7 @@ async function persistWebsiteArtifact(args: {
     download_file_name: (() => {
       const fallback = `${title.replace(/[^\\p{L}\\p{N}._-]/gu, "-").slice(0, 70) || "website"}-source.zip`;
       const requested = args.downloadFileName ? cleanDisplayName(args.downloadFileName, fallback) : fallback;
-      return requested.toLowerCase().endsWith(".zip") ? requested : `${requested} .zip`.replace(" .zip", ".zip");
+      return requested.toLowerCase().endsWith(".zip") ? requested : `${requested}.zip`;
     })(),
     download_content_type: "application/zip", file_count: files.length,
     byte_size: total, status: "ready",
