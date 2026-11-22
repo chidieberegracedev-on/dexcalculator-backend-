@@ -7,7 +7,9 @@ export const ARTIFACT_PREVIEW_TTL_SECONDS = 10 * 60;
 export const ARTIFACT_DOWNLOAD_TTL_SECONDS = 60 * 60;
 const MAX_WEBSITE_FILES = 12;
 const MAX_WEBSITE_SOURCE_BYTES = 2 * 1024 * 1024;
-const MAX_SINGLE_FILE_BYTES = 1024 * 1024;
+const MAX_SINGLE_FILE_BYTES = 2 * 1024 * 1024;
+const MAX_BUNDLE_SOURCE_BYTES = 10 * 1024 * 1024;
+const MAX_BUNDLE_FILE_BYTES = 5 * 1024 * 1024;
 
 type AdminDb = ReturnType<typeof createSupabaseAdminClient>;
 type GeneratedFile = { path: string; contentType: string; content: string };
@@ -197,6 +199,8 @@ async function existingArtifact(db: AdminDb, userId: string, runId: string, bloc
 
 async function persistWebsiteArtifact(args: {
   db: AdminDb; userId: string; threadId: string; runId: string; blockId: string; website: Record<string, unknown>;
+  mode?: "website" | "bundle";
+  downloadFileName?: string;
 }): Promise<SignedLinks> {
   const previous = await existingArtifact(args.db, args.userId, args.runId, args.blockId);
   if (previous) return createSignedLinks(args.db, previous);
@@ -222,7 +226,9 @@ async function persistWebsiteArtifact(args: {
     if (!ALLOWED_PROJECT_TYPES.has(contentType)) throw new Error("ARTIFACT_CONTENT_TYPE_NOT_ALLOWED");
     const bytes = Buffer.from(item.content, "utf8");
     total += bytes.length;
-    if (bytes.length === 0 || bytes.length > MAX_SINGLE_FILE_BYTES || total > MAX_WEBSITE_SOURCE_BYTES) {
+    const perFileLimit = args.mode === "bundle" ? MAX_BUNDLE_FILE_BYTES : MAX_SINGLE_FILE_BYTES;
+    const totalLimit = args.mode === "bundle" ? MAX_BUNDLE_SOURCE_BYTES : MAX_WEBSITE_SOURCE_BYTES;
+    if (bytes.length === 0 || bytes.length > perFileLimit || total > totalLimit) {
       throw new Error("ARTIFACT_SIZE_LIMIT_EXCEEDED");
     }
     files.push({ path, contentType, content: item.content, bytes });
@@ -251,13 +257,42 @@ async function persistWebsiteArtifact(args: {
     id, user_id: args.userId, thread_id: args.threadId, run_id: args.runId, block_id: args.blockId,
     artifact_type: "website", title, description, entry_file: entryFile,
     preview_storage_path: previewPath, download_storage_path: downloadPath,
-    download_file_name: `${title.replace(/[^\p{L}\p{N}._-]/gu, "-").slice(0, 70) || "website"}-source.zip`,
+    download_file_name: (() => {
+      const fallback = `${title.replace(/[^\\p{L}\\p{N}._-]/gu, "-").slice(0, 70) || "website"}-source.zip`;
+      const requested = args.downloadFileName ? cleanDisplayName(args.downloadFileName, fallback) : fallback;
+      return requested.toLowerCase().endsWith(".zip") ? requested : `${requested}.zip`;
+    })(),
     download_content_type: "application/zip", file_count: files.length,
     byte_size: total, status: "ready",
   }).select("*").single();
   if (insertError || !isRecord(row)) {
     await args.db.storage.from(AGENT_ARTIFACT_BUCKET).remove([previewPath, downloadPath]);
     throw new Error("ARTIFACT_METADATA_STORE_FAILED");
+  }
+
+  const uploadedSourcePaths: string[] = [];
+  const sourceRows: Array<Record<string, unknown>> = [];
+  for (const file of files) {
+    const storagePath = `${prefix}/files/${file.path}`;
+    const { error: sourceError } = await args.db.storage.from(AGENT_ARTIFACT_BUCKET)
+      .upload(storagePath, file.bytes, { contentType: file.contentType, upsert: false, cacheControl: "3600" });
+    if (sourceError) {
+      await args.db.from("agent_artifacts").delete().eq("id", id);
+      await args.db.storage.from(AGENT_ARTIFACT_BUCKET).remove([previewPath, downloadPath, ...uploadedSourcePaths]);
+      throw new Error("ARTIFACT_SOURCE_FILE_STORE_FAILED");
+    }
+    uploadedSourcePaths.push(storagePath);
+    sourceRows.push({
+      artifact_id: id, user_id: args.userId, relative_path: file.path,
+      file_name: file.path.split("/").pop() ?? file.path,
+      content_type: file.contentType, byte_size: file.bytes.byteLength, storage_path: storagePath,
+    });
+  }
+  const { error: sourceMetadataError } = await args.db.from("agent_artifact_files").insert(sourceRows);
+  if (sourceMetadataError) {
+    await args.db.from("agent_artifacts").delete().eq("id", id);
+    await args.db.storage.from(AGENT_ARTIFACT_BUCKET).remove([previewPath, downloadPath, ...uploadedSourcePaths]);
+    throw new Error("ARTIFACT_SOURCE_METADATA_STORE_FAILED");
   }
   return createSignedLinks(args.db, row);
 }
@@ -296,14 +331,55 @@ async function persistFileArtifact(args: {
   return createSignedLinks(args.db, row);
 }
 
+function formatArtifactSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function artifactFallback(block: Record<string, unknown>, message: string): void {
   block.fallbackText = message;
+  if (block.type === "website") {
+    block.html = "";
+    if (Array.isArray(block.files)) block.files = block.files.filter(isRecord).map((file) => ({ ...file, content: "" }));
+    block.artifactId = null; block.previewUrl = null; block.downloadUrl = null;
+    block.fileCount = 0; block.byteSize = 0; block.downloadExpiresInSeconds = 0;
+  }
+  if (block.type === "download") {
+    block.content = ""; block.url = null; block.artifactId = null; block.downloadUrl = null;
+    block.byteSize = 0; block.downloadExpiresInSeconds = 0;
+  }
+  if (block.type === "bundle") {
+    if (Array.isArray(block.files)) block.files = block.files.filter(isRecord).map((file) => ({ ...file, content: "" }));
+    block.artifactId = null; block.previewUrl = null; block.downloadUrl = null;
+    block.fileCount = 0; block.byteSize = 0; block.downloadExpiresInSeconds = 0;
+  }
   if (isRecord(block.website)) {
     block.website = { ...block.website, files: [], artifactId: null, fileCount: 0, previewUrl: null, downloadUrl: null, downloadExpiresInSeconds: 0 };
   }
   if (isRecord(block.file)) {
     block.file = { ...block.file, content: "", artifactId: null, downloadUrl: null, byteSize: 0, downloadExpiresInSeconds: 0 };
   }
+}
+
+function canonicalWebsiteFiles(rawFiles: unknown): Array<{ path: string; contentType: string; content: string }> {
+  if (!Array.isArray(rawFiles)) return [];
+  return rawFiles.map((item) => {
+    if (!isRecord(item)) throw new Error("ARTIFACT_FILE_INVALID");
+    const contentType = typeof item.mime === "string" ? item.mime : item.contentType;
+    if (typeof item.path !== "string" || typeof contentType !== "string" || typeof item.content !== "string") {
+      throw new Error("ARTIFACT_FILE_INVALID");
+    }
+    return { path: item.path, contentType, content: item.content };
+  });
+}
+
+function artifactManifest(files: Array<{ path: string; contentType: string; content: string }>): Array<Record<string, unknown>> {
+  return files.map((file) => ({
+    path: file.path,
+    mime: file.contentType,
+    content: "",
+  }));
 }
 
 export async function materializeAgentResponseArtifacts(args: {
@@ -318,7 +394,71 @@ export async function materializeAgentResponseArtifacts(args: {
     if (!isRecord(raw)) continue;
     const type = raw.type;
     try {
-      if (type === "website_preview" && isRecord(raw.website)) {
+      if (type === "website" || type === "bundle") {
+        const entryFile = typeof raw.entryFile === "string" ? raw.entryFile
+          : typeof raw.entry === "string" ? raw.entry : "index.html";
+        let websiteFiles = canonicalWebsiteFiles(raw.files);
+        if (type === "website") {
+          if (typeof raw.html !== "string" || !raw.html.trim()) throw new Error("ARTIFACT_HTML_INVALID");
+          const duplicateEntry = websiteFiles.find((file) => file.path === entryFile);
+          if (duplicateEntry && duplicateEntry.content !== raw.html) throw new Error("ARTIFACT_ENTRY_CONFLICT");
+          websiteFiles = websiteFiles.filter((file) => file.path !== entryFile);
+          websiteFiles.unshift({ path: entryFile, contentType: "text/html", content: raw.html });
+        } else if (!websiteFiles.some((file) => file.path === entryFile)) {
+          throw new Error("ARTIFACT_ENTRY_HTML_REQUIRED");
+        }
+
+        const links = await persistWebsiteArtifact({
+          db: args.db, userId: args.userId, threadId: args.threadId,
+          runId: args.runId, blockId: String(raw.id ?? randomUUID()),
+          mode: type === "bundle" ? "bundle" : "website",
+          downloadFileName: type === "bundle" && typeof raw.name === "string" ? raw.name : undefined,
+          website: {
+            title: String(raw.title ?? raw.name ?? "Website"),
+            description: String(raw.description ?? ""),
+            entryFile,
+            files: websiteFiles,
+          },
+        });
+        const manifest = artifactManifest(websiteFiles);
+        if (type === "website") {
+          raw.html = "";
+          raw.files = manifest;
+        } else {
+          raw.files = websiteFiles.map((file) => ({
+            path: file.path,
+            mime: file.contentType,
+            size: formatArtifactSize(Buffer.byteLength(file.content, "utf8")),
+            content: "",
+          }));
+        }
+        raw.artifactId = links.artifactId;
+        raw.previewUrl = links.previewUrl;
+        raw.downloadUrl = links.downloadUrl;
+        raw.fileCount = links.fileCount;
+        raw.byteSize = links.byteSize;
+        raw.downloadExpiresInSeconds = links.downloadExpiresInSeconds;
+      } else if (type === "download") {
+        if (typeof raw.content !== "string" || !raw.content.length) throw new Error("ARTIFACT_FILE_INVALID");
+        const links = await persistFileArtifact({
+          db: args.db, userId: args.userId, threadId: args.threadId,
+          runId: args.runId, blockId: String(raw.id ?? randomUUID()),
+          file: {
+            title: String(raw.title ?? raw.name ?? "File"),
+            description: typeof raw.description === "string" ? raw.description : "",
+            fileName: String(raw.name ?? "download.txt"),
+            contentType: String(raw.mime ?? "text/plain"),
+            content: raw.content,
+          },
+        });
+        raw.content = "";
+        raw.url = null;
+        raw.size = formatArtifactSize(links.byteSize);
+        raw.artifactId = links.artifactId;
+        raw.downloadUrl = links.downloadUrl;
+        raw.byteSize = links.byteSize;
+        raw.downloadExpiresInSeconds = links.downloadExpiresInSeconds;
+      } else if (type === "website_preview" && isRecord(raw.website)) {
         const links = await persistWebsiteArtifact({
           db: args.db, userId: args.userId, threadId: args.threadId,
           runId: args.runId, blockId: String(raw.id ?? randomUUID()), website: raw.website,
@@ -352,9 +492,9 @@ export async function materializeAgentResponseArtifacts(args: {
         };
       }
     } catch {
-      artifactFallback(raw, type === "website_preview"
-        ? "I created the website source, but couldn't save its private preview and download yet. Please try again."
-        : "I created the file content, but couldn't prepare its secure download yet. Please try again.");
+      const label = type === "website" || type === "website_preview" ? "website preview"
+        : type === "bundle" ? "project bundle" : "file download";
+      artifactFallback(raw, `I prepared the ${label} source, but couldn't save its private artifact yet. Please try again.`);
     }
   }
 }
@@ -371,6 +511,34 @@ export async function resolveAgentArtifactLinks(
   return createSignedLinks(db, row);
 }
 
+export async function resolveAgentArtifactFileLink(
+  db: AdminDb,
+  userId: string,
+  artifactId: string,
+  relativePath: string,
+): Promise<{ fileName: string; contentType: string; byteSize: number; downloadUrl: string; expiresInSeconds: number }> {
+  const path = safeProjectPath(relativePath);
+  const { data: parent, error: parentError } = await db.from("agent_artifacts")
+    .select("id").eq("id", artifactId).eq("user_id", userId).eq("status", "ready").maybeSingle();
+  if (parentError) throw new Error("ARTIFACT_LOOKUP_FAILED");
+  if (!isRecord(parent)) throw new Error("ARTIFACT_NOT_FOUND");
+  const { data: file, error } = await db.from("agent_artifact_files")
+    .select("file_name,content_type,byte_size,storage_path")
+    .eq("artifact_id", artifactId).eq("user_id", userId).eq("relative_path", path).maybeSingle();
+  if (error) throw new Error("ARTIFACT_FILE_LOOKUP_FAILED");
+  if (!isRecord(file)) throw new Error("ARTIFACT_FILE_NOT_FOUND");
+  const { data: signed, error: signedError } = await db.storage.from(AGENT_ARTIFACT_BUCKET)
+    .createSignedUrl(String(file.storage_path), ARTIFACT_DOWNLOAD_TTL_SECONDS, { download: String(file.file_name) });
+  if (signedError || !signed?.signedUrl) throw new Error("ARTIFACT_FILE_SIGNED_URL_FAILED");
+  return {
+    fileName: String(file.file_name),
+    contentType: String(file.content_type),
+    byteSize: Number(file.byte_size),
+    downloadUrl: signed.signedUrl,
+    expiresInSeconds: ARTIFACT_DOWNLOAD_TTL_SECONDS,
+  };
+}
+
 export async function loadAgentArtifactPreview(
   db: AdminDb,
   artifactId: string,
@@ -385,9 +553,19 @@ export async function loadAgentArtifactPreview(
   const { data, error: downloadError } = await db.storage.from(AGENT_ARTIFACT_BUCKET).download(row.preview_storage_path);
   if (downloadError || !data) throw new Error("ARTIFACT_PREVIEW_NOT_FOUND");
   let html = await data.text();
-  // Prevent generated content from overriding the sandbox base or injecting a second CSP meta tag.
-  html = html.replace(/<base\b[^>]*>/gi, "").replace(/<meta\s+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, "");
-  if (!/<html[\s>]/i.test(html)) html = `<!doctype html><html><head><meta charset="utf-8"></head><body>${html}</body></html>`;
+  // Remove generated base/CSP overrides, then apply a restrictive CSP both in the
+  // response header and document. No remote network assets, forms, frames or storage.
+  html = html.replace(/<base\b[^>]*>/gi, "")
+    .replace(/<meta\s+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, "");
+  const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
+  if (!/<html[\s>]/i.test(html)) {
+    html = `<!doctype html><html><head><meta charset="utf-8">${meta}</head><body>${html}</body></html>`;
+  } else if (/<head[\s>]/i.test(html)) {
+    html = html.replace(/<head([^>]*)>/i, (tag) => tag + meta);
+  } else {
+    html = html.replace(/<html([^>]*)>/i, (tag) => tag + `<head>${meta}</head>`);
+  }
   return html;
 }
 
@@ -395,7 +573,7 @@ export function setArtifactPreviewSecurityHeaders(res: {
   setHeader(name: string, value: string): unknown;
 }): void {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; img-src https: data: blob:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline'; font-src https: data:; media-src https: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-scripts");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");

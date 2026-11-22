@@ -836,11 +836,11 @@ JSON
 
 ## 6. Stage 3 — Website previews and downloadable artifacts
 
-The response schema adds two canonical blocks while retaining the existing `version: "1.0"` envelope.
+The original v1 contract introduced two legacy artifact blocks while retaining the existing `version: "1.0"` envelope. They remain accepted for backward compatibility with existing Android builds. **New agent output should use the canonical `website`, `download` and `bundle` blocks defined in section 12.**
 
-### 6.1 Website Preview (`website_preview`)
+### 6.1 Legacy Website Preview (`website_preview`)
 
-The model returns source files in `website.files[]`. Backend materialization stores them in private Supabase Storage, creates a source ZIP, and replaces source contents in the persisted chat response with artifact metadata.
+Compatibility only: older clients may still return source files in `website.files[]`. Backend materialization stores them in private Supabase Storage, creates a source ZIP, and replaces source contents in the persisted chat response with artifact metadata. For new output, use the top-level canonical `website` block from section 12.
 
 Model input shape:
 
@@ -885,7 +885,9 @@ After backend materialization, the actual response stored and returned to Androi
 
 The entry HTML must be self-contained (inline CSS and JavaScript) for the in-app sandbox preview. Companion source files are retained in the ZIP.
 
-### 6.2 Downloadable File (`file_artifact`)
+### 6.2 Legacy Downloadable File (`file_artifact`)
+
+Compatibility only: existing clients may still return the nested `file_artifact` shape below. New output should use the canonical top-level `download` block from section 12.
 
 Model input shape:
 

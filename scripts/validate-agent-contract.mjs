@@ -174,6 +174,83 @@ const diagramBlock = {
 };
 validate(schema, makeEnvelope([website, file, chartBlock, diagramBlock]), "$visualizations");
 
+const multiSeriesChart = structuredClone(chartBlock);
+multiSeriesChart.id = "chart-comparison-1";
+multiSeriesChart.chart.series.push({
+  id: "series-target",
+  label: "Target",
+  points: [
+    { label: "Jan", value: 1300, xValue: null, secondaryValue: null },
+    { label: "Feb", value: 1400, xValue: null, secondaryValue: null },
+    { label: "Mar", value: 1500, xValue: null, secondaryValue: null }
+  ]
+});
+multiSeriesChart.chart.legendVisible = true;
+multiSeriesChart.chart.interaction = {
+  inspectable: true,
+  showStatistics: true,
+  showRangeSelector: true,
+  allowDataEditing: false,
+  rangeOptions: ["3M", "6M", "12M", "ALL"],
+  defaultRange: "3M"
+};
+validate(schema, makeEnvelope([multiSeriesChart]), "$multiSeriesChart");
+
+const nodeLabels = [
+  "User request", "Parse intent", "Validate inputs",
+  "Plan workflow", "Select data sources", "Build execution plan",
+  "Read calculator", "Read calendar", "Read saved plans",
+  "Calculate result", "Validate result", "Prepare preview",
+  "Compose response", "Persist action", "Return confirmation"
+];
+const groupLabels = [
+  ["Input", "User input and context"],
+  ["Planner", "Intent analysis and plan"],
+  ["Tools", "Trusted app data and calculation tools"],
+  ["Builder", "Validation and output preparation"],
+  ["Output", "Persisted result and user response"]
+];
+const largeDiagramBlock = {
+  id: "diagram-agent-flow-15",
+  type: "diagram",
+  title: "DexCalc agent execution flow",
+  fallbackText: "A 15-node agent workflow with five logical groups.",
+  diagram: {
+    label: "Agent execution",
+    highlight: "n12",
+    isSample: false,
+    layout: { direction: "LR", spacing: "comfortable", allowPanZoom: true, showMiniMap: true },
+    groups: groupLabels.map((group, index) => ({
+      id: "group-" + (index + 1), label: group[0], description: group[1],
+      tone: index === 3 ? "positive" : "neutral",
+      nodeIds: [0,1,2].map((offset) => "n" + (index * 3 + offset + 1))
+    })),
+    nodes: nodeLabels.map((label, index) => ({
+      id: "n" + (index + 1),
+      text: label,
+      description: "Stage " + (index + 1) + " of the request execution lifecycle.",
+      groupId: "group-" + (Math.floor(index / 3) + 1),
+      category: ["input","process","decision","process","tool","process","tool","tool","tool","process","decision","process","output","data","output"][index],
+      status: index < 10 ? "completed" : index === 10 || index === 11 ? "active" : "idle",
+      x: (index % 3) * 400 + 100,
+      y: Math.floor(index / 3) * 100 + 100,
+      icon: index === 0 ? "user" : index === 6 || index === 7 || index === 8 ? "calculator" : "other"
+    })),
+    edges: nodeLabels.slice(0, -1).map((_, index) => ({
+      from: "n" + (index + 1),
+      to: "n" + (index + 2),
+      label: index === 2 ? "Plan ready" : null,
+      directed: true,
+      relation: index === 2 ? "dependency" : "flow",
+      status: index < 10 ? "completed" : index === 10 ? "active" : "idle"
+    })).concat([{
+      from: "n3", to: "n4", label: "Inputs valid", directed: true, relation: "conditional", status: "completed"
+    }])
+  }
+};
+validate(schema, makeEnvelope([largeDiagramBlock]), "$largeDiagram");
+
+
 
 const materializedWebsite = structuredClone(website);
 materializedWebsite.website.files = [];
@@ -190,4 +267,66 @@ materializedFile.file.byteSize = 256;
 materializedFile.file.downloadExpiresInSeconds = 3600;
 validate(schema, makeEnvelope([materializedWebsite, materializedFile]), "$materialized");
 
+
+// Canonical Agent Block Spec Stage 3 blocks. Source payloads are validated before
+// artifact persistence; materialized payloads are validated after source is stripped.
+const canonicalWebsite = {
+  id: "website-1", type: "website", title: "NeuraFlow landing page",
+  fallbackText: "A responsive website preview.",
+  description: "Responsive product landing page.",
+  html: "<!doctype html><html><head><style>body{font-family:system-ui}</style></head><body><h1>NeuraFlow</h1></body></html>",
+  entryFile: "index.html",
+  files: [{ path: "styles/site.css", mime: "text/css", content: "body{margin:0}" }],
+  devices: ["phone", "tablet", "desktop"], height: null,
+  artifactId: null, previewUrl: null, downloadUrl: null,
+  fileCount: 0, byteSize: 0, downloadExpiresInSeconds: 0
+};
+const canonicalDownload = {
+  id: "download-1", type: "download", title: "HTML source", fallbackText: "Download the HTML file.",
+  name: "landing-page.html", mime: "text/html", size: "0 B",
+  content: "<!doctype html><html><body><h1>Hello</h1></body></html>",
+  url: null, artifactId: null, downloadUrl: null, byteSize: 0, downloadExpiresInSeconds: 0
+};
+const canonicalBundle = {
+  id: "bundle-1", type: "bundle", title: "Website project", fallbackText: "Download the source project.",
+  name: "website-project.zip", entry: "index.html",
+  files: [
+    { path: "index.html", mime: "text/html", size: "0 B", content: "<!doctype html><html><body><h1>Project</h1></body></html>" },
+    { path: "assets/site.css", mime: "text/css", size: "0 B", content: "body{margin:0}" },
+    { path: "scripts/app.js", mime: "application/javascript", size: "0 B", content: "document.title='Project'" }
+  ],
+  artifactId: null, previewUrl: null, downloadUrl: null,
+  fileCount: 0, byteSize: 0, downloadExpiresInSeconds: 0
+};
+validate(schema, makeEnvelope([canonicalWebsite, canonicalDownload, canonicalBundle]), "$canonicalStage3");
+
+const materializedWebsiteBlock = structuredClone(canonicalWebsite);
+materializedWebsiteBlock.html = "";
+materializedWebsiteBlock.files = [{ path: "styles/site.css", mime: "text/css", content: "" }];
+materializedWebsiteBlock.artifactId = "bde3e3b8-73e3-49a9-91d4-b7c26cc5f7d0";
+materializedWebsiteBlock.previewUrl = "https://dexcalculator-backend.vercel.app/api/v1/agent/artifacts/preview?artifactId=bde3e3b8-73e3-49a9-91d4-b7c26cc5f7d0&token=short-lived";
+materializedWebsiteBlock.downloadUrl = "https://storage.example/signed.zip";
+materializedWebsiteBlock.fileCount = 2;
+materializedWebsiteBlock.byteSize = 280;
+materializedWebsiteBlock.downloadExpiresInSeconds = 3600;
+
+const materializedDownloadBlock = structuredClone(canonicalDownload);
+materializedDownloadBlock.content = "";
+materializedDownloadBlock.size = "56 B";
+materializedDownloadBlock.artifactId = "c9bcf0eb-597b-461d-9a0d-ded865a54f9d";
+materializedDownloadBlock.downloadUrl = "https://storage.example/signed.html";
+materializedDownloadBlock.byteSize = 56;
+materializedDownloadBlock.downloadExpiresInSeconds = 3600;
+
+const materializedBundleBlock = structuredClone(canonicalBundle);
+materializedBundleBlock.files = canonicalBundle.files.map((item) => ({ ...item, content: "" }));
+materializedBundleBlock.artifactId = "f5f39e8d-ea0a-4626-884c-b4e0c9e17c53";
+materializedBundleBlock.previewUrl = "https://dexcalculator-backend.vercel.app/api/v1/agent/artifacts/preview?artifactId=f5f39e8d-ea0a-4626-884c-b4e0c9e17c53&token=short-lived";
+materializedBundleBlock.downloadUrl = "https://storage.example/signed-project.zip";
+materializedBundleBlock.fileCount = 3;
+materializedBundleBlock.byteSize = 320;
+materializedBundleBlock.downloadExpiresInSeconds = 3600;
+validate(schema, makeEnvelope([materializedWebsiteBlock, materializedDownloadBlock, materializedBundleBlock]), "$materializedStage3");
+
+console.log("Agent response contract validation passed: legacy artifacts, canonical website/download/bundle, charts and diagrams.");
 console.log("Agent response contract validation passed: website_preview and file_artifact input/materialized payloads.");

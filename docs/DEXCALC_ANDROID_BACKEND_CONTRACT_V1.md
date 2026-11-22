@@ -288,3 +288,69 @@ Generated `website_preview` and `file_artifact` response blocks are materialized
 - Website preview loads through `GET /api/v1/agent/artifacts/preview` using a short-lived signed capability token. The response has CSP and other security headers; it does not use a native JavaScript bridge.
 - The migration `20261119153000_create_private_agent_artifacts` must be applied once before artifact creation is enabled.
 - No public hosting/publishing of generated websites is provided by this stage.
+
+
+## 12. Canonical Stage 3 blocks and private bundle-file downloads
+
+New Android builds should use the Agent Block Spec's canonical response block names:
+
+- `website` — self-contained `html`, `entryFile`, optional companion `files[]`, device presets and private artifact metadata.
+- `download` — a single UTF-8 file body in `content`; the backend stores it and returns a signed download link.
+- `bundle` — `entry` plus `files[]` containing path, mime, size and source content; the backend creates an isolated HTML preview and a project ZIP.
+
+Legacy `website_preview` and `file_artifact` remain accepted and are not removed from the v1 response schema.
+
+### 12.1 Artifact materialization
+
+The backend materializes canonical blocks before persisting the assistant response:
+- Website: HTML and companion source are stored in the private bucket; the response contains an empty HTML field, a metadata-only file manifest, artifactId, previewUrl and ZIP downloadUrl.
+- Download: file contents are stored privately and removed from the response; the response contains artifactId, byteSize and temporary downloadUrl.
+- Bundle: source files are stored individually and as a ZIP; content is removed from the response while paths/MIME/sizes remain.
+
+The source contents sent by the model are transport-only. They must not be duplicated into persistent chat messages after successful materialization.
+
+### 12.2 Bundle file download endpoint
+
+`POST /api/v1/agent/artifacts/resolve-file`
+
+Headers: `Authorization: Bearer <Supabase user access token>`
+
+Request:
+```json
+{
+  "artifactId": "UUID",
+  "path": "styles/site.css"
+}
+```
+
+Response:
+```json
+{
+  "ok": true,
+  "artifactId": "UUID",
+  "path": "styles/site.css",
+  "fileName": "site.css",
+  "contentType": "text/css",
+  "byteSize": 1240,
+  "downloadUrl": "https://<short-lived-private-storage-url>",
+  "expiresInSeconds": 3600
+}
+```
+
+The endpoint checks authenticated ownership of both the parent artifact and requested relative path. Persist artifactId + relative path, never a signed URL. The client requests a fresh URL when needed.
+
+### 12.3 Storage migration
+
+Apply in this order:
+1. `20261119140016_create_private_agent_artifacts.sql` (existing base artifact table and private bucket).
+2. `20261122100000_expand_agent_artifact_files.sql` (10 MiB project-source limit and `agent_artifact_files` metadata table).
+
+The second migration is additive. It does not recreate or delete existing artifact objects or user data.
+
+### 12.4 Chart and diagram v2
+
+The current response schema already includes:
+- Chart interaction controls, range options, multiple numeric series, lineStyle, point markers and area fill.
+- Diagram groups, node categories/status/description, directed edges, semantic relations, layout direction/spacing, pan/zoom and minimap.
+
+Use the examples and acceptance criteria in `docs/DEXCALC_AI_STUDIO_VISUALS_AND_PREVIEW_V2.md`. Statistics such as High, Low, Average and Change are derived by Android from the visible numeric series, not invented by the model.
