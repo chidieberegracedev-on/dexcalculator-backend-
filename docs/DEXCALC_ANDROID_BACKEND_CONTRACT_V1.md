@@ -343,7 +343,7 @@ The endpoint checks authenticated ownership of both the parent artifact and requ
 
 Apply in this order:
 1. `20261119140016_create_private_agent_artifacts.sql` (existing base artifact table and private bucket).
-2. `20261122100000_expand_agent_artifact_files.sql` (10 MiB project-source limit and `agent_artifact_files` metadata table).
+2. `20261122191620_expand_agent_artifact_files.sql` (10 MiB project-source limit and `agent_artifact_files` metadata table).
 
 The second migration is additive. It does not recreate or delete existing artifact objects or user data.
 
