@@ -124,9 +124,9 @@ Migrations are versioned under `supabase/migrations/`. The current DexCalc proje
 - `20261118144038_atomic_agent_run_start`
 - `20261119140016_create_private_agent_artifacts`
 - `20261119140130_index_agent_artifacts_thread_id`
-- `20261122100000_expand_agent_artifact_files` (required for multi-file website bundles and per-file downloads)
+- `20261122191620_expand_agent_artifact_files` (required for multi-file website bundles and per-file downloads)
 
-Apply the artifact migrations in order: `20261119140016_create_private_agent_artifacts`, then `20261119140130_index_agent_artifacts_thread_id`, then `20261122100000_expand_agent_artifact_files`. The final migration creates the private `agent_artifact_files` table and raises the private artifact bucket/storage limits for multi-file bundles.
+Apply the artifact migrations in order: `20261119140016_create_private_agent_artifacts`, then `20261119140130_index_agent_artifacts_thread_id`, then `20261122191620_expand_agent_artifact_files`. The final migration creates the private `agent_artifact_files` table and raises the private artifact bucket/storage limits for multi-file bundles.
 
 Do not run a migration twice manually if Supabase already records its version. Check `supabase_migrations.schema_migrations` or the Supabase migration list first.
 
@@ -139,7 +139,7 @@ DexCalc AI can create private website previews and downloadable files:
 
 New AI responses use the Agent Block Spec's canonical `website`, `download` and `bundle` block types. Legacy `website_preview` and `file_artifact` remain accepted for existing Android clients. The backend materializes source into private HTML previews, ZIP projects and single-file downloads. Raw generated source is removed from persisted chat responses after successful storage. Android stores `artifactId`, not expiring URLs, and refreshes links on demand.
 
-Apply `20261119140016_create_private_agent_artifacts` before testing website/file artifacts. Apply `20261122100000_expand_agent_artifact_files` after it before testing multi-file bundles and individual source-file downloads. Check the Supabase migration history first; do not reapply recorded migrations.
+Apply `20261119140016_create_private_agent_artifacts` before testing website/file artifacts. Apply `20261122191620_expand_agent_artifact_files` after it before testing multi-file bundles and individual source-file downloads. Check the Supabase migration history first; do not reapply recorded migrations.
 
 
 ## Stage 3 and Stage 4 handoff
