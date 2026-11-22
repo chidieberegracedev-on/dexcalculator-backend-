@@ -124,6 +124,9 @@ Migrations are versioned under `supabase/migrations/`. The current DexCalc proje
 - `20261118144038_atomic_agent_run_start`
 - `20261119140016_create_private_agent_artifacts`
 - `20261119140130_index_agent_artifacts_thread_id`
+- `20261122100000_expand_agent_artifact_files` (required for multi-file website bundles and per-file downloads)
+
+Apply the artifact migrations in order: `20261119140016_create_private_agent_artifacts`, then `20261119140130_index_agent_artifacts_thread_id`, then `20261122100000_expand_agent_artifact_files`. The final migration creates the private `agent_artifact_files` table and raises the private artifact bucket/storage limits for multi-file bundles.
 
 Do not run a migration twice manually if Supabase already records its version. Check `supabase_migrations.schema_migrations` or the Supabase migration list first.
 
@@ -134,14 +137,14 @@ DexCalc AI can create private website previews and downloadable files:
 - `POST /api/v1/agent/artifacts/resolve` — refresh an authenticated user's preview/download links by artifact ID.
 - `GET /api/v1/agent/artifacts/preview` — serve an owner-bound, short-lived website preview with restrictive CSP headers.
 
-The agent runtime materializes `website_preview` blocks into a private HTML preview plus a ZIP source bundle, and `file_artifact` blocks into private downloadable files. Raw generated source is not retained in the chat message JSON. The app stores `artifactId`, not expiring URLs, and refreshes links on demand.
+New AI responses use the Agent Block Spec's canonical `website`, `download` and `bundle` block types. Legacy `website_preview` and `file_artifact` remain accepted for existing Android clients. The backend materializes source into private HTML previews, ZIP projects and single-file downloads. Raw generated source is removed from persisted chat responses after successful storage. Android stores `artifactId`, not expiring URLs, and refreshes links on demand.
 
-Apply `20261119153000_create_private_agent_artifacts` once in the DexCalc Supabase project before testing artifact creation. See `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` for the exact Stage 3 wire contract and Android WebView security requirements.
+Apply `20261119140016_create_private_agent_artifacts` before testing website/file artifacts. Apply `20261122100000_expand_agent_artifact_files` after it before testing multi-file bundles and individual source-file downloads. Check the Supabase migration history first; do not reapply recorded migrations.
 
 
 ## Stage 3 and Stage 4 handoff
 
-- `docs/DEXCALC_AI_STUDIO_STAGE_3_HANDOFF.md` — exact Android implementation instructions for website preview and downloadable artifact cards.
+- `docs/DEXCALC_AI_STUDIO_VISUALS_AND_PREVIEW_V2.md` — current Android implementation source of truth for expanded charts, diagrams, Claude-style website preview, canonical website/download/bundle blocks, and secure downloads. This supersedes the earlier Stage 3 handoff for new work.
 - `docs/DEXCALC_STAGE_4_INTEGRATION_REGRESSION_PLAN.md` — end-to-end release verification gate.
 - `npm run validate:agent-contract` — validates strict response schema structure and website/file artifact input + materialized payload examples.
 - `npm run build` now runs TypeScript typecheck and the response-contract validation.
@@ -149,9 +152,9 @@ Apply `20261119153000_create_private_agent_artifacts` once in the DexCalc Supaba
 
 ## Visual and website preview refinement
 
-The additive chart/diagram schema expansion and Android implementation handoff are documented in:
-- `docs/DEXCALC_ANDROID_VISUAL_ARTIFACT_REFINEMENT_HANDOFF.md` — chart inspection/range/statistics/data-editor behaviour, interactive graph layout and the polished website preview sheet.
-- `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` — updated machine-aligned chart and diagram fields, while retaining the existing `website_preview` / `file_artifact` backend types.
+The current additive chart/diagram and website-preview implementation is documented in:
+- `docs/DEXCALC_AI_STUDIO_VISUALS_AND_PREVIEW_V2.md` — current AI Studio implementation handoff and Claude-style preview requirements.
+- `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` — typed blocks and chart/diagram fields. New output uses `website`, `download` and `bundle`; legacy `website_preview` / `file_artifact` remain compatible.
 - `docs/DEXCALC_AGENT_RESPONSE_V1.schema.json` — strict structured-output contract.
 
-Run `npm run validate:agent-contract` to validate website/file artifact payloads and expanded chart/diagram fixtures. Existing website persistence, private preview and signed ZIP download endpoints are unchanged.
+Run `npm run validate:agent-contract` to validate legacy and canonical artifact payloads plus expanded chart/diagram fixtures. Backend artifact IDs remain persistent; signed preview/download URLs are short-lived and resolved again on demand.
