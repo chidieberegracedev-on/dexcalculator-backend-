@@ -327,9 +327,9 @@ async function persistFileArtifact(args: {
 }
 
 function formatArtifactSize(bytes: number): string {
-  if (bytes < 1024) return \`\${bytes} B\`;
-  if (bytes < 1024 * 1024) return \`\${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB\`;
-  return \`\${(bytes / (1024 * 1024)).toFixed(1)} MB\`;
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function artifactFallback(block: Record<string, unknown>, message: string): void {
@@ -486,7 +486,7 @@ export async function materializeAgentResponseArtifacts(args: {
     } catch {
       const label = type === "website" || type === "website_preview" ? "website preview"
         : type === "bundle" ? "project bundle" : "file download";
-      artifactFallback(raw, \`I prepared the \${label} source, but couldn't save its private artifact yet. Please try again.\`);
+      artifactFallback(raw, `I prepared the ${label} source, but couldn't save its private artifact yet. Please try again.`);
     }
   }
 }
@@ -550,13 +550,13 @@ export async function loadAgentArtifactPreview(
   html = html.replace(/<base\b[^>]*>/gi, "")
     .replace(/<meta\s+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, "");
   const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-  const meta = \`<meta http-equiv="Content-Security-Policy" content="\${policy}">\`;
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
   if (!/<html[\s>]/i.test(html)) {
-    html = \`<!doctype html><html><head><meta charset="utf-8">\${meta}</head><body>\${html}</body></html>\`;
+    html = `<!doctype html><html><head><meta charset="utf-8">${meta}</head><body>${html}</body></html>`;
   } else if (/<head[\s>]/i.test(html)) {
     html = html.replace(/<head([^>]*)>/i, (tag) => tag + meta);
   } else {
-    html = html.replace(/<html([^>]*)>/i, (tag) => tag + \`<head>\${meta}</head>\`);
+    html = html.replace(/<html([^>]*)>/i, (tag) => tag + `<head>${meta}</head>`);
   }
   return html;
 }
