@@ -30,7 +30,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(200).json({ ok: true, artifactId: body.artifactId, path: relativePath, ...file });
   } catch (error) {
     const code = error instanceof Error ? error.message : "ARTIFACT_FILE_RESOLVE_FAILED";
-    const status = code === "ARTIFACT_NOT_FOUND" || code === "ARTIFACT_FILE_NOT_FOUND" ? 404 : 502;
+    const status = code === "ARTIFACT_PATH_INVALID" ? 400
+      : code === "ARTIFACT_NOT_FOUND" || code === "ARTIFACT_FILE_NOT_FOUND" ? 404 : 502;
     sendError(res, status, code, "The requested project file could not be resolved for this account.");
   }
 }
