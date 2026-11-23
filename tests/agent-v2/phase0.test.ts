@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   buildDeviceContextInput,
+  canUseParallelAndroidTools,
   getPhase0OutputTokenLimit,
   inferPhase0Route,
   resolveAvailableToolIds,
@@ -38,6 +39,12 @@ test("tool router: missing availableToolIds fails closed to read-only IDs", () =
   assert.ok(!allowed.includes("calc.save"));
   assert.ok(!allowed.includes("plan.create"));
   assert.ok(!allowed.includes("plan.delete"));
+});
+
+test("tool router: parallel tool calls are restricted to read-only allowlists", () => {
+  assert.equal(canUseParallelAndroidTools(["calc.run", "app.search"]), true);
+  assert.equal(canUseParallelAndroidTools(["calc.run", "plan.create"]), false);
+  assert.equal(canUseParallelAndroidTools([]), false);
 });
 
 test("tool router: an explicit empty tool list means no tools", () => {
