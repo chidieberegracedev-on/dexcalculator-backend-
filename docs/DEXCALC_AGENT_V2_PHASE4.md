@@ -26,7 +26,7 @@ When `AGENT_V2=true`, and only when the user has enabled memory and the current 
 - The worker rechecks consent and incognito state before and after the model call.
 - The extractor only receives the user's saved message, not assistant-generated claims. A deterministic memory-signal check skips greetings and ordinary questions before any model call. It uses the configured fast model for eligible statements and records provider usage.
 - Only allowlisted kinds and candidates with confidence >= 0.85 are applied.
-- Updates preserve the previous value in memory history. Forget requests are accepted only when the user explicitly asks to forget/remove the memory.
+- Updates preserve the previous value in memory history. Forget requests are accepted only when the user explicitly asks to forget/remove the memory. User-summary invalidation creates a new version marker and preserves older summary versions for export/review; the invalidated summary is never injected.
 - The user summary is refreshed after ten new facts or after a seven-day interval. Summaries use only stored memories and are capped to about 200 tokens.
 
 ### Privacy safeguards
@@ -55,7 +55,7 @@ All routes require the existing authenticated DexCalc bearer token and return `C
 ### Write operations
 
 - `POST /api/v1/agent/memory` with `{ "action": "set_enabled", "enabled": true, "consentAccepted": true }` — turn memory on with explicit consent. Set `enabled: false` to pause.
-- `POST` with `{ "action": "set_incognito", "threadId": "...", "incognito": true }` — update a thread's memory isolation.
+- `POST` with `{ "action": "set_incognito", "threadId": "...", "incognito": true }` — update a thread's memory isolation. The chat start request also accepts an additive `incognito` boolean so a new thread can be incognito before its first turn.
 - `POST` with `{ "action": "save", "kind": "preference", "key": "...", "value": "..." }` — user-initiated memory save.
 - `POST` with `{ "action": "update", "memoryId": "...", "patch": { "value": "..." } }` — edit key/value/kind/pin.
 - `POST` with `{ "action": "delete", "memoryId": "..." }` — soft-delete a memory; it is excluded from all future prompts.

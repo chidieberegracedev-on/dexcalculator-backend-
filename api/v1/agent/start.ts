@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
-import { loadAgentMemoryContext } from "../../../src/server/agent-memory.js";
+import { loadAgentMemoryContext, setThreadIncognito } from "../../../src/server/agent-memory.js";
 import {
   buildAgentAttachmentContext,
   processAgentAttachmentExtraction,
@@ -112,6 +112,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  if (body.incognito !== undefined && typeof body.incognito !== "boolean") {
+    sendError(res, 400, "INVALID_INCOGNITO_REQUEST", "incognito must be a boolean.");
+    return;
+  }
+
   const rawClientMessageId = body.clientMessageId
     ?? (typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"] : null);
   const clientMessageId = typeof rawClientMessageId === "string" ? rawClientMessageId.trim() : null;
@@ -131,6 +136,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (!thread) {
       sendError(res, 404, "THREAD_NOT_FOUND", "The requested conversation was not found.");
       return;
+    }
+
+    // Apply incognito before the first model call, including for a new thread.
+    if (typeof body.incognito === "boolean") {
+      await setThreadIncognito(context.db, {
+        userId: context.user.id,
+        threadId: thread.id,
+        incognito: body.incognito,
+      });
     }
 
     const attachments = await resolveAgentAttachments(context.db, {

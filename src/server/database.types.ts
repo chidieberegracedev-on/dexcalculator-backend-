@@ -199,6 +199,7 @@ export type Database = {
           covers_to_message: string | null
           created_at: string
           id: string
+          invalidated: boolean
           kind: string
           thread_id: string | null
           token_count: number | null
@@ -210,6 +211,7 @@ export type Database = {
           covers_to_message?: string | null
           created_at?: string
           id?: string
+          invalidated?: boolean
           kind: string
           thread_id?: string | null
           token_count?: number | null
@@ -221,6 +223,7 @@ export type Database = {
           covers_to_message?: string | null
           created_at?: string
           id?: string
+          invalidated?: boolean
           kind?: string
           thread_id?: string | null
           token_count?: number | null
@@ -338,6 +341,151 @@ export type Database = {
         Relationships: []
       }
     }
+      agent_memory_settings: {
+        Row: {
+          consent_version: string | null
+          consented_at: string | null
+          enabled: boolean
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          consent_version?: string | null
+          consented_at?: string | null
+          enabled?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          consent_version?: string | null
+          consented_at?: string | null
+          enabled?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      agent_memories: {
+        Row: {
+          confidence: number
+          created_at: string
+          deleted_at: string | null
+          evidence_message_id: string | null
+          id: string
+          key: string
+          kind: string
+          last_used_at: string | null
+          pinned: boolean
+          search_vector: string
+          source_type: string
+          updated_at: string
+          user_id: string
+          value: string
+        }
+        Insert: {
+          confidence?: number
+          created_at?: string
+          deleted_at?: string | null
+          evidence_message_id?: string | null
+          id?: string
+          key: string
+          kind: string
+          last_used_at?: string | null
+          pinned?: boolean
+          source_type?: string
+          updated_at?: string
+          user_id: string
+          value: string
+        }
+        Update: {
+          confidence?: number
+          created_at?: string
+          deleted_at?: string | null
+          evidence_message_id?: string | null
+          id?: string
+          key?: string
+          kind?: string
+          last_used_at?: string | null
+          pinned?: boolean
+          source_type?: string
+          updated_at?: string
+          user_id?: string
+          value?: string
+        }
+        Relationships: []
+      }
+      agent_memory_history: {
+        Row: {
+          action: string
+          changed_at: string
+          id: string
+          memory_id: string
+          new_value: string | null
+          old_value: string | null
+          user_id: string
+        }
+        Insert: {
+          action: string
+          changed_at?: string
+          id?: string
+          memory_id: string
+          new_value?: string | null
+          old_value?: string | null
+          user_id: string
+        }
+        Update: {
+          action?: string
+          changed_at?: string
+          id?: string
+          memory_id?: string
+          new_value?: string | null
+          old_value?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      agent_memory_jobs: {
+        Row: {
+          attempts: number
+          created_at: string
+          error_code: string | null
+          finished_at: string | null
+          operations_count: number
+          run_id: string
+          started_at: string | null
+          status: string
+          thread_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          error_code?: string | null
+          finished_at?: string | null
+          operations_count?: number
+          run_id: string
+          started_at?: string | null
+          status?: string
+          thread_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          error_code?: string | null
+          finished_at?: string | null
+          operations_count?: number
+          run_id?: string
+          started_at?: string | null
+          status?: string
+          thread_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     Views: {
       [_ in never]: never
     }

@@ -65,7 +65,23 @@ test("Phase 4 only deletes memories after an explicit forget request", () => {
   }), true);
 });
 
-test("Phase 4 user summary refreshes after ten new facts or one week", () => {
+test("Phase 4 allows an explicit forget request to delete financial context", () => {
+  assert.equal(canStoreMemoryCandidate({
+    kind: "financial_context",
+    key: "savings target",
+    value: "",
+    confidence: 0.95,
+    action: "delete",
+    userMessage: "Please forget my savings target.",
+  }), true);
+});
+
+test("Phase 4 user summary refreshes after ten new facts, one week, or invalidation", () => {
+  assert.equal(shouldRefreshUserMemorySummary({
+    activeMemoryCount: 2, newMemoriesSinceSummary: 0, lastSummaryAt: "2026-11-22T10:00:00Z",
+    summaryInvalidated: true,
+    now: Date.parse("2026-11-23T10:00:00Z"),
+  }), true);
   assert.equal(shouldRefreshUserMemorySummary({
     activeMemoryCount: 12, newMemoriesSinceSummary: 10, lastSummaryAt: "2026-11-22T10:00:00Z",
     now: Date.parse("2026-11-23T10:00:00Z"),
@@ -86,11 +102,13 @@ test("Phase 4 summary is not generated for an empty memory collection", () => {
   }), false);
 });
 
-test("Phase 4 skips model extraction for ordinary chat without a memory signal", () => {
+test("Phase 4 skips ordinary chat and detects user-stated memories", () => {
   assert.equal(hasMemorySignal("Hello, how are you today?"), false);
   assert.equal(hasMemorySignal("What is compound interest?"), false);
   assert.equal(hasMemorySignal("I prefer short answers."), true);
+  assert.equal(hasMemorySignal("I am based in Lagos."), true);
   assert.equal(hasMemorySignal("Please remember my business is called Northstar Prints."), true);
+  assert.equal(hasMemorySignal("I am a software engineer."), true);
 });
 
 test("Phase 4 rejects religious, political, sexual-orientation and health facts", () => {
