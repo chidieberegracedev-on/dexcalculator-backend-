@@ -701,18 +701,29 @@ export async function setUserMemoryEnabled(
   args: { userId: string; enabled: boolean; consentAccepted?: boolean },
 ): Promise<Row> {
   if (args.enabled && !args.consentAccepted) throw new Error("MEMORY_CONSENT_REQUIRED");
-  const values = args.enabled
+  const now = new Date().toISOString();
+  const values: {
+    user_id: string;
+    enabled: boolean;
+    consent_version: string | null;
+    consented_at: string | null;
+    updated_at: string;
+  } = args.enabled
     ? {
         user_id: args.userId,
         enabled: true,
         consent_version: MEMORY_CONSENT_VERSION,
-        consented_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        consented_at: now,
+        updated_at: now,
       }
     : {
         user_id: args.userId,
         enabled: false,
-        updated_at: new Date().toISOString(),
+        // Keep the original consent record so re-enabling does not rewrite
+        // history; enabled=false still pauses all memory reads and writes.
+        consent_version: null,
+        consented_at: null,
+        updated_at: now,
       };
   const { data, error } = await db.from("agent_memory_settings")
     .upsert(values, { onConflict: "user_id" })
@@ -830,12 +841,14 @@ export async function updateUserMemory(
   for (const field of allowed) if (args.patch[field] !== undefined) patch[field] = args.patch[field];
   if (Object.keys(patch).length === 0) throw new Error("MEMORY_UPDATE_EMPTY");
   if (typeof patch.key === "string") {
-    patch.key = normalizeKey(patch.key);
-    if (!patch.key || containsSensitiveMemoryContent(patch.key)) throw new Error("MEMORY_VALUE_INVALID");
+    const normalizedKey = normalizeKey(patch.key);
+    patch.key = normalizedKey;
+    if (!normalizedKey || containsSensitiveMemoryContent(normalizedKey)) throw new Error("MEMORY_VALUE_INVALID");
   }
   if (typeof patch.value === "string") {
-    patch.value = normalizeValue(patch.value);
-    if (!patch.value || containsSensitiveMemoryContent(patch.value)) throw new Error("MEMORY_SENSITIVE_CONTENT_REJECTED");
+    const normalizedValue = normalizeValue(patch.value);
+    patch.value = normalizedValue;
+    if (!normalizedValue || containsSensitiveMemoryContent(normalizedValue)) throw new Error("MEMORY_SENSITIVE_CONTENT_REJECTED");
   }
   if (patch.kind !== undefined && !MEMORY_KINDS.includes(String(patch.kind) as MemoryKind)) {
     throw new Error("MEMORY_KIND_NOT_ALLOWED");
