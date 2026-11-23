@@ -259,6 +259,7 @@ function shouldUseBackgroundMode(args: {
 export async function createOpenAIResponse(args: {
   message?: string;
   attachments?: AgentAttachmentInput[];
+  attachmentContextPresent?: boolean;
   clientContext?: unknown;
   previousResponseId?: string;
   functionResults?: Array<Record<string, unknown>>;
@@ -286,7 +287,7 @@ export async function createOpenAIResponse(args: {
     if (!routePlan) {
       const inferred = inferAgentRoute({
         message: args.message,
-        hasAttachments: (args.attachments?.length ?? 0) > 0,
+        hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
         hasToolResults: (args.functionResults?.length ?? 0) > 0,
       });
       let route = inferred.route;
