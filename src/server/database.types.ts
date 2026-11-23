@@ -193,6 +193,51 @@ export type Database = {
         }
         Relationships: []
       }
+      agent_usage_events: {
+        Row: {
+          cached_input_tokens: number
+          component: string
+          created_at: string
+          id: string
+          input_tokens: number
+          model: string | null
+          output_tokens: number
+          provider_response_id: string | null
+          response_status: string
+          run_id: string
+          total_tokens: number
+          user_id: string
+        }
+        Insert: {
+          cached_input_tokens?: number
+          component: string
+          created_at?: string
+          id?: string
+          input_tokens?: number
+          model?: string | null
+          output_tokens?: number
+          provider_response_id?: string | null
+          response_status?: string
+          run_id: string
+          total_tokens?: number
+          user_id: string
+        }
+        Update: {
+          cached_input_tokens?: number
+          component?: string
+          created_at?: string
+          id?: string
+          input_tokens?: number
+          model?: string | null
+          output_tokens?: number
+          provider_response_id?: string | null
+          response_status?: string
+          run_id?: string
+          total_tokens?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
       agent_usage: {
         Row: {
           estimated_cost_usd: number

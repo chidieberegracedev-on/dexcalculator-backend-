@@ -156,6 +156,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       attachments,
       clientContext: body.clientContext,
       previousResponseId: previousInteractionId ?? undefined,
+      usageContext: {
+        db: context.db,
+        runId,
+        userId: context.user.id,
+        component: "primary",
+      },
     });
 
     const result = await processInteraction({
@@ -165,6 +171,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       threadId: thread.id,
       userId: context.user.id,
       clientContext: body.clientContext,
+      usageComponent: "primary",
     });
 
     res.setHeader("Cache-Control", "private, no-store");
