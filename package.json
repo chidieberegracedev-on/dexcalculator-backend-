@@ -8,10 +8,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && npm run validate:agent-contract && npm run test:agent-v2",
+    "build": "npm run typecheck && npm run validate:agent-contract && npm run test:agent-v2 && npm run eval:agent-v2",
     "validate:agent-contract": "node scripts/validate-agent-contract.mjs",
     "test:agent-v2": "tsx --test tests/agent-v2/*.test.ts",
-    "eval:agent-v2": "tsx --test tests/agent-v2/*.test.ts"
+    "eval:agent-v2": "tsx scripts/run-agent-v2-evals.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.0",
