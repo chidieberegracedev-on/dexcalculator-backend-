@@ -148,7 +148,7 @@ export function inferAgentRoute(args: {
   if (/\b(remind|reminder|schedule|calendar|event|appointment|due date)\b/.test(text)) return { route: "schedule", confidence: "high" };
   if (/\b(plan|financial plan|savings goals?|milestones?|checklists?|action plan|budget plan|budgeting)\b|\bbudget\b/.test(text)) return { route: "plan", confidence: "high" };
   if (/\b(open|launch|navigate to|go to)\b.*\b(calculator|app|settings|screen)\b/.test(text)
-    || /\b(settings|navigate|open app|change theme|change currency|change tax country|search my)\b/.test(text)) {
+    || /\b(settings|navigate|open app|change (?:my )?(?:default )?(?:theme|currency|tax country)|set (?:my )?(?:default )?(?:theme|currency|tax country)|search my)\b/.test(text)) {
     return { route: "app", confidence: "high" };
   }
   if (/\b(calculate|calculation|compute|interest|loan|tax|margin|break even|percentage|convert|amortization)\b/.test(text)

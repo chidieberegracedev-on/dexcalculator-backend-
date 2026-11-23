@@ -26,6 +26,7 @@ test("router: each blueprint request type selects its expected route", () => {
     ["Show the revenue as a chart", "visual"],
     ["Build a website for my store", "build"],
     ["Open the tax calculator", "app"],
+    ["Change my default currency", "app"],
   ];
   for (const [message, expected] of cases) {
     assert.equal(inferAgentRoute({ message }).route, expected, message);
