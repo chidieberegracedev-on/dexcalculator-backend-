@@ -233,7 +233,9 @@ export async function loadAgentMemoryContext(
     value: String(row.value).slice(0, 160),
   }));
   const memories = [...compactCoreRows, ...compactRelevant];
-  if (memories.length === 0 && !isRecord(userSummary?.content)) {
+  // A summary is only valid while at least one underlying memory remains.
+  // This prevents a stale user summary from reviving facts after delete-all.
+  if (memories.length === 0) {
     return { input: [], memoryCount: 0, enabled: true, incognito: false };
   }
 
@@ -858,7 +860,9 @@ export async function deleteUserMemory(
 export async function deleteAllUserMemories(db: SupabaseClient, userId: string): Promise<void> {
   const { error } = await db.from("agent_memories").delete().eq("user_id", userId);
   if (error) throw new Error("AGENT_MEMORY_DELETE_ALL_FAILED");
-  await db.from("agent_summaries").delete().eq("user_id", userId).eq("kind", "user").is("thread_id", null);
+  const { error: summaryError } = await db.from("agent_summaries")
+    .delete().eq("user_id", userId).eq("kind", "user").is("thread_id", null);
+  if (summaryError) throw new Error("AGENT_MEMORY_DELETE_ALL_SUMMARIES_FAILED");
 }
 
 export async function getUserMemorySettings(
