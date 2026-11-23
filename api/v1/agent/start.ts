@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
+import { loadAgentMemoryContext } from "../../../src/server/agent-memory.js";
 import {
   buildAgentAttachmentContext,
   processAgentAttachmentExtraction,
@@ -171,6 +172,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         }));
       }
     }
+    const memoryContext = serverConfig.agentV2Enabled
+      ? await loadAgentMemoryContext(context.db, {
+          userId: context.user.id,
+          threadId: thread.id,
+          query: message,
+        })
+      : null;
     const threadContext = serverConfig.agentV2Enabled
       ? await loadThreadContext(context.db, context.user.id, thread.id, begun.runId)
       : null;
@@ -182,6 +190,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         })
       : null;
     const conversationInput = [
+      ...(memoryContext?.input ?? []),
       ...(threadContext?.input ?? []),
       ...(attachmentContext?.input ?? []),
     ];
@@ -202,11 +211,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         recentMessageCount: threadContext.recentMessageIds.length,
         attachmentManifestCount: attachmentContext?.manifestCount ?? 0,
         retrievedAttachmentChunkCount: attachmentContext?.retrievedChunkCount ?? 0,
+        memoryCount: memoryContext?.memoryCount ?? 0,
       } : attachmentContext ? {
         estimatedTokens: 0,
         recentMessageCount: 0,
         attachmentManifestCount: attachmentContext.manifestCount,
         retrievedAttachmentChunkCount: attachmentContext.retrievedChunkCount,
+        memoryCount: memoryContext?.memoryCount ?? 0,
+      } : memoryContext ? {
+        estimatedTokens: 0,
+        recentMessageCount: 0,
+        attachmentManifestCount: 0,
+        retrievedAttachmentChunkCount: 0,
+        memoryCount: memoryContext.memoryCount,
       } : undefined,
       usageContext: {
         db: context.db,
