@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { inferPhase0Route, getPhase0OutputTokenLimit } from "../src/server/agent-v2.js";
+import { inferAgentRoute, createAgentRoutePlan } from "../src/server/agent-routing.js";
 
 interface EvalCase {
   id: string;
@@ -10,20 +11,29 @@ interface EvalCase {
   expectedRoute: string;
 }
 
-const path = resolve(process.cwd(), "evals/phase0.json");
-const cases = JSON.parse(readFileSync(path, "utf8")) as EvalCase[];
-assert.ok(cases.length >= 12, "Phase 0 eval suite must contain at least 12 cases");
-
-const results = cases.map((item) => {
-  const route = inferPhase0Route({
+const phase0 = JSON.parse(readFileSync(resolve(process.cwd(), "evals/phase0.json"), "utf8")) as EvalCase[];
+assert.ok(phase0.length >= 12, "Phase 0 eval suite must contain at least 12 cases");
+for (const item of phase0) {
+  assert.equal(inferPhase0Route({
     message: item.message,
     hasAttachments: item.hasAttachments,
+  }), item.expectedRoute, `Phase 0 route mismatch: ${item.id}`);
+  assert.ok(getPhase0OutputTokenLimit({
+    message: item.message,
+    hasAttachments: item.hasAttachments,
+  }) > 0);
+}
+
+const phase1 = JSON.parse(readFileSync(resolve(process.cwd(), "evals/phase1.json"), "utf8")) as EvalCase[];
+assert.ok(phase1.length >= 24, "Phase 1 eval suite must contain at least 24 cases");
+for (const item of phase1) {
+  const inferred = inferAgentRoute({ message: item.message, hasAttachments: item.hasAttachments });
+  assert.equal(inferred.route, item.expectedRoute, `Phase 1 route mismatch: ${item.id}`);
+  const plan = createAgentRoutePlan({
+    route: inferred.route, message: item.message, availableToolIds: [], confidence: inferred.confidence,
   });
-  assert.equal(route, item.expectedRoute, `route mismatch for eval ${item.id}`);
-  return { id: item.id, route, outputBudget: getPhase0OutputTokenLimit({
-    message: item.message,
-    hasAttachments: item.hasAttachments,
-  }) };
-});
+  assert.ok(plan.allowedBlockTypes.includes("partial_result"));
+  assert.ok(plan.allowedBlockTypes.includes("error_card"));
+}
 
-process.stdout.write(`Phase 0 evals passed: ${results.length} cases\\n`);
+process.stdout.write(`Agent V2 evals passed: Phase 0 ${phase0.length}; Phase 1 ${phase1.length}\\n`);

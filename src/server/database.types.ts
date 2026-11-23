@@ -127,10 +127,14 @@ export type Database = {
           completed_at: string | null
           error: Json | null
           id: string
+          model: string | null
           response: Json | null
+          route: string | null
+          skills: string[]
           started_at: string
           status: string
           thread_id: string
+          tools: string[]
           updated_at: string
           user_id: string
         }
@@ -138,10 +142,14 @@ export type Database = {
           completed_at?: string | null
           error?: Json | null
           id?: string
+          model?: string | null
           response?: Json | null
+          route?: string | null
+          skills?: string[]
           started_at?: string
           status?: string
           thread_id: string
+          tools?: string[]
           updated_at?: string
           user_id: string
         }
@@ -149,10 +157,14 @@ export type Database = {
           completed_at?: string | null
           error?: Json | null
           id?: string
+          model?: string | null
           response?: Json | null
+          route?: string | null
+          skills?: string[]
           started_at?: string
           status?: string
           thread_id?: string
+          tools?: string[]
           updated_at?: string
           user_id?: string
         }
