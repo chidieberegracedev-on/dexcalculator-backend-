@@ -151,7 +151,7 @@ export function inferAgentRoute(args: {
     || /\b(settings|navigate|open app|change (?:my )?(?:default )?(?:theme|currency|tax country)|set (?:my )?(?:default )?(?:theme|currency|tax country)|search my)\b/.test(text)) {
     return { route: "app", confidence: "high" };
   }
-  if (/\b(calculate|calculation|compute|interest|loan|tax|margin|break even|percentage|convert|amortization)\b/.test(text)
+  if (/\b(calculate|calculation|compute|recalculate|recalculation|interest|loan|tax|margin|break even|percentage|convert|amortization)\b/.test(text)
     || /(?:₦|\$|€|£)\s?\d|\d+(?:\.\d+)?\s?%/.test(text)) return { route: "calc", confidence: "high" };
 
   if (/\b(summarize|summarise)\b.*\b(document|file|attachment|pdf|spreadsheet)\b/.test(text)
