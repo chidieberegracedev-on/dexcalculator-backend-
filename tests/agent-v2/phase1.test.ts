@@ -20,6 +20,7 @@ test("router: each blueprint request type selects its expected route", () => {
     ["Hello there", "chat"],
     ["Calculate compound interest", "calc"],
     ["Create a financial plan", "plan"],
+    ["Create milestones for my debt payoff", "plan"],
     ["Remind me tomorrow", "schedule"],
     ["Summarize this uploaded document", "document"],
     ["Show the revenue as a chart", "visual"],
