@@ -58,6 +58,7 @@ Implement one Compose renderer for every type below. These are the supported can
 | `citation` | `AgentCitationBlock` | `citation{text,sources[]}` |
 | `metrics` | `AgentMetricsBlock` | `metrics[]` |
 | `chart` | `AgentChartBlock` | `chart{chartType,series[]}` |
+| `interactive_calculator` | `AgentInteractiveCalculatorBlock` | `calculator{calculatorId,inputs[],result}` |
 | `diagram` | `AgentDiagramBlock` | `diagram{nodes,edges,highlight}` |
 | `options` | `AgentOptionsCard` | `options{question,select,choices,submitLabel}` |
 | `draft` | `AgentDraftCard` | `draft{kind,recipient,variants[]}` |
@@ -96,13 +97,14 @@ Approval cards do **not** come from model-generated `blocks[]`. Render only trus
 
 - Do not render a plan, schedule, calculation or checklist as successfully persisted until its real Android tool result and IDs are returned.
 - Chart values must be numeric and derived from actual inputs/calculations or trusted data. Mark illustrative values as sample.
+- Interactive calculator widgets must use allowlisted local calculator IDs and registered input/output keys. Android recomputes values with its deterministic calculator engine; never execute model formulas or JavaScript.
 - Citation and image URLs must be real and must pass the renderer's URL validation.
 - Any local state change must be confirmed by the underlying repository before showing success.
 - If an optional field is missing or malformed, degrade gracefully rather than crashing.
 
 ## 6. Acceptance checks
 
-1. Verify every canonical type above has a renderer and fixture.
+1. Verify every canonical type above has a renderer and fixture, including `interactive_calculator` with a supported local calculator ID.
 2. Verify one mixed answer can combine prose, headings, lists, metrics, charts and cards.
 3. Verify a simple greeting remains a single natural paragraph.
 4. Verify unknown types do not break later blocks.
