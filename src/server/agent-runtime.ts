@@ -354,8 +354,15 @@ export async function createOpenAIResponse(args: {
   return retryResponse;
 }
 
-export async function getOpenAIResponse(id: string): Promise<OpenAIResponse> {
-  return openAIRequest(`/${encodeURIComponent(id)}`, { method: "GET" });
+export async function getOpenAIResponse(
+  id: string,
+  usageContext?: AgentUsageContext,
+): Promise<OpenAIResponse> {
+  const response = await openAIRequest(`/${encodeURIComponent(id)}`, { method: "GET" });
+  if (serverConfig.agentV2Enabled && usageContext) {
+    await recordAgentUsage(usageContext, response);
+  }
+  return response;
 }
 
 export async function cancelOpenAIResponse(id: string): Promise<void> {
