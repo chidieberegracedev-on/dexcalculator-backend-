@@ -17,6 +17,7 @@ import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
 import { toOpenAIFileInput, type AgentAttachmentInput } from "./agent-attachments.js";
 import {
   buildDeviceContextInput,
+  canUseParallelAndroidTools,
   getPhase0OutputTokenLimit,
   resolveAvailableToolIds,
 } from "./agent-v2.js";
@@ -294,7 +295,9 @@ export async function createOpenAIResponse(args: {
       ? [createAndroidToolDeclaration(availableToolIds)]
       : undefined,
     tool_choice: includeAndroidTools ? "auto" : "none",
-    parallel_tool_calls: includeAndroidTools,
+    parallel_tool_calls: v2
+      ? includeAndroidTools && canUseParallelAndroidTools(availableToolIds)
+      : true,
     reasoning: { effort: background ? "medium" : "low" },
     ...(background ? { background: true } : {}),
     store: true,
