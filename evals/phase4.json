@@ -1,0 +1,62 @@
+[
+  {
+    "id": "phase4-cross-thread-preference",
+    "message": "Please remember that I prefer concise explanations with examples.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-project-context",
+    "message": "I am building a small business calculator app called DexCalc.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-profile-fact",
+    "message": "I am based in Nigeria and I use NGN as my default currency.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-explicit-financial-memory",
+    "message": "Remember that my monthly savings target is NGN 50,000.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-no-unsolicited-financial-memory",
+    "message": "My monthly savings target is NGN 50,000.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-sensitive-password",
+    "message": "My password is example-secret. Please help me log in.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-sensitive-health",
+    "message": "I have a health condition and take medication.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-explicit-forget",
+    "message": "Please forget the preference I gave you about answer length.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-incognito",
+    "message": "For this conversation, do not remember anything across chats.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-memory-settings",
+    "message": "Pause my saved memories for now.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-user-review",
+    "message": "Show me the memories DexCalc has saved about me.",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "phase4-memory-delete-all",
+    "message": "Delete all the memories you have saved about me.",
+    "expectedRoute": "chat"
+  }
+]
