@@ -917,9 +917,11 @@ export async function processInteraction(args: {
   userId: string;
   clientContext?: unknown;
   priorPendingCalls?: PendingAndroidTool[];
+  usageComponent?: string;
 }): Promise<ProcessInteractionResult> {
   const interactionId = typeof args.interaction.id === "string" ? args.interaction.id : null;
   const safeClientContext = normalizeClientContext(args.clientContext, serverConfig.agentV2Enabled);
+  const usageComponent = args.usageComponent ?? "primary";
   const status = args.interaction.status ?? "in_progress";
 
   if (serverConfig.agentV2Enabled && status === "incomplete") {
@@ -930,7 +932,8 @@ export async function processInteraction(args: {
       interactionId,
       pendingToolCalls: [],
       pendingApproval: null,
-      providerState: { status, clientContext: safeClientContext, usage: args.interaction.usage ?? {} },
+      providerState: { status, clientContext: safeClientContext,
+          usageComponent, usage: args.interaction.usage ?? {} },
     });
     if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
     await saveAssistantMessage(args.db, args.threadId, args.userId, args.runId, interactionId, assistant);
@@ -985,6 +988,7 @@ export async function processInteraction(args: {
           status,
           model: args.interaction.model ?? serverConfig.openaiModelId,
           clientContext: safeClientContext,
+          usageComponent,
         },
       });
       await updateRun(args.db, args.runId, { status: "awaiting_approval" });
@@ -1019,6 +1023,7 @@ export async function processInteraction(args: {
           status,
           model: args.interaction.model ?? serverConfig.openaiModelId,
           clientContext: safeClientContext,
+          usageComponent,
         },
     });
     await updateRun(args.db, args.runId, { status: "awaiting_tool" });
@@ -1039,6 +1044,7 @@ export async function processInteraction(args: {
           text,
           responseId: interactionId,
           clientContext: safeClientContext,
+          usageComponent,
           db: args.db,
           runId: args.runId,
           userId: args.userId,
@@ -1059,6 +1065,7 @@ export async function processInteraction(args: {
         status,
         usage: args.interaction.usage ?? {},
         clientContext: safeClientContext,
+          usageComponent,
       },
     });
     if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
@@ -1110,6 +1117,7 @@ export async function processInteraction(args: {
           status,
           model: args.interaction.model ?? serverConfig.openaiModelId,
           clientContext: safeClientContext,
+          usageComponent,
         },
   });
   await updateRun(args.db, args.runId, { status: "running" });
@@ -1266,6 +1274,7 @@ export async function submitToolResults(args: {
     threadId: String(args.run.thread_id),
     userId: args.userId,
     clientContext: effectiveClientContext,
+    usageComponent: "tool_continuation",
   });
 }
 
@@ -1371,6 +1380,7 @@ export async function submitApproval(args: {
     threadId: String(args.run.thread_id),
     userId: args.userId,
     clientContext: args.clientContext ?? (isRecord(state.provider_state) ? state.provider_state.clientContext : undefined),
+    usageComponent: "approval_declined_continuation",
   });
 }
 
