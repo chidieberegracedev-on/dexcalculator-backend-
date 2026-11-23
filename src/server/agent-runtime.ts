@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { serverConfig } from "./config.js";
 import { createSupabaseAdminClient } from "./supabase-admin.js";
 import { materializeAgentResponseArtifacts } from "./agent-artifacts.js";
@@ -22,6 +23,7 @@ import {
 } from "./agent-v2.js";
 import { validateAgentResponse } from "./agent-response-validator.js";
 import { recordAgentUsage, type AgentUsageContext } from "./agent-usage.js";
+import { enqueueAgentMemoryExtraction, processAgentMemoryExtraction } from "./agent-memory.js";
 import { buildAgentV2Instructions } from "./agent-prompts.js";
 import {
   normalizeThreadTitle,
@@ -271,7 +273,7 @@ export async function createOpenAIResponse(args: {
   backgroundOverride?: boolean;
   routePlanOverride?: AgentRoutePlan;
   conversationInput?: Array<Record<string, unknown>>;
-  conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number };
+  conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number; memoryCount?: number };
 }): Promise<OpenAIResponse> {
   const v2 = serverConfig.agentV2Enabled;
   const availableToolIds = getAvailableToolIds(args.clientContext);
@@ -1362,6 +1364,24 @@ export async function processInteraction(args: {
     });
     await args.db.from("agent_threads").update({ updated_at: new Date().toISOString() }).eq("id", args.threadId);
     await insertEvent(args.db, args.runId, args.userId, "completed", { label: "Completed" });
+    if (serverConfig.agentV2Enabled) {
+      try {
+        const queued = await enqueueAgentMemoryExtraction(args.db, {
+          userId: args.userId,
+          threadId: args.threadId,
+          runId: args.runId,
+        });
+        if (queued) {
+          waitUntil(processAgentMemoryExtraction(args.db, {
+            userId: args.userId,
+            threadId: args.threadId,
+            runId: args.runId,
+          }).catch(() => undefined));
+        }
+      } catch {
+        // Memory is optional and can never turn a completed assistant reply into a failed run.
+      }
+    }
     return {
       status: "completed",
       toolRequests: [],
