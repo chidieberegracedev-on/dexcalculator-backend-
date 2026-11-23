@@ -1,0 +1,17 @@
+[
+  {"id":"hello","message":"Hello","expectedRoute":"chat"},
+  {"id":"general-question","message":"Explain what inflation means","expectedRoute":"chat"},
+  {"id":"compound-interest","message":"Calculate compound interest","expectedRoute":"calc"},
+  {"id":"tax","message":"Calculate my tax","expectedRoute":"calc"},
+  {"id":"budget","message":"Calculate this monthly budget","expectedRoute":"calc"},
+  {"id":"financial-plan","message":"Help me create a financial plan","expectedRoute":"plan"},
+  {"id":"goal","message":"Help me set a savings goal","expectedRoute":"plan"},
+  {"id":"reminder","message":"Remind me tomorrow","expectedRoute":"schedule"},
+  {"id":"calendar","message":"Schedule an event","expectedRoute":"schedule"},
+  {"id":"attachment","message":"Summarise this document","hasAttachments":true,"expectedRoute":"document"},
+  {"id":"visual-chart","message":"Show this as a chart","expectedRoute":"visual"},
+  {"id":"diagram","message":"Create a process diagram","expectedRoute":"visual"},
+  {"id":"website","message":"Build a website for my shop","expectedRoute":"build"},
+  {"id":"download","message":"Create a downloadable file","expectedRoute":"build"},
+  {"id":"settings","message":"Open settings","expectedRoute":"app"}
+]
