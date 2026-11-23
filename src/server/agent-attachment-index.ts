@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { OfficeParser } from "officeparser";
+import { resolveAgentAttachments } from "./agent-attachments.js";
 import { serverConfig } from "./config.js";
 
 type Row = Record<string, unknown>;
@@ -468,7 +469,7 @@ export async function buildAgentAttachmentContext(
   if (error) throw new Error("ATTACHMENT_MANIFEST_READ_FAILED");
   if (!files?.length) return { input: [], manifestCount: 0, retrievedChunkCount: 0 };
 
-  const manifest = files.map((file) => ({
+  const manifest: Row[] = files.map((file) => ({
     attachmentId: file.id,
     name: file.original_filename,
     type: file.content_type,
