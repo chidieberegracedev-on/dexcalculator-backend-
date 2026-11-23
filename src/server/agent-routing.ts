@@ -154,7 +154,10 @@ export function inferAgentRoute(args: {
   if (/\b(calculate|calculation|compute|interest|loan|tax|margin|break even|percentage|convert|amortization)\b/.test(text)
     || /(?:₦|\$|€|£)\s?\d|\d+(?:\.\d+)?\s?%/.test(text)) return { route: "calc", confidence: "high" };
 
-  if (/\b(summarize|summarise|review this document|read this document|extract from this file|compare these documents)\b/.test(text)) return { route: "document", confidence: "high" };
+  if (/\b(summarize|summarise)\b.*\b(document|file|attachment|pdf|spreadsheet)\b/.test(text)
+    || /\b(review|read) this document\b|\bextract from this file\b|\bcompare these documents\b/.test(text)) {
+    return { route: "document", confidence: "high" };
+  }
 
   const vagueTask = /\b(help me|i need|i want|can you|please|prepare|design|organize|organise|work out|set up|make me)\b/.test(text);
   if (message.length >= 80 && vagueTask) return { route: "chat", confidence: "low" };
