@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
+import { serverConfig } from "../../../src/server/config.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
   failRunSafely,
@@ -23,7 +24,6 @@ import {
   processInteraction,
   successEnvelope,
   requireOpenAIConfig,
-  serverConfig,
   sendError,
 } from "../../../src/server/agent-runtime.js";
 

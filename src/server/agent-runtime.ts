@@ -269,6 +269,8 @@ export async function createOpenAIResponse(args: {
   outputBudgetOverride?: number;
   backgroundOverride?: boolean;
   routePlanOverride?: AgentRoutePlan;
+  conversationInput?: Array<Record<string, unknown>>;
+  conversationContextStats?: { estimatedTokens: number; recentMessageCount: number };
 }): Promise<OpenAIResponse> {
   const v2 = serverConfig.agentV2Enabled;
   const availableToolIds = getAvailableToolIds(args.clientContext);
@@ -361,7 +363,9 @@ export async function createOpenAIResponse(args: {
         ],
       }]
     : "");
-  const v2InputItems = Array.isArray(legacyInput) ? legacyInput : [];
+  const v2InputItems = args.conversationInput
+    ? [...args.conversationInput, ...(Array.isArray(legacyInput) ? legacyInput : [])]
+    : (Array.isArray(legacyInput) ? legacyInput : []);
   const requestInput = v2
     ? [
         ...buildDeviceContextInput(args.clientContext, availableToolIds),
