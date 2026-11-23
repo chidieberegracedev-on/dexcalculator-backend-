@@ -26,7 +26,6 @@ import { buildAgentV2Instructions } from "./agent-prompts.js";
 import {
   normalizeThreadTitle,
   shouldRefreshThreadSummary,
-  type StoredThreadMessage,
 } from "./agent-context.js";
 import {
   createAgentRoutePlan, createRouteResponseSchema, inferAgentRoute,
@@ -329,7 +328,11 @@ export async function createOpenAIResponse(args: {
         const plannedModel = routePlan.modelTier === "fast" ? serverConfig.openaiFastModelId
           : routePlan.modelTier === "build" ? serverConfig.openaiBuildModelId : serverConfig.openaiModelId;
         await saveInteractionState(args.usageContext.db, args.usageContext.runId, {
-          providerState: { agentPlan: routePlan, clientContext: safeContext },
+          providerState: {
+            agentPlan: routePlan,
+            clientContext: safeContext,
+            conversationContextStats: args.conversationContextStats ?? null,
+          },
         });
         await updateRun(args.usageContext.db, args.usageContext.runId, {
           route: routePlan.route, model: plannedModel, skills: routePlan.skillIds, tools: routePlan.toolIds,
@@ -890,7 +893,7 @@ async function refreshThreadSummaryIfNeeded(args: {
       const text = typeof content.text === "string" ? content.text
         : typeof content.summaryText === "string" ? content.summaryText
         : Array.isArray(content.blocks) ? content.blocks.filter(isRecord)
-            .map((block) => typeof block.text === "string" ? block.text : "").filter(Boolean).join("\\n")
+            .map((block) => typeof block.text === "string" ? block.text : "").filter(Boolean).join("\n")
         : "";
       return { id: String(row.id), role: row.role, text: text.slice(0, 6000) };
     };

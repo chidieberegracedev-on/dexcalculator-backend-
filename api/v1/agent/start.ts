@@ -156,6 +156,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       attachments,
       clientContext: body.clientContext,
       conversationInput: threadContext?.input,
+      conversationContextStats: threadContext ? {
+        estimatedTokens: threadContext.estimatedTokens,
+        recentMessageCount: threadContext.recentMessageIds.length,
+      } : undefined,
       usageContext: {
         db: context.db,
         runId,

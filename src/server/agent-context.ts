@@ -25,7 +25,7 @@ export interface AssembledThreadContext {
 const MAX_RECENT_TURNS = 6;
 const MAX_SUMMARY_TOKENS = 400;
 const MAX_RECENT_TOKENS = 1500;
-const MAX_CONTEXT_TOKENS = 3400;
+const MAX_CONTEXT_TOKENS = 1900;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

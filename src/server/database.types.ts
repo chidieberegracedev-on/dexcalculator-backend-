@@ -16,8 +16,6 @@ export type Database = {
     Tables: {
       agent_messages: {
         Row: {
-          content: Json
-          created_at: string
           client_message_id: string | null
           content: Json
           created_at: string
