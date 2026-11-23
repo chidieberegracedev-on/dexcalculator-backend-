@@ -257,10 +257,11 @@ export async function createOpenAIResponse(args: {
   allowAndroidTools?: boolean;
   retryIncomplete?: boolean;
   outputBudgetOverride?: number;
+  backgroundOverride?: boolean;
 }): Promise<OpenAIResponse> {
   const v2 = serverConfig.agentV2Enabled;
   const availableToolIds = getAvailableToolIds(args.clientContext);
-  const background = shouldUseBackgroundMode(args);
+  const background = args.backgroundOverride ?? shouldUseBackgroundMode(args);
   const legacyInput = args.functionResults ?? (args.message !== undefined || (args.attachments?.length ?? 0) > 0
     ? [{
         role: "user",
@@ -619,6 +620,7 @@ async function createValidatedAssistantResponse(args: {
         allowAndroidTools: false,
         retryIncomplete: false,
         outputBudgetOverride: 3000,
+        backgroundOverride: false,
       });
       if (repair.status === "completed") {
         const repairedText = extractText(repair);
