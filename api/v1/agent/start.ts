@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
+import { buildAgentAttachmentContext } from "../../../src/server/agent-attachment-index.js";
 import { serverConfig } from "../../../src/server/config.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
@@ -150,15 +151,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const threadContext = serverConfig.agentV2Enabled
       ? await loadThreadContext(context.db, context.user.id, thread.id, begun.runId)
       : null;
+    const attachmentContext = serverConfig.agentV2Enabled
+      ? await buildAgentAttachmentContext(context.db, {
+          userId: context.user.id,
+          threadId: thread.id,
+          query: message,
+        })
+      : null;
+    const conversationInput = [
+      ...(threadContext?.input ?? []),
+      ...(attachmentContext?.input ?? []),
+    ];
+    // Once extraction is ready, pass only retrieved chunks and a manifest.
+    // Until then, preserve the existing native-file route as a safe fallback.
+    const nativeAttachments = serverConfig.agentV2Enabled
+      ? attachments.filter((item) => item.extractionStatus !== "ready")
+      : attachments;
 
     const interaction = await createOpenAIResponse({
       message,
-      attachments,
+      attachments: nativeAttachments,
       clientContext: body.clientContext,
-      conversationInput: threadContext?.input,
+      conversationInput: conversationInput.length ? conversationInput : undefined,
       conversationContextStats: threadContext ? {
         estimatedTokens: threadContext.estimatedTokens,
         recentMessageCount: threadContext.recentMessageIds.length,
+        attachmentManifestCount: attachmentContext?.manifestCount ?? 0,
+        retrievedAttachmentChunkCount: attachmentContext?.retrievedChunkCount ?? 0,
+      } : attachmentContext ? {
+        estimatedTokens: 0,
+        recentMessageCount: 0,
+        attachmentManifestCount: attachmentContext.manifestCount,
+        retrievedAttachmentChunkCount: attachmentContext.retrievedChunkCount,
       } : undefined,
       usageContext: {
         db: context.db,
