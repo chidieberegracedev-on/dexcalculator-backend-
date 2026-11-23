@@ -1044,7 +1044,6 @@ export async function processInteraction(args: {
           text,
           responseId: interactionId,
           clientContext: safeClientContext,
-          usageComponent,
           db: args.db,
           runId: args.runId,
           userId: args.userId,
