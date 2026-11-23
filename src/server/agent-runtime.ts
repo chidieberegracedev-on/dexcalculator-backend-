@@ -270,7 +270,7 @@ export async function createOpenAIResponse(args: {
   backgroundOverride?: boolean;
   routePlanOverride?: AgentRoutePlan;
   conversationInput?: Array<Record<string, unknown>>;
-  conversationContextStats?: { estimatedTokens: number; recentMessageCount: number };
+  conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number };
 }): Promise<OpenAIResponse> {
   const v2 = serverConfig.agentV2Enabled;
   const availableToolIds = getAvailableToolIds(args.clientContext);
