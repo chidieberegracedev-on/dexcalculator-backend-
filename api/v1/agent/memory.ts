@@ -5,6 +5,7 @@ import {
   exportUserMemory,
   getUserMemoryHistory,
   getUserMemorySettings,
+  getUserMemorySummary,
   listUserMemories,
   saveUserManagedMemory,
   setThreadIncognito,
@@ -69,6 +70,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         res.status(200).json({ ok: true, memories });
         return;
       }
+      if (mode === "summary") {
+        const summary = await getUserMemorySummary(context.db, context.user.id);
+        res.status(200).json({ ok: true, ...summary });
+        return;
+      }
       if (mode === "history") {
         const memoryId = queryValue(req.query.memoryId);
         if (memoryId && !validUuid(memoryId)) {
@@ -87,7 +93,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         res.status(200).json({ ok: true, memoryData });
         return;
       }
-      sendError(res, 400, "INVALID_MEMORY_MODE", "Supported modes are settings, list, history and export.");
+      sendError(res, 400, "INVALID_MEMORY_MODE", "Supported modes are settings, list, summary, history and export.");
       return;
     }
 

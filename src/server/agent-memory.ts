@@ -881,6 +881,30 @@ export async function getUserMemorySettings(
   };
 }
 
+
+export async function getUserMemorySummary(
+  db: SupabaseClient,
+  userId: string,
+): Promise<Row> {
+  const [{ data: summary, error: summaryError }, { count, error: countError }] = await Promise.all([
+    db.from("agent_summaries").select("version,content,created_at")
+      .eq("user_id", userId).eq("kind", "user").is("thread_id", null)
+      .order("version", { ascending: false }).limit(1).maybeSingle(),
+    db.from("agent_memories").select("id", { count: "exact", head: true })
+      .eq("user_id", userId).is("deleted_at", null),
+  ]);
+  if (summaryError || countError) throw new Error("AGENT_MEMORY_SUMMARY_READ_FAILED");
+  if (!count || !isRecord(summary?.content) || typeof summary.content.summary !== "string") {
+    return { summary: null, memoryCount: count ?? 0, version: null, updatedAt: null };
+  }
+  return {
+    summary: String(summary.content.summary).slice(0, 1200),
+    memoryCount: count,
+    version: Number(summary.version),
+    updatedAt: summary.created_at ?? null,
+  };
+}
+
 export async function getUserMemoryHistory(
   db: SupabaseClient,
   args: { userId: string; memoryId?: string },

@@ -48,6 +48,7 @@ All routes require the existing authenticated DexCalc bearer token and return `C
 
 - `GET /api/v1/agent/memory?mode=settings&threadId={uuid}` — global state, consent timestamp and optional thread incognito state; includes the consent copy.
 - `GET /api/v1/agent/memory?mode=list&q={text}` — list/search up to 100 memories.
+- `GET /api/v1/agent/memory?mode=summary` — the current “What DexCalc knows about you” summary, version and active memory count.
 - `GET /api/v1/agent/memory?mode=history&memoryId={uuid}` — recent history.
 - `GET /api/v1/agent/memory?mode=export` — export settings, memories, history and summary versions.
 
