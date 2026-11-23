@@ -367,11 +367,11 @@ async function applyMemoryOperations(args: {
         updated_at: new Date().toISOString(),
       }).eq("id", existing.id).eq("user_id", args.userId);
       if (error) continue;
+      await invalidateUserMemorySummary(args.db, args.userId);
       await recordMemoryHistory(args.db, {
         memoryId: String(existing.id), userId: args.userId,
         oldValue: String(existing.value), newValue: null, action: "delete",
       });
-      await invalidateUserMemorySummary(args.db, args.userId);
       applied++;
       continue;
     }
@@ -386,11 +386,11 @@ async function applyMemoryOperations(args: {
         updated_at: new Date().toISOString(),
       }).eq("id", existing.id).eq("user_id", args.userId);
       if (error) continue;
+      await invalidateUserMemorySummary(args.db, args.userId);
       await recordMemoryHistory(args.db, {
         memoryId: String(existing.id), userId: args.userId,
         oldValue: String(existing.value), newValue: value, action: "update",
       });
-      await invalidateUserMemorySummary(args.db, args.userId);
       applied++;
     } else {
       const { data: inserted, error } = await args.db.from("agent_memories").insert({
@@ -746,11 +746,11 @@ export async function saveUserManagedMemory(
     }).eq("id", existing.id).eq("user_id", args.userId)
       .select("id,kind,key,value,confidence,evidence_message_id,source_type,pinned,updated_at").single();
     if (error || !data) throw new Error("AGENT_MEMORY_UPDATE_FAILED");
+    await invalidateUserMemorySummary(db, args.userId);
     await recordMemoryHistory(db, {
       memoryId: String(existing.id), userId: args.userId,
       oldValue: String(existing.value), newValue: value, action: "user_edit",
     });
-    await invalidateUserMemorySummary(db, args.userId);
     return data;
   }
 
@@ -808,14 +808,14 @@ export async function updateUserMemory(
   }).eq("id", args.memoryId).eq("user_id", args.userId)
     .select("id,kind,key,value,confidence,evidence_message_id,source_type,pinned,updated_at").single();
   if (error || !data) throw new Error("AGENT_MEMORY_UPDATE_FAILED");
+  if (patch.value !== undefined || patch.kind !== undefined || patch.key !== undefined) {
+    await invalidateUserMemorySummary(db, args.userId);
+  }
   if (typeof patch.value === "string" && patch.value !== String(existing.value)) {
     await recordMemoryHistory(db, {
       memoryId: args.memoryId, userId: args.userId,
       oldValue: String(existing.value), newValue: patch.value, action: "user_edit",
     });
-  }
-  if (patch.value !== undefined || patch.kind !== undefined || patch.key !== undefined) {
-    await invalidateUserMemorySummary(db, args.userId);
   }
   return data;
 }
@@ -833,11 +833,11 @@ export async function deleteUserMemory(
     updated_at: new Date().toISOString(),
   }).eq("id", args.memoryId).eq("user_id", args.userId);
   if (error) throw new Error("AGENT_MEMORY_DELETE_FAILED");
+  await invalidateUserMemorySummary(db, args.userId);
   await recordMemoryHistory(db, {
     memoryId: args.memoryId, userId: args.userId,
     oldValue: String(existing.value), newValue: null, action: "delete",
   });
-  await invalidateUserMemorySummary(db, args.userId);
 }
 
 export async function deleteAllUserMemories(db: SupabaseClient, userId: string): Promise<void> {

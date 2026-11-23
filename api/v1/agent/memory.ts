@@ -12,6 +12,7 @@ import {
   updateUserMemory,
 } from "../../../src/server/agent-memory.js";
 import { getBody, handleAgentAuth, sendError, validUuid } from "../../../src/server/agent-runtime.js";
+import { serverConfig } from "../../../src/server/config.js";
 
 function queryValue(value: string | string[] | undefined): string {
   return Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
@@ -20,6 +21,7 @@ function queryValue(value: string | string[] | undefined): string {
 function errorResponse(res: VercelResponse, error: unknown): void {
   const code = error instanceof Error ? error.message : "AGENT_MEMORY_FAILED";
   const status = code === "THREAD_NOT_FOUND" || code === "MEMORY_NOT_FOUND" ? 404
+    : code === "AGENT_MEMORY_FEATURE_DISABLED" ? 503
     : code === "MEMORY_CONSENT_REQUIRED" ? 428
     : code.includes("NOT_OWNED") ? 403
     : code.includes("INVALID") || code.includes("NOT_ALLOWED") || code.includes("REQUIRED")
@@ -52,6 +54,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         res.status(200).json({
           ok: true,
           settings,
+          featureAvailable: serverConfig.agentV2Enabled,
           consentCopy: "When enabled, DexCalc may save useful facts you state so they can help in future conversations. You can review, edit, export or delete saved memories, or pause memory at any time. Incognito conversations do not read or create memories. Sensitive information such as passwords, account numbers, identity numbers and health details is not saved.",
         });
         return;
@@ -91,6 +94,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const body = getBody(req);
       const action = typeof body.action === "string" ? body.action : "";
       if (action === "set_enabled") {
+        if (body.enabled === true && !serverConfig.agentV2Enabled) {
+          sendError(res, 503, "AGENT_MEMORY_FEATURE_DISABLED", "Memory is not enabled on this backend yet.");
+          return;
+        }
         if (typeof body.enabled !== "boolean") {
           sendError(res, 400, "INVALID_MEMORY_ENABLED", "enabled must be a boolean.");
           return;
