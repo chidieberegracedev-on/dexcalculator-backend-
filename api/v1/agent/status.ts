@@ -62,7 +62,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       }
 
       const providerResponseId = state.provider_interaction_id;
-      const response = await getOpenAIResponse(providerResponseId);
+      const response = await getOpenAIResponse(providerResponseId, {
+        db: context.db,
+        runId,
+        userId: context.user.id,
+        component: "primary",
+      });
       const providerStatus = typeof response.status === "string" ? response.status : "in_progress";
 
       // Background Responses are retrieved while queued/in_progress, but must
