@@ -23,9 +23,9 @@ export async function recordAgentUsage(
   context: AgentUsageContext,
   response: JsonObject,
 ): Promise<void> {
-  const usage = isRecord(response.usage) ? response.usage : {};
+  if (!isRecord(response.usage)) return;
+  const usage = response.usage;
   const inputDetails = isRecord(usage.input_tokens_details) ? usage.input_tokens_details : {};
-  const outputDetails = isRecord(usage.output_tokens_details) ? usage.output_tokens_details : {};
   const inputTokens = nonNegativeInteger(usage.input_tokens);
   const cachedInputTokens = nonNegativeInteger(inputDetails.cached_tokens);
   const outputTokens = nonNegativeInteger(usage.output_tokens);
