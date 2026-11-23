@@ -39,7 +39,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           userId: context.user.id,
         }));
       }
-      responseAttachment = { ...attachment, extractionStatus: queued ? "queued" : "ready" };
+      const { data: extractionState } = await context.db.from("agent_attachments")
+        .select("extraction_status")
+        .eq("id", body.attachmentId)
+        .eq("user_id", context.user.id)
+        .maybeSingle();
+      responseAttachment = {
+        ...attachment,
+        extractionStatus: String(extractionState?.extraction_status ?? (queued ? "queued" : "ready")),
+      };
     }
     res.setHeader("Cache-Control", "private, no-store");
     res.status(200).json({ ok: true, attachment: responseAttachment });
