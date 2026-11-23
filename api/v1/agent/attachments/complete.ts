@@ -1,4 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
+import { serverConfig } from "../../../../src/server/config.js";
+import { queueAgentAttachmentExtraction, processAgentAttachmentExtraction } from "../../../../src/server/agent-attachment-index.js";
 import { completeAgentAttachmentUpload } from "../../../../src/server/agent-attachments.js";
 import { getBody, handleAgentAuth, sendError, validUuid } from "../../../../src/server/agent-runtime.js";
 
@@ -22,8 +25,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       reportedByteSize: typeof body.byteSize === "number" ? body.byteSize : undefined,
       sha256: typeof body.sha256 === "string" ? body.sha256 : undefined,
     });
+    let responseAttachment = attachment;
+    if (serverConfig.agentV2Enabled) {
+      const queued = await queueAgentAttachmentExtraction(context.db, {
+        attachmentId: body.attachmentId,
+        userId: context.user.id,
+      });
+      if (queued) {
+        // Pass the already-started promise; waitUntil keeps it alive after
+        // this response, bounded by this function's configured platform limit.
+        waitUntil(processAgentAttachmentExtraction(context.db, {
+          attachmentId: body.attachmentId,
+          userId: context.user.id,
+        }));
+      }
+      responseAttachment = { ...attachment, extractionStatus: queued ? "queued" : "ready" };
+    }
     res.setHeader("Cache-Control", "private, no-store");
-    res.status(200).json({ ok: true, attachment });
+    res.status(200).json({ ok: true, attachment: responseAttachment });
   } catch (error) {
     const code = error instanceof Error ? error.message : "ATTACHMENT_COMPLETE_FAILED";
     const status = code === "ATTACHMENT_NOT_FOUND" ? 404
