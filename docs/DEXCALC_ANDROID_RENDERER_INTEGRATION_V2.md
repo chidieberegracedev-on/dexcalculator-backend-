@@ -216,7 +216,7 @@ Open the website artifact in a near-full-height preview surface while leaving th
 - Bottom actions: Download, Full screen, Share.
 - Overflow actions: Preview, Code, Publish, Copy, Download, Share. Publish must be disabled/unavailable in this phase because public publishing is not implemented.
 
-Code opens the actual generated entry source. Copy copies actual source only after a deliberate tap. Download obtains the private ZIP or single-file link. Share invokes Android's system share sheet with the actual artifact/file after resolving its link. No simulated success toasts.
+Code opens the actual generated entry source. Because source contents are stripped from persisted chat messages, resolve the entry file using `POST /api/v1/agent/artifacts/resolve-file` with `artifactId` and `path: entryFile`; then load or display the returned signed file URL. Copy copies actual source only after a deliberate tap. Download obtains the private ZIP or single-file link. Share invokes Android's system share sheet with the actual artifact/file after resolving its link. No simulated success toasts.
 
 ### Artifact endpoints
 
