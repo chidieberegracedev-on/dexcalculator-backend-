@@ -48,6 +48,12 @@ export function resolveAvailableToolIds(
 }
 
 /** A small deterministic Phase 0 classifier for output budgets only. */
+
+/** Parallel Android tool calls are allowed only when the entire run allowlist is read-only. */
+export function canUseParallelAndroidTools(toolIds: readonly AndroidToolId[]): boolean {
+  return toolIds.length > 0 && toolIds.every((id) => getToolRiskClass(id) === "READ_ONLY");
+}
+
 export function inferPhase0Route(args: {
   message?: string;
   hasAttachments?: boolean;
