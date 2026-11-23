@@ -33,5 +33,7 @@ create policy agent_usage_events_read_own on public.agent_usage_events
   for select to authenticated
   using ((select auth.uid()) = user_id);
 
+grant all on public.agent_usage_events to service_role;
+
 -- Writes are performed only by the server using its private Supabase service role.
 -- No service-role credential is included in model input or Android responses.
