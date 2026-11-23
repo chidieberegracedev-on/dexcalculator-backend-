@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   canStoreMemoryCandidate,
   containsSensitiveMemoryContent,
+  hasMemorySignal,
   shouldRefreshUserMemorySummary,
 } from "../../src/server/agent-memory.js";
 
@@ -83,4 +84,18 @@ test("Phase 4 summary is not generated for an empty memory collection", () => {
   assert.equal(shouldRefreshUserMemorySummary({
     activeMemoryCount: 0, newMemoriesSinceSummary: 0, lastSummaryAt: null,
   }), false);
+});
+
+test("Phase 4 skips model extraction for ordinary chat without a memory signal", () => {
+  assert.equal(hasMemorySignal("Hello, how are you today?"), false);
+  assert.equal(hasMemorySignal("What is compound interest?"), false);
+  assert.equal(hasMemorySignal("I prefer short answers."), true);
+  assert.equal(hasMemorySignal("Please remember my business is called Northstar Prints."), true);
+});
+
+test("Phase 4 rejects religious, political, sexual-orientation and health facts", () => {
+  assert.equal(containsSensitiveMemoryContent("I am Christian."), true);
+  assert.equal(containsSensitiveMemoryContent("I support a political party."), true);
+  assert.equal(containsSensitiveMemoryContent("I am bisexual."), true);
+  assert.equal(containsSensitiveMemoryContent("I have diabetes."), true);
 });

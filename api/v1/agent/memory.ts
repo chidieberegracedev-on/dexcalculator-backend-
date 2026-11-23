@@ -22,6 +22,7 @@ function errorResponse(res: VercelResponse, error: unknown): void {
   const code = error instanceof Error ? error.message : "AGENT_MEMORY_FAILED";
   const status = code === "THREAD_NOT_FOUND" || code === "MEMORY_NOT_FOUND" ? 404
     : code === "AGENT_MEMORY_FEATURE_DISABLED" ? 503
+    : code === "MEMORY_DISABLED" ? 409
     : code === "MEMORY_CONSENT_REQUIRED" ? 428
     : code.includes("NOT_OWNED") ? 403
     : code.includes("INVALID") || code.includes("NOT_ALLOWED") || code.includes("REQUIRED")
@@ -124,6 +125,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         return;
       }
       if (action === "save") {
+        if (!serverConfig.agentV2Enabled) {
+          sendError(res, 503, "AGENT_MEMORY_FEATURE_DISABLED", "Memory is not enabled on this backend yet.");
+          return;
+        }
+        const currentSettings = await getUserMemorySettings(context.db, { userId: context.user.id });
+        if (currentSettings.enabled !== true) {
+          sendError(res, 409, "MEMORY_DISABLED", "Enable memory before adding a saved memory.");
+          return;
+        }
         const memory = await saveUserManagedMemory(context.db, {
           userId: context.user.id,
           kind: typeof body.kind === "string" ? body.kind : "",

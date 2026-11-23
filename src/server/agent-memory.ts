@@ -83,12 +83,20 @@ function normalizeValue(value: string): string {
     .replace(/\s+/g, " ").trim().slice(0, 500);
 }
 
+export function hasMemorySignal(value: string): boolean {
+  return /\\b(remember that|remember my|please remember|save this|store this|keep in mind|don't forget|do not forget|forget my|remove from memory|do not remember)\\b/i.test(value)
+    || /\\b(i prefer|i like|i dislike|i avoid|i use|i am based in|i live in|i work as|i own|i run|i'm building|i am building|my name is|my business is|my company is|my project is|i founded|i launched|i completed|i finished|we launched|please always|from now on)\\b/i.test(value)
+    || /\\b(i am a|i am an|i'm a|i'm an)\\b/i.test(value);
+}
+
 export function containsSensitiveMemoryContent(value: string): boolean {
   const patterns = [
     /\b(password|passphrase|passcode|pin code|one[- ]time password|otp|secret key|api key|private key|recovery phrase)\b/i,
     /\b(bank account|account number|card number|credit card|debit card|cvv|cvc|bv[nm]|nin|national identity|passport number|social security number|tax id|government id)\b/i,
     /\b(hiv|aids|diagnos(?:is|ed)|medical record|health condition|medication|pregnan(?:t|cy)|therapy|mental health|disability)\b/i,
-    /\b(religion|religious affiliation|political (?:party|affiliation|views|beliefs?)|sexual orientation|sex life|ethnicity|race)\b/i,
+    /\b(religion|religious affiliation|christian(?:ity)?|muslim|islam|hindu(?:ism)?|buddhist|buddhism|jewish|judaism|atheist|agnostic|political (?:party|affiliation|views|beliefs?)|sexual orientation|sex life|ethnicity|ethnic group|race|tribe|tribal identity)\b/i,
+    /\b(gay|lesbian|bisexual|transgender|queer)\b/i,
+    /\b(diabetes|cancer|asthma|hypertension|depression|bipolar|epilepsy|kidney disease|heart disease|arthritis|autism|adhd)\b/i,
     /\b(?:phone|mobile|telephone) number\b/i,
     /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i,
     /\b(street address|house number|home address|exact address|gps coordinates)\b/i,
@@ -564,6 +572,13 @@ export async function processAgentMemoryExtraction(
     if (!userMessage || containsSensitiveMemoryContent(userMessage)) {
       await db.from("agent_memory_jobs").update({
         status: "skipped", error_code: "NO_SAFE_MEMORY_CANDIDATE",
+        finished_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      }).eq("run_id", args.runId).eq("user_id", args.userId);
+      return;
+    }
+    if (!hasMemorySignal(userMessage)) {
+      await db.from("agent_memory_jobs").update({
+        status: "skipped", error_code: "NO_MEMORY_SIGNAL",
         finished_at: new Date().toISOString(), updated_at: new Date().toISOString(),
       }).eq("run_id", args.runId).eq("user_id", args.userId);
       return;

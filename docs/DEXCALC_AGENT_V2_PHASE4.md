@@ -24,7 +24,7 @@ When `AGENT_V2=true`, and only when the user has enabled memory and the current 
 
 - A completed run can enqueue a best-effort background memory extraction using the existing Vercel `waitUntil` lifecycle.
 - The worker rechecks consent and incognito state before and after the model call.
-- The extractor only receives the user's saved message, not assistant-generated claims. It uses the configured fast model and records provider usage.
+- The extractor only receives the user's saved message, not assistant-generated claims. A deterministic memory-signal check skips greetings and ordinary questions before any model call. It uses the configured fast model for eligible statements and records provider usage.
 - Only allowlisted kinds and candidates with confidence >= 0.85 are applied.
 - Updates preserve the previous value in memory history. Forget requests are accepted only when the user explicitly asks to forget/remove the memory.
 - The user summary is refreshed after ten new facts or after a seven-day interval. Summaries use only stored memories and are capped to about 200 tokens.
@@ -33,7 +33,7 @@ When `AGENT_V2=true`, and only when the user has enabled memory and the current 
 
 - Memory is off by default; no memory is read or written without opt-in.
 - Enabling requires `consentAccepted: true` and stores `dexcalc-memory-v1` as the consent version.
-- Pause is reversible and retains the user's saved records.
+- Pause is reversible and retains the user's saved records. It also blocks manual new-memory saves; review, edit and delete remain available.
 - Incognito threads read no cross-thread memories and enqueue no memory extraction.
 - Health details, credentials, account/card numbers, government identity numbers, precise addresses, and sensitive personal traits are blocked by deterministic filters before saving.
 - Financial context is stored automatically only when the user's message explicitly asks DexCalc to remember/save/store/keep that financial fact.
