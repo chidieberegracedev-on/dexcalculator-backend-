@@ -1,6 +1,12 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
-import { buildAgentAttachmentContext } from "../../../src/server/agent-attachment-index.js";
+import {
+  buildAgentAttachmentContext,
+  processAgentAttachmentExtraction,
+  queueAgentAttachmentExtraction,
+  resolveThreadAgentAttachments,
+} from "../../../src/server/agent-attachment-index.js";
 import { serverConfig } from "../../../src/server/config.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
@@ -148,6 +154,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
+    const threadFiles = serverConfig.agentV2Enabled
+      ? await resolveThreadAgentAttachments(context.db, { userId: context.user.id, threadId: thread.id })
+      : [];
+    // Backfill files created before Phase 3. The extraction job is persisted
+    // before its promise is handed to Vercel's post-response lifecycle.
+    for (const file of threadFiles.filter((item) => item.extractionStatus === "pending")) {
+      const queued = await queueAgentAttachmentExtraction(context.db, {
+        attachmentId: file.id,
+        userId: context.user.id,
+      });
+      if (queued) {
+        waitUntil(processAgentAttachmentExtraction(context.db, {
+          attachmentId: file.id,
+          userId: context.user.id,
+        }));
+      }
+    }
     const threadContext = serverConfig.agentV2Enabled
       ? await loadThreadContext(context.db, context.user.id, thread.id, begun.runId)
       : null;
@@ -165,7 +188,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     // Once extraction is ready, pass only retrieved chunks and a manifest.
     // Until then, preserve the existing native-file route as a safe fallback.
     const nativeAttachments = serverConfig.agentV2Enabled
-      ? attachments.filter((item) => item.extractionStatus !== "ready")
+      ? threadFiles.filter((item) => item.extractionStatus !== "ready")
       : attachments;
 
     const interaction = await createOpenAIResponse({
