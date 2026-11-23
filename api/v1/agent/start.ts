@@ -171,6 +171,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       threadId: thread.id,
       userId: context.user.id,
       clientContext: body.clientContext,
+      usageComponent: "primary",
     });
 
     res.setHeader("Cache-Control", "private, no-store");
