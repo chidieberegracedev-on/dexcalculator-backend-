@@ -109,24 +109,3 @@ comment on table public.agent_attachment_jobs is
   'Durable per-attachment extraction state. Jobs are triggered by the existing Vercel upload-complete route; processing is idempotent.';
 comment on table public.agent_attachment_chunks is
   'Private searchable text chunks extracted once from user-owned attachments. Deleting the attachment cascades to all chunks.';
-
--- Remove the private Storage object when its metadata row is deleted (including
--- cascading thread deletion). Extracted chunks and job rows cascade by foreign key.
-create or replace function public.delete_agent_attachment_storage_object()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-begin
-  delete from storage.objects
-  where bucket_id = 'agent-attachments'
-    and name = old.storage_path;
-  return old;
-end;
-$$;
-revoke all on function public.delete_agent_attachment_storage_object() from public, anon, authenticated;
-drop trigger if exists agent_attachments_delete_storage_object on public.agent_attachments;
-create trigger agent_attachments_delete_storage_object
-  after delete on public.agent_attachments
-  for each row execute function public.delete_agent_attachment_storage_object();

@@ -4,6 +4,7 @@ import {
   chunkAttachmentText,
   parseAttachmentCsvProfile,
   containsAttachmentPromptInjection,
+  extractResponsesOutputText,
 } from "../../src/server/agent-attachment-index.js";
 
 test("Phase 3 chunks stay near the 700-token target and overlap neighbouring chunks", () => {
@@ -43,4 +44,14 @@ test("Phase 3 stores untrusted file text as content, not executable directives",
   assert.equal(chunks.length, 1);
   assert.equal(chunks[0].content, malicious);
   assert.equal(chunks[0].source_type, "test");
+});
+
+test("Phase 3 image extraction reads the raw Responses API output array", () => {
+  const response = {
+    output: [{
+      type: "message",
+      content: [{ type: "output_text", text: "A receipt showing NGN 12,500." }],
+    }],
+  };
+  assert.equal(extractResponsesOutputText(response), "A receipt showing NGN 12,500.");
 });

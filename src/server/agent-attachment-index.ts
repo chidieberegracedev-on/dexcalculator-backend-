@@ -159,6 +159,25 @@ function toTableProfile(filename: string, contentType: string, text: string, off
   };
 }
 
+export function extractResponsesOutputText(data: unknown): string {
+  if (!isRecord(data)) return "";
+  if (typeof data.output_text === "string" && data.output_text.trim()) {
+    return data.output_text.trim();
+  }
+  if (!Array.isArray(data.output)) return "";
+  const parts: string[] = [];
+  for (const item of data.output) {
+    if (!isRecord(item) || !Array.isArray(item.content)) continue;
+    for (const part of item.content) {
+      if (!isRecord(part)) continue;
+      if ((part.type === "output_text" || part.type === "text") && typeof part.text === "string" && part.text.trim()) {
+        parts.push(part.text.trim());
+      }
+    }
+  }
+  return parts.join("\\n").trim();
+}
+
 async function describeImage(buffer: Buffer, contentType: string): Promise<{ text: string; usage: Row }> {
   if (!serverConfig.openaiApiKey) throw new Error("IMAGE_DESCRIPTION_UNAVAILABLE");
   const response = await fetch("https://api.openai.com/v1/responses", {
@@ -183,9 +202,15 @@ async function describeImage(buffer: Buffer, contentType: string): Promise<{ tex
   });
   const data: unknown = await response.json().catch(() => ({}));
   if (!response.ok || !isRecord(data)) throw new Error("IMAGE_DESCRIPTION_FAILED");
-  const output = typeof data.output_text === "string" ? data.output_text : "";
-  if (!output.trim()) throw new Error("IMAGE_DESCRIPTION_EMPTY");
-  return { text: output.trim(), usage: isRecord(data.usage) ? data.usage : {} };
+  const output = extractResponsesOutputText(data);
+  if (!output) throw new Error("IMAGE_DESCRIPTION_EMPTY");
+  return {
+    text: output,
+    usage: {
+      ...(isRecord(data.usage) ? data.usage : {}),
+      model: typeof data.model === "string" ? data.model : serverConfig.openaiFastModelId,
+    },
+  };
 }
 
 async function extractDocument(buffer: Buffer, filename: string, contentType: string): Promise<{
@@ -538,7 +563,11 @@ export function chunkAttachmentText(text: string) {
   return splitIntoChunks(text, { sourceType: "test" });
 }
 
-export function parseAttachmentCsvProfile(text: string): Row {
+export function parseAttachmentCsvProfile(text: string): {
+  headers: string[];
+  rowCount: number;
+  sampleRows: string[][];
+} {
   const rows = parseCsv(text);
   return {
     headers: rows[0] ?? [],

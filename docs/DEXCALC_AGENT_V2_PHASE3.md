@@ -32,3 +32,7 @@
 - The blueprint's `under 20% of the first-turn cost` acceptance requires a controlled Preview comparison using a real 40-page PDF and provider usage records. It is not claimed from unit tests or token estimates alone.
 - The model does not yet invoke `file.search` and `file.read` as separately declared function tools; retrieval is currently selected by the server from the current message. Explicit model-callable file tools require a later tool-loop extension without changing the Android contract.
 - Long OCR/extraction jobs are best-effort in the existing Vercel function lifecycle. The database job state is durable, but a separate scheduled worker/queue is not deployed; retry is triggered by repeating completion for the same attachment.
+
+## Runtime compatibility
+
+- Vercel's primary project is configured for Node 26.x. The branch package engine is set to Node 26.12.1 or later in the 26 line, matching the Vercel project and the OfficeParser 8.9.0 runtime floor.
