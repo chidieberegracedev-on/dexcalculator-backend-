@@ -194,6 +194,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const interaction = await createOpenAIResponse({
       message,
       attachments: nativeAttachments,
+      attachmentContextPresent: serverConfig.agentV2Enabled && threadFiles.length > 0,
       clientContext: body.clientContext,
       conversationInput: conversationInput.length ? conversationInput : undefined,
       conversationContextStats: threadContext ? {
