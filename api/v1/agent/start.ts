@@ -8,6 +8,7 @@ import {
   getLatestThreadInteraction,
   getOwnedRun,
   getInteractionState,
+  getActiveSkillsFromState,
   findRunForClientMessage,
   toAndroidRunStatus,
   toToolRequest,
@@ -59,7 +60,7 @@ async function respondWithExistingRun(
     runId,
     interactionId: typeof state?.provider_interaction_id === "string" ? state.provider_interaction_id : null,
     status: toAndroidRunStatus(String(run.status)),
-    activeSkills: [],
+    activeSkills: getActiveSkillsFromState(state),
     events: await getRunEvents(context.db, runId, context.user.id),
     pendingToolRequests: pendingCalls.map((call) => toToolRequest(call)),
     pendingApprovals: approval ? [toApprovalRequest(approval, runId)] : [],
@@ -176,6 +177,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     res.setHeader("Cache-Control", "private, no-store");
     const envelope = successEnvelope(thread.id, runId, result);
+    const routeState = await getInteractionState(context.db, runId);
+    envelope.activeSkills = getActiveSkillsFromState(routeState);
     envelope.events = await getRunEvents(context.db, runId, context.user.id);
     // The current run's structured assistant answer is carried once in
     // structuredResponse/assistant; do not include the same assistant row again.

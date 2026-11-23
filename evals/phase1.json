@@ -1,0 +1,176 @@
+[
+  {
+    "id": "greeting",
+    "message": "Hello",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "explain-inflation",
+    "message": "Explain what inflation means in simple terms",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "general-why",
+    "message": "Why do people save money?",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "code-explain",
+    "message": "Explain this Kotlin function",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "compound-interest",
+    "message": "Calculate compound interest for ₦500,000 at 10%",
+    "expectedRoute": "calc"
+  },
+  {
+    "id": "tax",
+    "message": "Calculate my tax for this year",
+    "expectedRoute": "calc"
+  },
+  {
+    "id": "loan",
+    "message": "Work out the monthly loan repayment",
+    "expectedRoute": "calc"
+  },
+  {
+    "id": "percentage",
+    "message": "What is 15% of 80,000?",
+    "expectedRoute": "calc"
+  },
+  {
+    "id": "currency-conversion",
+    "message": "Convert 250 USD to NGN",
+    "expectedRoute": "calc"
+  },
+  {
+    "id": "save-calculation",
+    "message": "Save this calculation to my history",
+    "expectedRoute": "calc"
+  },
+  {
+    "id": "financial-plan",
+    "message": "Create a financial plan for my first home",
+    "expectedRoute": "plan"
+  },
+  {
+    "id": "savings-goal",
+    "message": "Help me set a savings goal",
+    "expectedRoute": "plan"
+  },
+  {
+    "id": "budget-plan",
+    "message": "Prepare a monthly budget plan",
+    "expectedRoute": "plan"
+  },
+  {
+    "id": "milestones",
+    "message": "Create milestones for my debt payoff",
+    "expectedRoute": "plan"
+  },
+  {
+    "id": "reminder",
+    "message": "Remind me tomorrow at 9am",
+    "expectedRoute": "schedule"
+  },
+  {
+    "id": "calendar",
+    "message": "Schedule an event for next week",
+    "expectedRoute": "schedule"
+  },
+  {
+    "id": "upcoming",
+    "message": "Show my upcoming calendar events",
+    "expectedRoute": "schedule"
+  },
+  {
+    "id": "due-date",
+    "message": "Add a due date for this task",
+    "expectedRoute": "schedule"
+  },
+  {
+    "id": "attachment",
+    "message": "Summarise this document",
+    "expectedRoute": "document",
+    "hasAttachments": true
+  },
+  {
+    "id": "file-review",
+    "message": "Review this uploaded PDF",
+    "expectedRoute": "document",
+    "hasAttachments": true
+  },
+  {
+    "id": "extract",
+    "message": "Extract the figures from this file",
+    "expectedRoute": "document",
+    "hasAttachments": true
+  },
+  {
+    "id": "compare-files",
+    "message": "Compare these documents",
+    "expectedRoute": "document",
+    "hasAttachments": true
+  },
+  {
+    "id": "chart",
+    "message": "Show this data as a chart",
+    "expectedRoute": "visual"
+  },
+  {
+    "id": "graph",
+    "message": "Plot the monthly revenue trend",
+    "expectedRoute": "visual"
+  },
+  {
+    "id": "diagram",
+    "message": "Create a process diagram",
+    "expectedRoute": "visual"
+  },
+  {
+    "id": "flowchart",
+    "message": "Visualize this workflow as a flowchart",
+    "expectedRoute": "visual"
+  },
+  {
+    "id": "website",
+    "message": "Build a website for my shop",
+    "expectedRoute": "build"
+  },
+  {
+    "id": "landing",
+    "message": "Create a landing page in HTML",
+    "expectedRoute": "build"
+  },
+  {
+    "id": "download",
+    "message": "Create a downloadable CSV file",
+    "expectedRoute": "build"
+  },
+  {
+    "id": "bundle",
+    "message": "Generate a zip bundle with the source files",
+    "expectedRoute": "build"
+  },
+  {
+    "id": "settings",
+    "message": "Open settings",
+    "expectedRoute": "app"
+  },
+  {
+    "id": "currency-setting",
+    "message": "Change my default currency",
+    "expectedRoute": "app"
+  },
+  {
+    "id": "navigation",
+    "message": "Open the tax calculator",
+    "expectedRoute": "app"
+  },
+  {
+    "id": "search",
+    "message": "Search my saved calculations",
+    "expectedRoute": "app"
+  }
+]\n

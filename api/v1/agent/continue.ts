@@ -3,6 +3,8 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   getBody,
   getOwnedRun,
+  getInteractionState,
+  getActiveSkillsFromState,
   getRunEvents,
   getThreadMessages,
   handleAgentAuth,
@@ -70,6 +72,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       });
       res.setHeader("Cache-Control", "private, no-store");
       const envelope = successEnvelope(String(run.thread_id), runId, result);
+      envelope.activeSkills = getActiveSkillsFromState(await getInteractionState(context.db, runId));
       envelope.events = await getRunEvents(context.db, runId, context.user.id);
       envelope.messages = await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId);
       res.status(200).json(envelope);

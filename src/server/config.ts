@@ -11,6 +11,7 @@ export const serverConfig = {
   openaiApiKey: read("OPENAI_API_KEY"),
   openaiModelId: read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
   openaiFastModelId: read("OPENAI_FAST_MODEL_ID") ?? read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
+  openaiBuildModelId: read("OPENAI_BUILD_MODEL_ID") ?? read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
   agentV2Enabled: ["true", "1"].includes((read("AGENT_V2") ?? "").toLowerCase()),
 };
 

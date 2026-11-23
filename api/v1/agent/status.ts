@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   getOpenAIResponse,
   getInteractionState,
+  getActiveSkillsFromState,
   getOwnedRun,
   getRunEvents,
   getThreadMessages,
@@ -184,6 +185,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     const events = await getRunEvents(context.db, runId, context.user.id);
+    const routeState = await getInteractionState(context.db, runId);
+    const activeSkills = getActiveSkillsFromState(routeState);
     res.setHeader("Cache-Control", "private, no-store");
     res.status(200).json({
       ok: true,
@@ -197,7 +200,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       toolRequests: envelope.toolRequests,
       pendingToolRequests: envelope.toolRequests,
       pendingApprovals: envelope.approval ? [toApprovalRequest(envelope.approval, runId)] : [],
-      activeSkills: [],
+      activeSkills,
       // The current run's assistant payload is returned once in
       // assistant/structuredResponse. Do not include the same assistant row twice.
       messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId),
