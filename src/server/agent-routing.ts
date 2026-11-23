@@ -149,7 +149,10 @@ export function inferAgentRoute(args: {
   if (/\b(plan|financial plan|savings goal|milestone|checklist|action plan|budget plan|budgeting)\b|\bbudget\b/.test(text)) return { route: "plan", confidence: "high" };
   if (/\b(calculate|calculation|compute|interest|loan|tax|margin|break even|percentage|convert|amortization)\b/.test(text)
     || /(?:₦|\$|€|£)\s?\d|\d+(?:\.\d+)?\s?%/.test(text)) return { route: "calc", confidence: "high" };
-  if (/\b(settings|navigate|open calculator|open app|change theme|change currency|change tax country|search my)\b/.test(text)) return { route: "app", confidence: "high" };
+  if (/\b(open|launch|navigate to|go to)\b.*\b(calculator|app|settings|screen)\b/.test(text)
+    || /\b(settings|navigate|open app|change theme|change currency|change tax country|search my)\b/.test(text)) {
+    return { route: "app", confidence: "high" };
+  }
   if (/\b(summarize|summarise|review this document|read this document|extract from this file|compare these documents)\b/.test(text)) return { route: "document", confidence: "high" };
 
   const vagueTask = /\b(help me|i need|i want|can you|please|prepare|design|organize|organise|work out|set up|make me)\b/.test(text);
