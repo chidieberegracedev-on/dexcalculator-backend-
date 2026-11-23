@@ -8,15 +8,19 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "npm run typecheck && npm run validate:agent-contract",
-    "validate:agent-contract": "node scripts/validate-agent-contract.mjs"
+    "build": "npm run typecheck && npm run validate:agent-contract && npm run test:agent-v2",
+    "validate:agent-contract": "node scripts/validate-agent-contract.mjs",
+    "test:agent-v2": "tsx --test tests/agent-v2/*.test.ts",
+    "eval:agent-v2": "tsx --test tests/agent-v2/*.test.ts"
   },
   "dependencies": {
-    "@supabase/supabase-js": "2.119.0"
+    "@supabase/supabase-js": "2.119.0",
+    "ajv": "8.18.0"
   },
   "devDependencies": {
     "@vercel/node": "28.0.0",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "tsx": "4.20.6"
   },
   "overrides": {
     "@fastify/busboy": "3.2.2",
