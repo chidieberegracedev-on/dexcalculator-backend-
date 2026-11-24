@@ -1,3 +1,4 @@
+---
 id: artifact-builder
 name: Artifact Builder
 version: 0.2.0
