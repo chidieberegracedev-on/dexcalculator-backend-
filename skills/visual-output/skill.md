@@ -1,3 +1,4 @@
+---
 id: visual-output
 name: Visual Output
 version: 0.2.0
