@@ -1201,6 +1201,7 @@ export const ANDROID_TOOL_SCHEMA_DYNAMIC_ENUM_KEYS = [
   "supportedScheduleTypes",
   "supportedCurrencyCodes",
   "supportedTaxCountries",
+  "supportedTaxCountryCodes",
 ] as const;
 
 export type AndroidToolDynamicContextKey = typeof ANDROID_TOOL_SCHEMA_DYNAMIC_ENUM_KEYS[number];
@@ -1295,9 +1296,12 @@ function validateCalculatorInputs(calculatorId: string, inputs: JsonRecord, clie
       if (gross === null || gross <= 0) errors.push("TAX grossIncome must be > 0");
       const country = typeof inputs.country === "string" ? inputs.country.trim() : "";
       if (country) {
-        const countries = getDynamicValues(clientContext, "supportedTaxCountries");
-        if (!countries) errors.push("Cannot validate TAX country because clientContext.supportedTaxCountries was not supplied by this device.");
-        else if (!countries.some((item) => item.toLowerCase() === country.toLowerCase())) {
+        const countries = getDynamicValues(clientContext, "supportedTaxCountries") ?? [];
+        const countryCodes = getDynamicValues(clientContext, "supportedTaxCountryCodes") ?? [];
+        const hasTaxPresetContext = countries.length > 0 || countryCodes.length > 0;
+        if (!hasTaxPresetContext) {
+          errors.push("Cannot validate TAX country because supportedTaxCountries or supportedTaxCountryCodes were not supplied by this device.");
+        } else if (![...countries, ...countryCodes].some((item) => item.toLowerCase() === country.toLowerCase())) {
           errors.push("TAX country is not in the device's supported tax preset list.");
         }
       }
