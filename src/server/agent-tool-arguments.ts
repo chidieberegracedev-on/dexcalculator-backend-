@@ -16,6 +16,7 @@ type ParameterContract = {
   maximum?: number;
   enum?: string[] | DynamicEnum;
   additionalProperties?: boolean;
+  items?: { type: string };
 };
 type ToolContract = {
   riskClassification: "READ_ONLY" | "REVERSIBLE_WRITE" | "DESTRUCTIVE_OR_SENSITIVE";
@@ -316,7 +317,8 @@ const TOOL_CONTRACTS = {
         "name": "items",
         "type": "array",
         "required": true,
-        "description": "List of checklist item strings."
+        "description": "List of checklist item strings.",
+        "items": { "type": "string" }
       }
     ]
   },
@@ -1243,6 +1245,7 @@ export function getAndroidToolArgumentSchemas(clientContext?: unknown): Record<s
           ...(dynamicValues ? { enum: dynamicValues } : {}),
         } : {}),
         ...(parameter.additionalProperties !== undefined ? { additionalProperties: parameter.additionalProperties } : {}),
+        ...(parameter.items ? { items: parameter.items } : {}),
       };
       properties[parameter.name] = property;
       if (parameter.required) required.push(parameter.name);
