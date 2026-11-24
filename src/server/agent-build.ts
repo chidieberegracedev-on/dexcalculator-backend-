@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 export type AgentBuildOutputType = "website" | "bundle" | "download";
 
 export interface AgentBuildPlannedFile {
@@ -117,7 +119,7 @@ export function createAgentBuildStructuredResponse(
   const entry = generatedFiles.find((file) => file.path === plan.entryFile);
   if (!entry) throw new Error("AGENT_BUILD_ENTRY_FILE_MISSING");
 
-  const blockId = `build-${Date.now().toString(36)}`;
+  const blockId = randomUUID();
   if (plan.outputType === "download") {
     return {
       summaryText: `Your file, ${plan.title}, is ready for download.`,
