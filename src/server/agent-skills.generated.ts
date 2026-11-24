@@ -1,4 +1,4 @@
-/* Generated from skills/*/skill.md by scripts/generate-agent-skills.mjs. Do not edit by hand. */
+// Generated from skills/{skill-id}/skill.md by scripts/generate-agent-skills.mjs. Do not edit by hand.
 export interface AgentSkillPackage {
   id: string; name: string; version: string; description: string;
   routes: string[]; triggers: string[]; requiresTools: string[]; requiresContext: string[];
