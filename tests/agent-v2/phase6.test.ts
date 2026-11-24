@@ -60,7 +60,7 @@ test("Phase 6 build plan: rejects plans with more than 12 files", () => {
 });
 
 test("Phase 6 build plan: rejects parent traversal and absolute paths", () => {
-  for (const path of ["../secret.txt", "/etc/passwd", "C:\\windows\\system.ini", "assets/../../secret.js"]) {
+  for (const path of ["../secret.txt", "/etc/passwd", "C:\\windows\\system.ini", "assets/../../secret.js", ".env", "config/.secrets"]) {
     assert.throws(() => validateAgentBuildPlan({
       ...twelveFilePlan,
       files: [{ path, contentType: "text/plain", purpose: "Invalid path." }],
