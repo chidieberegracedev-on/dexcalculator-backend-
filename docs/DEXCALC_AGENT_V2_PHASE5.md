@@ -46,13 +46,19 @@ It returns the seven packages and their requirements. To evaluate device readine
 
 Each skill reports `readiness` (`enabled`, `disabled` or `unknown`), `enabledForDevice`, and missing prerequisites. The endpoint is private and uses `Cache-Control: private, no-store`.
 
-### Android tool argument schemas — blocked on source registry
+### Android tool argument schemas — imported from the Android registry
 
-The blueprint requires a strict JSON argument schema for every Android tool and server-side rejection of invalid arguments. The backend repository contains the 50 tool IDs and risk classifications, but it does not contain the actual Android `AgentLocalToolRegistry` definitions or parameter contracts.
+The Android-owned `AgentLocalToolRegistry` source was supplied and parsed directly. The backend now carries a validation mirror for all 50 canonical tool IDs and their 135 parameters, including required fields, declared types, numeric bounds, static enums, shared calendar creation parameters and risk classifications.
 
-I have not invented argument fields or required parameters. The registry endpoint marks `toolArgumentSchemas.status` as `awaiting_android_registry`. Current runtime validation continues to check the tool ID against the device/route allowlists and ensure arguments are a JSON object; it does **not** yet claim strict per-tool argument validation.
+- Root tool arguments reject unknown fields; required parameters, types and numeric bounds are validated before any request is queued for Android.
+- Dynamic enums are sourced from device context rather than invented on the server: `availableCalculatorIds`, `supportedRoutes`, `supportedPlanTypes`, `supportedScheduleTypes`, `supportedCurrencyCodes` and `supportedTaxCountries`. If a required dynamic list is missing, the server rejects that call and asks the model to repair it once.
+- `calc.run` and `calc.save` also validate the engine-specific input constraints present in Android's `validateCalculatorInputs`.
+- Invalid tool arguments are never emitted as pending Android requests. The model receives a structured validation result for one correction attempt; a second invalid result becomes a safe user-facing fallback.
+- The authenticated skills endpoint now returns `toolArgumentSchemas.status=ready`, the 50 per-tool schemas and the dynamic context keys. Optional comma-separated query fields can provide the current device lists for enum expansion.
+- The four Android destructive tools retain backend-generated explicit approval requests. Android remains the final execution authority for local permissions, exact tool availability and execution outcomes.
 
-To complete this part, import the exact Android `AgentLocalToolRegistry` source (or a generated JSON export containing each tool ID, parameter JSON Schema, required fields and additional-properties policy). Phase 5 can then derive the backend validator from that source and add negative tests for every tool.
+The client must include the dynamic enum arrays in `clientContext` when they are available. `supportedTaxCountries` should contain supported preset names. When the tax calculator accepts country codes, the server additionally supports a `supportedTaxCountryCodes` context list.
+
 
 ## Database, hosting and compatibility
 
@@ -65,7 +71,7 @@ To complete this part, import the exact Android `AgentLocalToolRegistry` source 
 
 ## Verification
 
-- Added Phase 5 unit tests for the seven packages, prerequisite gating, skill allowlists, explicit write intent, prompt loading, context detection, device readiness and canonical tool IDs.
+- Added Phase 5 unit tests for the seven packages, prerequisite gating, skill allowlists, explicit write intent, prompt loading, context detection, device readiness, all 50 Android argument schemas, risk-class parity, dynamic-enum fail-closed behavior, numeric bounds and calculator-specific validation.
 - Added 12 Phase 5 route/skill evaluation fixtures and integrated them into the existing eval runner.
 - Existing Phase 1 router tests were updated to reflect the new prerequisite gates.
 - The character-based instruction bound (`tokenBudget * 4`) is a conservative prompt-size guard, not a provider-token measurement. No token savings, cache hit rate, p95 latency or dollar savings are claimed until paired runtime usage data is collected.
@@ -73,4 +79,4 @@ To complete this part, import the exact Android `AgentLocalToolRegistry` source 
 
 ## Rollout and rollback
 
-Keep `AGENT_V2=false` until the Android registry schema integration and runtime acceptance are complete. Rollback is to leave the V2 flag disabled; the new skill packages and generated registry are inert with respect to the legacy runtime. No production data or existing memory/attachment tables are modified.
+Keep `AGENT_V2=false` until the Android client supplies the required dynamic enum context and authenticated Preview runtime acceptance is complete. Rollback is to leave the V2 flag disabled; the new skill packages and generated registry are inert with respect to the legacy runtime. No production data or existing memory/attachment tables are modified.
