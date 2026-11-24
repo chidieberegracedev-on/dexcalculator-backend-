@@ -119,16 +119,20 @@ export function createAgentBuildStructuredResponse(
 ): Record<string, unknown> {
   if (generatedFiles.length !== plan.files.length) throw new Error("AGENT_BUILD_FILE_SET_MISMATCH");
   const expected = new Map(plan.files.map((file) => [file.path, file.contentType]));
+  const seen = new Set<string>();
   let totalBytes = 0;
   for (const file of generatedFiles) {
-    if (expected.get(file.path) !== file.contentType || typeof file.content !== "string") {
+    if (!expected.has(file.path) || expected.get(file.path) !== file.contentType
+      || seen.has(file.path) || typeof file.content !== "string") {
       throw new Error("AGENT_BUILD_FILE_SET_MISMATCH");
     }
+    seen.add(file.path);
     const byteSize = Buffer.byteLength(file.content, "utf8");
     const fileLimit = plan.outputType === "bundle" ? 5 * 1024 * 1024 : 2 * 1024 * 1024;
     if (byteSize < 1 || byteSize > fileLimit) throw new Error("AGENT_BUILD_FILE_SIZE_LIMIT");
     totalBytes += byteSize;
   }
+  if (seen.size !== expected.size) throw new Error("AGENT_BUILD_FILE_SET_MISMATCH");
   const totalLimit = plan.outputType === "bundle" ? 10 * 1024 * 1024 : 2 * 1024 * 1024;
   if (totalBytes > totalLimit) throw new Error("AGENT_BUILD_TOTAL_SIZE_LIMIT");
 
