@@ -41,6 +41,7 @@ export default async function handler(
     supportedScheduleTypes: readQueryList(req.query.supportedScheduleTypes) ?? [],
     supportedCurrencyCodes: readQueryList(req.query.supportedCurrencyCodes) ?? [],
     supportedTaxCountries: readQueryList(req.query.supportedTaxCountries) ?? [],
+    supportedTaxCountryCodes: readQueryList(req.query.supportedTaxCountryCodes) ?? [],
   };
 
   res.setHeader("Cache-Control", "private, no-store");
