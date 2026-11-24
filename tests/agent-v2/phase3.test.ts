@@ -6,6 +6,10 @@ import {
   containsAttachmentPromptInjection,
   extractResponsesOutputText,
 } from "../../src/server/agent-attachment-index.js";
+import {
+  getAgentFileToolDeclarations,
+  parseAgentFileToolCalls,
+} from "../../src/server/agent-file-tools.js";
 
 test("Phase 3 chunks stay near the 700-token target and overlap neighbouring chunks", () => {
   const text = Array.from({ length: 1800 }, (_, index) => `word${index}.`).join(" ");
@@ -54,4 +58,38 @@ test("Phase 3 image extraction reads the raw Responses API output array", () => 
     }],
   };
   assert.equal(extractResponsesOutputText(response), "A receipt showing NGN 12,500.");
+});
+
+
+test("Phase 3 file tools expose strict search and bounded page-read schemas", () => {
+  const tools = getAgentFileToolDeclarations();
+  assert.equal(tools.length, 2);
+  const search = tools.find((tool) => tool.name === "agent_file_search");
+  const read = tools.find((tool) => tool.name === "agent_file_read");
+  assert.equal(search?.strict, true);
+  assert.equal(read?.strict, true);
+  assert.deepEqual(search?.parameters && (search.parameters as any).required, ["file_id", "query"]);
+  assert.deepEqual(read?.parameters && (read.parameters as any).required, ["file_id", "page_range"]);
+  assert.equal((read?.parameters as any).properties.page_range.properties.start_page.minimum, 1);
+});
+
+test("Phase 3 file tool parser recognises only the two private server tools", () => {
+  const calls = parseAgentFileToolCalls({
+    output: [
+      { type: "function_call", name: "agent_file_search", call_id: "file-search-1", arguments: JSON.stringify({ file_id: "c0a80101-0000-4000-8000-000000000001", query: "payment terms" }) },
+      { type: "function_call", name: "agent_file_read", call_id: "file-read-1", arguments: { file_id: "c0a80101-0000-4000-8000-000000000001", page_range: { start_page: 2, end_page: 4 } } },
+      { type: "function_call", name: "run_android_action", call_id: "device-1", arguments: "{}" },
+    ],
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].name, "agent_file_search");
+  assert.equal(calls[1].name, "agent_file_read");
+});
+
+test("Phase 3 file tool parser preserves invalid argument objects for safe validation errors", () => {
+  const calls = parseAgentFileToolCalls({
+    output: [{ type: "function_call", name: "agent_file_read", call_id: "file-read-invalid", arguments: "{invalid" }],
+  });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].arguments, {});
 });
