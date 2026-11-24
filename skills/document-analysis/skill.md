@@ -1,3 +1,4 @@
+---
 id: document-analysis
 name: Document Analysis
 version: 0.2.0
