@@ -107,7 +107,7 @@ test("tool subsets: explanatory planning questions do not expose write tools", (
     availableToolIds: ["plan.list", "plan.get_detail", "plan.create", "plan.delete"],
     availableContextIds: ["defaultCurrency"],
   });
-  assert.deepEqual(plan.toolIds, ["plan.list"]);
+  assert.deepEqual(plan.toolIds, ["plan.list", "plan.get_detail"]);
 });
 
 test("tool subsets: destructive tools require explicit destructive wording", () => {
