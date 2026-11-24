@@ -1,4 +1,5 @@
 import type { AgentRoutePlan } from "./agent-routing.js";
+import { buildActiveSkillInstructions } from "./agent-skill-manager.js";
 
 const CORE = [
   "You are DexCalc, a warm and capable assistant inside a financial calculator and planning app. Help with anything the user asks, not only finance.",
@@ -55,5 +56,6 @@ export function buildAgentV2Instructions(plan: AgentRoutePlan): string {
   if (blocks.has("diagram")) modules.push(DIAGRAM_MODULE);
   if (blocks.has("website") || blocks.has("download") || blocks.has("bundle")) modules.push(ARTIFACT_MODULE);
   if (blocks.has("document_summary")) modules.push(DOCUMENT_MODULE);
+  modules.push(...buildActiveSkillInstructions(plan.skillIds));
   return modules.join("\n\n");
 }
