@@ -20,7 +20,8 @@ type ChunkRecord = {
 };
 
 const MAX_EXTRACT_BYTES = 20 * 1024 * 1024;
-const CHUNK_TARGET_CHARS = 2800; // approximately 700 tokens
+const CHUNK_TARGET_CHARS = 2800; // initial window, then bounded by the conservative token estimate
+const MAX_CHUNK_TOKEN_ESTIMATE = 760;
 const CHUNK_OVERLAP_CHARS = 320; // approximately 80 tokens
 const MAX_SEARCH_CHUNKS = 4;
 const MAX_CONTEXT_CHARS = 4800;
