@@ -1,3 +1,4 @@
+---
 id: financial-planning
 name: Financial Planning
 version: 0.3.0
