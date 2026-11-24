@@ -41,28 +41,6 @@ export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
   app: ["paragraph", "options"],
 };
 
-const ROUTE_SKILLS: Record<AgentRoute, string[]> = {
-  chat: [],
-  calc: ["calculator-workflows"],
-  plan: ["financial-planning"],
-  schedule: ["plans-and-scheduling"],
-  document: ["document-analysis"],
-  visual: ["visual-output"],
-  build: ["artifact-builder"],
-  app: ["app-control"],
-};
-
-const ROUTE_REQUIRED_TOOLS: Record<AgentRoute, readonly AndroidToolId[]> = {
-  chat: [],
-  calc: ["calc.list", "calc.get_schema", "calc.run"],
-  plan: ["plan.list", "plan.get_detail"],
-  schedule: ["calendar.list_upcoming", "calendar.search"],
-  document: [],
-  visual: [],
-  build: [],
-  app: ["app.get_capabilities"],
-};
-
 const ROUTE_TOOLS: Record<AgentRoute, readonly AndroidToolId[]> = {
   chat: [],
   calc: ["calc.list", "calc.get_schema", "calc.run", "calc.save", "calc.attach_to_plan"],
@@ -198,7 +176,13 @@ export function createAgentRoutePlan(args: {
     skillVersions: Object.fromEntries(activations.map(({ skill }) => [skill.id, skill.version])),
     skillActivationReasons: Object.fromEntries(activations.map(({ skill, reason }) => [skill.id, reason])),
     toolIds,
-    allowedBlockTypes: [...ROUTE_BLOCK_TYPES[args.route], ...UNIVERSAL_BLOCKS],
+    allowedBlockTypes: [
+      ...ROUTE_BLOCK_TYPES[args.route].filter((blockType) =>
+        blockType === "heading" || activations.length === 0
+          || activations.some(({ skill }) => skill.allowedBlocks.includes(blockType)),
+      ),
+      ...UNIVERSAL_BLOCKS,
+    ],
     modelTier: ROUTE_TIER[args.route],
     reasoningEffort: ROUTE_EFFORT[args.route],
     maxOutputTokens: ROUTE_LIMITS[args.route],
