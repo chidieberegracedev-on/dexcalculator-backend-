@@ -1,3 +1,4 @@
+---
 id: app-control
 name: App Control
 version: 0.2.0
