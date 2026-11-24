@@ -33,7 +33,8 @@ export function normalizeBuildPath(value: string): string {
   const normalized = value.trim().replace(/\\/g, "/");
   if (!normalized || normalized.startsWith("/") || /^[a-z]+:/i.test(normalized)
     || normalized.includes("\u0000") || normalized.length > MAX_PATH_LENGTH
-    || normalized.split("/").some((part) => !part || part === "." || part === "..")) {
+    || normalized.split("/").some((part) => !part || part === "." || part === ".."
+      || part.startsWith("."))) {
     throw new Error("AGENT_BUILD_PATH_INVALID");
   }
   return normalized;
@@ -116,6 +117,21 @@ export function createAgentBuildStructuredResponse(
   plan: AgentBuildPlan,
   generatedFiles: Array<AgentBuildPlannedFile & { content: string }>,
 ): Record<string, unknown> {
+  if (generatedFiles.length !== plan.files.length) throw new Error("AGENT_BUILD_FILE_SET_MISMATCH");
+  const expected = new Map(plan.files.map((file) => [file.path, file.contentType]));
+  let totalBytes = 0;
+  for (const file of generatedFiles) {
+    if (expected.get(file.path) !== file.contentType || typeof file.content !== "string") {
+      throw new Error("AGENT_BUILD_FILE_SET_MISMATCH");
+    }
+    const byteSize = Buffer.byteLength(file.content, "utf8");
+    const fileLimit = plan.outputType === "bundle" ? 5 * 1024 * 1024 : 2 * 1024 * 1024;
+    if (byteSize < 1 || byteSize > fileLimit) throw new Error("AGENT_BUILD_FILE_SIZE_LIMIT");
+    totalBytes += byteSize;
+  }
+  const totalLimit = plan.outputType === "bundle" ? 10 * 1024 * 1024 : 2 * 1024 * 1024;
+  if (totalBytes > totalLimit) throw new Error("AGENT_BUILD_TOTAL_SIZE_LIMIT");
+
   const entry = generatedFiles.find((file) => file.path === plan.entryFile);
   if (!entry) throw new Error("AGENT_BUILD_ENTRY_FILE_MISSING");
 
