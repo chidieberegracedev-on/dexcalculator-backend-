@@ -81,6 +81,7 @@ test("skills: only activate a route skill when its required tools are present", 
     route: "calc",
     message: "Calculate compound interest",
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
+    availableContextIds: ["availableCalculatorIds"],
   });
   assert.deepEqual(missing.skillIds, []);
   assert.deepEqual(ready.skillIds, ["calculator-workflows"]);
