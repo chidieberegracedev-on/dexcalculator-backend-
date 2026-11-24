@@ -1686,9 +1686,11 @@ async function readAgentBuildFileStream(args: {
   const reader = httpResponse.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let outputText = "";
-  let finalResponse: OpenAIResponse | null = null;
-  let streamFailure: string | null = null;
+  const streamState: {
+    outputText: string;
+    finalResponse: OpenAIResponse | null;
+    failure: string | null;
+  } = { outputText: "", finalResponse: null, failure: null };
 
   const consumeEvent = (source: string): void => {
     const data = source.split(/\r?\n/)
@@ -1700,17 +1702,17 @@ async function readAgentBuildFileStream(args: {
     try { event = JSON.parse(data); } catch { return; }
     if (!isRecord(event) || typeof event.type !== "string") return;
     if (event.type === "response.output_text.delta" && typeof event.delta === "string") {
-      outputText += event.delta;
+      streamState.outputText += event.delta;
       return;
     }
     if (event.type === "response.completed" && isRecord(event.response)) {
-      finalResponse = event.response as OpenAIResponse;
+      streamState.finalResponse = event.response as OpenAIResponse;
       return;
     }
     if (event.type === "response.failed" || event.type === "error" || event.type === "response.incomplete") {
       const message = isRecord(event.error) && typeof event.error.message === "string"
         ? event.error.message : `OpenAI stream ended with ${event.type}`;
-      streamFailure = message.slice(0, 300);
+      streamState.failure = message.slice(0, 300);
     }
   };
 
@@ -1733,11 +1735,12 @@ async function readAgentBuildFileStream(args: {
     reader.releaseLock();
   }
 
-  if (streamFailure) throw new Error(`AGENT_BUILD_STREAM_FAILED: ${streamFailure}`);
+  if (streamState.failure) throw new Error(`AGENT_BUILD_STREAM_FAILED: ${streamState.failure}`);
+  const finalResponse = streamState.finalResponse;
   if (!finalResponse || finalResponse.status !== "completed") {
     throw new Error("AGENT_BUILD_STREAM_NOT_COMPLETED");
   }
-  const text = outputText || extractText(finalResponse);
+  const text = streamState.outputText || extractText(finalResponse);
   if (!text.trim()) throw new Error("AGENT_BUILD_STREAM_EMPTY");
   return { text, response: finalResponse };
 }
@@ -1782,6 +1785,15 @@ async function completeAgentBuild(args: {
     userId: args.userId,
     clientContext: args.clientContext,
     usageComponent: "build_assembly",
+  });
+  const currentState = await getInteractionState(args.db, args.runId);
+  const currentProviderState = isRecord(currentState?.provider_state) ? currentState.provider_state : {};
+  const currentBuildJob = isRecord(currentProviderState.buildJob) ? currentProviderState.buildJob : {};
+  await saveInteractionState(args.db, args.runId, {
+    providerState: {
+      ...currentProviderState,
+      buildJob: { ...currentBuildJob, phase: "completed", completedAt: new Date().toISOString() },
+    },
   });
   await insertEvent(args.db, args.runId, args.userId, "block.completed", {
     blockType: args.plan.outputType,
@@ -1832,6 +1844,7 @@ export async function processNextAgentBuildStep(args: {
     totalFiles: plan.files.length,
   });
 
+  let stagedPaths = [...completedPaths];
   try {
     const generated = await readAgentBuildFileStream({
       model: serverConfig.openaiBuildModelId,
@@ -1859,6 +1872,7 @@ export async function processNextAgentBuildStep(args: {
       content,
     });
 
+    stagedPaths = [...stagedPaths, staged.path];
     const nextCompleted = [...completedPaths, staged.path];
     const nextIndex = index + 1;
     const nextJob = {
@@ -1915,7 +1929,7 @@ export async function processNextAgentBuildStep(args: {
         userId: args.userId,
         threadId: args.threadId,
         runId: args.runId,
-        paths: completedPaths,
+        paths: stagedPaths,
       });
     } catch {
       // Cleanup is best-effort when an individual file build fails.
