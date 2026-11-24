@@ -146,15 +146,18 @@ export function inferAgentRoute(args: {
   if (/\b(website|landing page|web page|html|download|downloadable|file generation|bundle|zip file|build an app|generate a website)\b/.test(text)) return { route: "build", confidence: "high" };
   if (/\b(chart|diagram|graph|visuali[sz]e|plot|flowchart)\b/.test(text)) return { route: "visual", confidence: "high" };
   if (/\b(remind|reminder|schedule|calendar|event|appointment|due date)\b/.test(text)) return { route: "schedule", confidence: "high" };
-  if (/\b(plan|financial plan|savings goals?|milestones?|checklists?|action plan|budget plan|budgeting)\b|\bbudget\b/.test(text)) return { route: "plan", confidence: "high" };
+  if (/\b(plan|financial plans?|financial goals?|savings goals?|milestones?|checklists?|action plan|budget plan|budgeting)\b|\bbudget\b/.test(text)) return { route: "plan", confidence: "high" };
   if (/\b(open|launch|navigate to|go to)\b.*\b(calculator|app|settings|screen)\b/.test(text)
     || /\b(settings|navigate|open app|change (?:my )?(?:default )?(?:theme|currency|tax country)|set (?:my )?(?:default )?(?:theme|currency|tax country)|search my)\b/.test(text)) {
     return { route: "app", confidence: "high" };
   }
-  if (/\b(calculate|calculation|compute|interest|loan|tax|margin|break even|percentage|convert|amortization)\b/.test(text)
+  if (/\b(calculate|calculation|compute|recalculate|recalculation|interest|loan|tax|margin|break even|percentage|convert|amortization)\b/.test(text)
     || /(?:₦|\$|€|£)\s?\d|\d+(?:\.\d+)?\s?%/.test(text)) return { route: "calc", confidence: "high" };
 
-  if (/\b(summarize|summarise|review this document|read this document|extract from this file|compare these documents)\b/.test(text)) return { route: "document", confidence: "high" };
+  if (/\b(summarize|summarise)\b.*\b(document|file|attachment|pdf|spreadsheet)\b/.test(text)
+    || /\b(review|read) this document\b|\bextract from this file\b|\bcompare these documents\b/.test(text)) {
+    return { route: "document", confidence: "high" };
+  }
 
   const vagueTask = /\b(help me|i need|i want|can you|please|prepare|design|organize|organise|work out|set up|make me)\b/.test(text);
   if (message.length >= 80 && vagueTask) return { route: "chat", confidence: "low" };

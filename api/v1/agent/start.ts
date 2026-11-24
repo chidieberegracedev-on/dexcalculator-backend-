@@ -1,11 +1,12 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { loadThreadContext } from "../../../src/server/agent-context.js";
+import { serverConfig } from "../../../src/server/config.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
   failRunSafely,
   getBody,
   getRunEvents,
   getThreadMessages,
-  getLatestThreadInteraction,
   getOwnedRun,
   getInteractionState,
   getActiveSkillsFromState,
@@ -124,12 +125,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    const previousInteractionId = await getLatestThreadInteraction(
-      context.db,
-      thread.id,
-      context.user.id,
-    );
-
     const attachments = await resolveAgentAttachments(context.db, {
       userId: context.user.id,
       threadId: thread.id,
@@ -152,11 +147,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
+    const threadContext = serverConfig.agentV2Enabled
+      ? await loadThreadContext(context.db, context.user.id, thread.id, begun.runId)
+      : null;
+
     const interaction = await createOpenAIResponse({
       message,
       attachments,
       clientContext: body.clientContext,
-      previousResponseId: previousInteractionId ?? undefined,
+      conversationInput: threadContext?.input,
+      conversationContextStats: threadContext ? {
+        estimatedTokens: threadContext.estimatedTokens,
+        recentMessageCount: threadContext.recentMessageIds.length,
+      } : undefined,
       usageContext: {
         db: context.db,
         runId,
