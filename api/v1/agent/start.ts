@@ -1,5 +1,12 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
+import {
+  buildAgentAttachmentContext,
+  processAgentAttachmentExtraction,
+  queueAgentAttachmentExtraction,
+  resolveThreadAgentAttachments,
+} from "../../../src/server/agent-attachment-index.js";
 import { serverConfig } from "../../../src/server/config.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
@@ -147,18 +154,61 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
+    const threadFiles = serverConfig.agentV2Enabled
+      ? await resolveThreadAgentAttachments(context.db, { userId: context.user.id, threadId: thread.id })
+      : [];
+    // Backfill files created before Phase 3. The extraction job is persisted
+    // before its promise is handed to Vercel's post-response lifecycle.
+    for (const file of threadFiles.filter((item) => item.extractionStatus === "pending")) {
+      const queued = await queueAgentAttachmentExtraction(context.db, {
+        attachmentId: file.id,
+        userId: context.user.id,
+      });
+      if (queued) {
+        waitUntil(processAgentAttachmentExtraction(context.db, {
+          attachmentId: file.id,
+          userId: context.user.id,
+        }));
+      }
+    }
     const threadContext = serverConfig.agentV2Enabled
       ? await loadThreadContext(context.db, context.user.id, thread.id, begun.runId)
       : null;
+    const attachmentContext = serverConfig.agentV2Enabled
+      ? await buildAgentAttachmentContext(context.db, {
+          userId: context.user.id,
+          threadId: thread.id,
+          query: message,
+        })
+      : null;
+    const conversationInput = [
+      ...(threadContext?.input ?? []),
+      ...(attachmentContext?.input ?? []),
+    ];
+    // Once extraction is ready, pass only retrieved chunks and a manifest.
+    // Until then, preserve the existing native-file route as a safe fallback.
+    const nativeAttachments = serverConfig.agentV2Enabled
+      ? threadFiles.filter((item) => item.extractionStatus !== "ready")
+      : attachments;
 
     const interaction = await createOpenAIResponse({
       message,
-      attachments,
+      attachments: nativeAttachments,
+      attachmentContextPresent: serverConfig.agentV2Enabled && threadFiles.length > 0,
       clientContext: body.clientContext,
-      conversationInput: threadContext?.input,
+      conversationInput: conversationInput.length ? conversationInput : undefined,
       conversationContextStats: threadContext ? {
         estimatedTokens: threadContext.estimatedTokens,
         recentMessageCount: threadContext.recentMessageIds.length,
+        attachmentManifestCount: attachmentContext?.manifestCount ?? 0,
+        retrievedAttachmentChunkCount: attachmentContext?.retrievedChunkCount ?? 0,
+        readyAttachmentCount: threadFiles.filter((item) => item.extractionStatus === "ready").length,
+      } : attachmentContext ? {
+        estimatedTokens: 0,
+        recentMessageCount: 0,
+        attachmentManifestCount: attachmentContext.manifestCount,
+        retrievedAttachmentChunkCount: attachmentContext.retrievedChunkCount,
+        readyAttachmentCount: threadFiles.filter((item) => item.extractionStatus === "ready").length,
       } : undefined,
       usageContext: {
         db: context.db,

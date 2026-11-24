@@ -43,4 +43,11 @@ for (const item of phase2) {
   assert.equal(inferred.route, item.expectedRoute, `Phase 2 route mismatch: ${item.id}`);
 }
 
-process.stdout.write(`Agent V2 evals passed: Phase 0 ${phase0.length}; Phase 1 ${phase1.length}; Phase 2 ${phase2.length}\\n`);
+const phase3 = JSON.parse(readFileSync(resolve(process.cwd(), "evals/phase3.json"), "utf8")) as EvalCase[];
+assert.ok(phase3.length >= 10, "Phase 3 attachment eval suite must contain at least 10 cases");
+for (const item of phase3) {
+  const inferred = inferAgentRoute({ message: item.message, hasAttachments: item.hasAttachments });
+  assert.equal(inferred.route, item.expectedRoute, `Phase 3 attachment route mismatch: ${item.id}`);
+}
+
+process.stdout.write(`Agent V2 evals passed: Phase 0 ${phase0.length}; Phase 1 ${phase1.length}; Phase 2 ${phase2.length}; Phase 3 ${phase3.length}\\n`);

@@ -29,6 +29,7 @@ export interface AgentAttachmentInput {
   contentType: string;
   byteSize: number;
   signedUrl: string;
+  extractionStatus: string;
 }
 
 function cleanFilename(value: string): string {
@@ -181,7 +182,7 @@ export async function resolveAgentAttachments(
   if (ids.length === 0) return [];
 
   const { data, error } = await db.from("agent_attachments")
-    .select("id,user_id,thread_id,storage_path,original_filename,content_type,byte_size,status")
+    .select("id,user_id,thread_id,storage_path,original_filename,content_type,byte_size,status,extraction_status")
     .eq("user_id", args.userId)
     .eq("thread_id", args.threadId)
     .eq("status", "ready")
@@ -204,6 +205,7 @@ export async function resolveAgentAttachments(
       contentType: String(item.content_type),
       byteSize: Number(item.byte_size),
       signedUrl: signed.signedUrl,
+      extractionStatus: String(item.extraction_status ?? "pending"),
     });
   }
   return resolved;
