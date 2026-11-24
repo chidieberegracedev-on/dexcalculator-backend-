@@ -605,7 +605,7 @@ export async function stageAgentBuildFile(args: {
     .upload(storagePath, bytes, {
       contentType,
       upsert: true,
-      cacheControl: "private, max-age=0",
+      cacheControl: "0",
     });
   if (error) throw new Error("AGENT_BUILD_STAGE_STORE_FAILED");
   return { path: relativePath, byteSize: bytes.byteLength };
