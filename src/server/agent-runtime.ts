@@ -895,7 +895,7 @@ async function refreshThreadSummaryIfNeeded(args: {
   try {
     const [{ data: messages, error: messageError }, { data: previous, error: summaryError }] = await Promise.all([
       args.db.from("agent_messages")
-        .select("id,role,content,created_at")
+        .select("id,role,content,created_at,run_id")
         .eq("thread_id", args.threadId).eq("user_id", args.userId)
         .order("created_at", { ascending: true }).limit(200),
       args.db.from("agent_summaries")
@@ -922,8 +922,18 @@ async function refreshThreadSummaryIfNeeded(args: {
     const olderThanRecentSixTurns = pending.slice(0, -12);
     const unSummarizedTokens = Math.ceil(olderThanRecentSixTurns.reduce((sum, row) => sum + row.text.length, 0) / 4);
     const turnCount = pending.filter((row) => row.role === "user").length;
+    const currentRunUser = rows.find((row) => row.run_id === args.runId && row.role === "user");
+    const currentRunUserIndex = currentRunUser ? rows.findIndex((row) => row.id === currentRunUser.id) : -1;
+    const previousThreadMessage = currentRunUserIndex > 0
+      ? rows.slice(0, currentRunUserIndex).filter((row) => row.role === "user" || row.role === "assistant").at(-1)
+      : undefined;
+    const currentRunTimestamp = currentRunUser ? Date.parse(String(currentRunUser.created_at)) : Number.NaN;
+    const previousTimestamp = previousThreadMessage ? Date.parse(String(previousThreadMessage.created_at)) : Number.NaN;
+    const hoursSinceLastMessage = Number.isFinite(currentRunTimestamp) && Number.isFinite(previousTimestamp)
+      ? Math.max(0, (currentRunTimestamp - previousTimestamp) / 3_600_000)
+      : undefined;
     if (!olderThanRecentSixTurns.length
-      || !shouldRefreshThreadSummary({ turnCount, unSummarizedTokens })) return;
+      || !shouldRefreshThreadSummary({ turnCount, unSummarizedTokens, hoursSinceLastMessage })) return;
     const summaryInput = {
       previous_summary: priorSummary,
       new_messages: olderThanRecentSixTurns,
