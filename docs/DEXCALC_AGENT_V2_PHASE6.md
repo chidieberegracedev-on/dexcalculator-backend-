@@ -40,7 +40,8 @@ The existing status envelope returns the final assistant payload in `assistant` 
 
 - Phase 6 unit tests cover a 12-file plan, more than 12 files, unsafe paths, hidden path rejection, duplicate/missing files, invalid entry file, one-file downloads, marker parsing, marker mismatch/extra marker, empty files, exact generated file set, per-file and total byte limits, and canonical response schema validation for website/bundle/download outputs.
 - Phase 6 evals cover build route selection for websites, multi-page sites, bundles, downloads and non-build prompts.
-- Vercel Preview build and test results are recorded in the PR after deployment.
+- The latest head commit has not received a Vercel build. Both linked Vercel Preview projects currently return a `build-rate-limit` failure context, so the full latest-head typecheck, unit tests and evals have not run.
+- A Preview build of an earlier intermediate commit did compile far enough to expose one TypeScript closure-narrowing error in the stream reader. That error was fixed by keeping streamed response state in a mutable object, but the corrected head has not yet been rebuilt by Vercel.
 - The 12-file acceptance is currently a deterministic plan/parser/schema fixture; no live 12-file OpenAI generation benchmark has yet been run. Per-run provider usage is recorded separately as `build_plan` and `build_file`; no token/cost or duration savings claim is made without an end-to-end measurement.
 
 ## Rollout and rollback
