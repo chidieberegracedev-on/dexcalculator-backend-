@@ -219,6 +219,7 @@ function normalizeClientContext(
     // Android should include both preset country names and country codes because
     // TaxEngine accepts either for calculator inputs.
     supportedTaxCountries: normalizeContextStringList(context.supportedTaxCountries, 80),
+    supportedTaxCountryCodes: normalizeContextStringList(context.supportedTaxCountryCodes, 12),
   };
 }
 
