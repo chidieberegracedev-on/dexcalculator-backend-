@@ -1749,7 +1749,6 @@ async function completeAgentBuild(args: {
   runId: string;
   plan: AgentBuildPlan;
   prompt: string;
-  completedPaths: string[];
   responseId: string;
   clientContext?: unknown;
 }): Promise<void> {
@@ -1816,10 +1815,9 @@ export async function processNextAgentBuildStep(args: {
 
   const plan = validateAgentBuildPlan(job.plan);
   const prompt = typeof job.prompt === "string" ? job.prompt.slice(0, 8000) : "";
-  const index = Number.isInteger(job.nextFileIndex) ? Number(job.nextFileIndex) : 0;
+  const index = typeof job.nextFileIndex === "number" && Number.isInteger(job.nextFileIndex) ? job.nextFileIndex : -1;
   const completedPaths = Array.isArray(job.completedPaths)
     ? job.completedPaths.filter((value): value is string => typeof value === "string") : [];
-  const lastResponseId = typeof job.lastResponseId === "string" ? job.lastResponseId : null;
   const clientContext = providerState.clientContext;
 
   if (!prompt || index < 0 || index >= plan.files.length || completedPaths.length !== index) {
@@ -1906,7 +1904,6 @@ export async function processNextAgentBuildStep(args: {
         runId: args.runId,
         plan,
         prompt,
-        completedPaths: nextCompleted,
         responseId: generated.response.id,
         clientContext,
       });
