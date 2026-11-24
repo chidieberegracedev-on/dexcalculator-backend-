@@ -52,6 +52,7 @@ test("tool subsets: each plan is the intersection of route tools and device tool
     route: "calc",
     message: "Calculate my monthly repayment",
     availableToolIds: ["calc.run", "plan.delete", "saved.delete", "invented.tool"],
+    availableContextIds: ["availableCalculatorIds"],
   });
   assert.deepEqual(plan.toolIds, ["calc.run"]);
 });
@@ -61,11 +62,13 @@ test("tool subsets: saving is exposed only when the user explicitly asks to save
     route: "calc",
     message: "Calculate compound interest",
     availableToolIds: ["calc.run", "calc.save"],
+    availableContextIds: ["availableCalculatorIds"],
   });
   const save = createAgentRoutePlan({
     route: "calc",
     message: "Calculate compound interest and save the result",
     availableToolIds: ["calc.run", "calc.save"],
+    availableContextIds: ["availableCalculatorIds"],
   });
   assert.deepEqual(ordinary.toolIds, ["calc.run"]);
   assert.deepEqual(save.toolIds, ["calc.run", "calc.save"]);
@@ -92,6 +95,7 @@ test("tool subsets: reminder creation is exposed for an explicit reminder reques
     route: "schedule",
     message: "Remind me tomorrow at 9am",
     availableToolIds: ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"],
+    availableContextIds: ["timezone"],
   });
   assert.deepEqual(plan.toolIds, ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"]);
 });
@@ -100,7 +104,8 @@ test("tool subsets: explanatory planning questions do not expose write tools", (
   const plan = createAgentRoutePlan({
     route: "plan",
     message: "Explain how budgeting and financial planning work",
-    availableToolIds: ["plan.list", "plan.create", "plan.delete"],
+    availableToolIds: ["plan.list", "plan.get_detail", "plan.create", "plan.delete"],
+    availableContextIds: ["defaultCurrency"],
   });
   assert.deepEqual(plan.toolIds, ["plan.list"]);
 });
@@ -109,12 +114,14 @@ test("tool subsets: destructive tools require explicit destructive wording", () 
   const ordinary = createAgentRoutePlan({
     route: "plan",
     message: "Show my plans",
-    availableToolIds: ["plan.list", "plan.delete"],
+    availableToolIds: ["plan.list", "plan.get_detail", "plan.delete"],
+    availableContextIds: ["defaultCurrency"],
   });
   const explicit = createAgentRoutePlan({
     route: "plan",
     message: "Delete my old plan",
-    availableToolIds: ["plan.list", "plan.delete"],
+    availableToolIds: ["plan.list", "plan.get_detail", "plan.delete"],
+    availableContextIds: ["defaultCurrency"],
   });
   assert.deepEqual(ordinary.toolIds, ["plan.list"]);
   assert.deepEqual(explicit.toolIds, ["plan.list", "plan.delete"]);
@@ -136,6 +143,7 @@ test("tool subsets: app-control never receives unrelated plan deletion tools", (
     route: "app",
     message: "Open calculator",
     availableToolIds: [...ANDROID_TOOL_IDS],
+    availableContextIds: ["availableToolIds"],
   });
   assert.ok(plan.toolIds.includes("app.open_calculator"));
   assert.ok(!plan.toolIds.includes("plan.delete"));
