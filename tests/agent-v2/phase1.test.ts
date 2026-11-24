@@ -51,27 +51,27 @@ test("tool subsets: each plan is the intersection of route tools and device tool
   const plan = createAgentRoutePlan({
     route: "calc",
     message: "Calculate my monthly repayment",
-    availableToolIds: ["calc.run", "plan.delete", "saved.delete", "invented.tool"],
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "plan.delete", "saved.delete", "invented.tool"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(plan.toolIds, ["calc.run"]);
+  assert.deepEqual(plan.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
 });
 
 test("tool subsets: saving is exposed only when the user explicitly asks to save", () => {
   const ordinary = createAgentRoutePlan({
     route: "calc",
     message: "Calculate compound interest",
-    availableToolIds: ["calc.run", "calc.save"],
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
     availableContextIds: ["availableCalculatorIds"],
   });
   const save = createAgentRoutePlan({
     route: "calc",
     message: "Calculate compound interest and save the result",
-    availableToolIds: ["calc.run", "calc.save"],
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(ordinary.toolIds, ["calc.run"]);
-  assert.deepEqual(save.toolIds, ["calc.run", "calc.save"]);
+  assert.deepEqual(ordinary.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
+  assert.deepEqual(save.toolIds, ["calc.list", "calc.get_schema", "calc.run", "calc.save"]);
 });
 
 test("skills: only activate a route skill when its required tools are present", () => {
@@ -123,8 +123,8 @@ test("tool subsets: destructive tools require explicit destructive wording", () 
     availableToolIds: ["plan.list", "plan.get_detail", "plan.delete"],
     availableContextIds: ["defaultCurrency"],
   });
-  assert.deepEqual(ordinary.toolIds, ["plan.list"]);
-  assert.deepEqual(explicit.toolIds, ["plan.list", "plan.delete"]);
+  assert.deepEqual(ordinary.toolIds, ["plan.list", "plan.get_detail"]);
+  assert.deepEqual(explicit.toolIds, ["plan.list", "plan.get_detail", "plan.delete"]);
 });
 
 test("tool subsets: chat, documents and builds do not expose Android tools", () => {
