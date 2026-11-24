@@ -53,13 +53,33 @@ function splitIntoChunks(
   let start = 0;
   while (start < normalized.length) {
     let end = Math.min(normalized.length, start + CHUNK_TARGET_CHARS);
+    // Word/punctuation-heavy text can exceed the conservative token estimate
+    // even inside the 2,800-character window. Binary-search the largest safe
+    // end position so stored chunks remain within the 760-token target.
+    if (estimateTokens(normalized.slice(start, end)) > MAX_CHUNK_TOKEN_ESTIMATE) {
+      let low = start + 1;
+      let high = end;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (estimateTokens(normalized.slice(start, mid)) <= MAX_CHUNK_TOKEN_ESTIMATE) {
+          low = mid;
+        } else {
+          high = mid - 1;
+        }
+      }
+      end = low;
+    }
     if (end < normalized.length) {
       const boundary = Math.max(
         normalized.lastIndexOf("\n", end),
         normalized.lastIndexOf(". ", end),
         normalized.lastIndexOf("; ", end),
       );
-      if (boundary > start + Math.floor(CHUNK_TARGET_CHARS * 0.65)) end = boundary + 1;
+      const candidateEnd = boundary + 1;
+      if (boundary > start + Math.floor((end - start) * 0.65)
+        && estimateTokens(normalized.slice(start, candidateEnd)) <= MAX_CHUNK_TOKEN_ESTIMATE) {
+        end = candidateEnd;
+      }
     }
     const content = normalized.slice(start, end).trim();
     if (content) {
