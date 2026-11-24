@@ -159,8 +159,8 @@ async function searchFile(
   // The shared RPC performs ranked full-text search. Filter its ranked result
   // set to this explicitly selected attachment before returning any text.
   const results = (data ?? []).filter(isRecord)
-    .filter((chunk) => chunk.attachment_id === args.file_id)
-    .slice(0, MAX_FILE_SEARCH_RESULTS).map((chunk) => ({
+    .filter((chunk: JsonRecord) => chunk.attachment_id === args.file_id)
+    .slice(0, MAX_FILE_SEARCH_RESULTS).map((chunk: JsonRecord) => ({
     page: chunk.page_number ?? null,
     slide: chunk.slide_number ?? null,
     sheet: chunk.sheet_name ?? null,
