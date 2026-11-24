@@ -123,6 +123,43 @@ test("Phase 6 marker parser: rejects empty files and incomplete marker headers",
   assert.throws(() => parseAgentBuildFileOutput("===FILE app.js=== extra\nconst x = 1;", "app.js"), /AGENT_BUILD_FILE_MARKER_INVALID/);
 });
 
+test("Phase 6 response factory: rejects duplicate, missing and oversized generated files", () => {
+  const plan = validateAgentBuildPlan({
+    outputType: "bundle",
+    title: "Two-file project",
+    description: "A bundle with an entry and script.",
+    entryFile: "index.html",
+    files: [
+      { path: "index.html", contentType: "text/html", purpose: "Entry." },
+      { path: "app.js", contentType: "application/javascript", purpose: "Script." },
+    ],
+  });
+  assert.throws(() => createAgentBuildStructuredResponse(plan, [
+    { ...plan.files[0]!, content: "<html>one</html>" },
+    { ...plan.files[0]!, content: "<html>duplicate</html>" },
+  ]), /AGENT_BUILD_FILE_SET_MISMATCH/);
+  assert.throws(() => createAgentBuildStructuredResponse(plan, [
+    { ...plan.files[0]!, content: "<html>only one file</html>" },
+  ]), /AGENT_BUILD_FILE_SET_MISMATCH/);
+  assert.throws(() => createAgentBuildStructuredResponse(plan, [
+    { ...plan.files[0]!, content: "x".repeat(5 * 1024 * 1024 + 1) },
+    { ...plan.files[1]!, content: "console.log('ok');" },
+  ]), /AGENT_BUILD_FILE_SIZE_LIMIT/);
+});
+
+test("Phase 6 response factory: website and single-download total source caps match artifact storage", () => {
+  const downloadPlan = validateAgentBuildPlan({
+    outputType: "download",
+    title: "Large text",
+    description: "One file.",
+    entryFile: "large.txt",
+    files: [{ path: "large.txt", contentType: "text/plain", purpose: "Test source limit." }],
+  });
+  assert.throws(() => createAgentBuildStructuredResponse(downloadPlan, [
+    { ...downloadPlan.files[0]!, content: "x".repeat(2 * 1024 * 1024 + 1) },
+  ]), /AGENT_BUILD_FILE_SIZE_LIMIT/);
+});
+
 test("Phase 6 response factory: website, bundle and download blocks preserve the Android contract", () => {
   const websitePlan = validateAgentBuildPlan(twelveFilePlan);
   const generatedWebsiteFiles = websitePlan.files.map((file) => ({
