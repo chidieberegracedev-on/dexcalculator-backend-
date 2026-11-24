@@ -9,6 +9,13 @@ import {
 import { createAgentRoutePlan } from "../../src/server/agent-routing.js";
 import { buildAgentV2Instructions } from "../../src/server/agent-prompts.js";
 import { ANDROID_TOOL_IDS } from "../../src/server/agent-tool-catalog.js";
+import {
+  ANDROID_TOOL_ARGUMENT_SCHEMA_COUNT,
+  getAndroidToolArgumentSchemas,
+  getAndroidToolRiskClassification,
+  hasCompleteAndroidToolArgumentSchemas,
+  validateAndroidToolArguments,
+} from "../../src/server/agent-tool-arguments.js";
 
 test("skill packages: every Android tool allowlist entry belongs to the canonical registry", () => {
   for (const skill of AGENT_SKILL_PACKAGES) {
@@ -187,4 +194,70 @@ test("skill registry: readiness is unknown without device context and exact when
   assert.equal(blocked?.readiness, "disabled");
   assert.ok(blocked?.missingTools.includes("calc.list"));
   assert.ok(blocked?.missingContext.includes("availableCalculatorIds"));
+});
+
+
+test("Android registry mirror: all 50 tool IDs have parameter schemas and matching risk classifications", () => {
+  assert.equal(ANDROID_TOOL_ARGUMENT_SCHEMA_COUNT, 50);
+  assert.equal(hasCompleteAndroidToolArgumentSchemas(), true);
+  const schemas = getAndroidToolArgumentSchemas();
+  assert.equal(Object.keys(schemas).length, ANDROID_TOOL_IDS.length);
+  for (const toolId of ANDROID_TOOL_IDS) {
+    assert.ok(schemas[toolId], `missing schema for ${toolId}`);
+    assert.equal(schemas[toolId].additionalProperties, false);
+    assert.equal(schemas[toolId].riskClassification, getAndroidToolRiskClassification(toolId));
+  }
+});
+
+test("Android argument validation: required parameters, exact names, types and numeric bounds are enforced", () => {
+  assert.equal(validateAndroidToolArguments("app.search", { query: "  " }).valid, false);
+  assert.equal(validateAndroidToolArguments("app.search", { query: "mortgage", limit: 51 }).valid, false);
+  assert.equal(validateAndroidToolArguments("app.search", { query: "mortgage", unexpected: true }).valid, false);
+  assert.equal(validateAndroidToolArguments("plan.delete", { planId: 7 }).valid, true);
+  assert.equal(validateAndroidToolArguments("plan.delete", { planId: 0 }).valid, false);
+  assert.equal(validateAndroidToolArguments("plan.toggle_task", { taskId: 3, planId: 7, completed: "true" }).valid, false);
+});
+
+test("Android argument validation: static enums and dynamic device enums fail closed", () => {
+  assert.equal(validateAndroidToolArguments("app.open_item", { itemType: "ACCOUNT", itemId: "1" }).valid, false);
+  assert.equal(validateAndroidToolArguments("settings.set_theme", { themeMode: "BLUE" }).valid, false);
+  const missingDeviceRoutes = validateAndroidToolArguments("app.navigate", { route: "home" }, {});
+  assert.equal(missingDeviceRoutes.valid, false);
+  assert.match(missingDeviceRoutes.errors.join(" "), /supportedRoutes/);
+  assert.equal(validateAndroidToolArguments("app.navigate", { route: "home" }, { supportedRoutes: ["home", "settings"] }).valid, true);
+  assert.equal(validateAndroidToolArguments("plan.create", { title: "Savings", type: "BUSINESS" }, { supportedPlanTypes: ["SAVINGS", "BUSINESS"] }).valid, true);
+  assert.equal(validateAndroidToolArguments("plan.create", { title: "Savings", type: "INVALID" }, { supportedPlanTypes: ["SAVINGS", "BUSINESS"] }).valid, false);
+  assert.equal(validateAndroidToolArguments("settings.set_currency", { currencyCode: "NGN" }, { supportedCurrencyCodes: ["NGN", "USD"] }).valid, true);
+});
+
+test("Android argument validation: calendar creation uses the shared 12-field Android contract", () => {
+  const valid = validateAndroidToolArguments("calendar.create_event", {
+    title: "Pay rent", startAtMillis: 1_800_000_000_000, reminderOffsetMinutes: 15,
+  });
+  assert.equal(valid.valid, true);
+  assert.equal(validateAndroidToolArguments("calendar.create_event", { title: "Pay rent" }).valid, false);
+  assert.equal(validateAndroidToolArguments("calendar.create_event", {
+    title: "Pay rent", startAtMillis: 1_800_000_000_000, reminderOffsetMinutes: 10_081,
+  }).valid, false);
+});
+
+test("Android argument validation: calculator-specific input rules are checked before device handoff", () => {
+  const context = { availableCalculatorIds: ["COMPOUND", "TAX"], supportedTaxCountries: ["Nigeria", "Ghana"] };
+  assert.equal(validateAndroidToolArguments("calc.run", {
+    calculatorId: "COMPOUND", inputs: { principal: 1000, years: 10 },
+  }, context).valid, true);
+  const invalidCompound = validateAndroidToolArguments("calc.run", {
+    calculatorId: "COMPOUND", inputs: { principal: 1000, years: 0 },
+  }, context);
+  assert.equal(invalidCompound.valid, false);
+  assert.match(invalidCompound.errors.join(" "), /years/);
+  assert.equal(validateAndroidToolArguments("calc.run", {
+    calculatorId: "TAX", inputs: { grossIncome: 100000, country: "Nigeria" },
+  }, context).valid, true);
+  assert.equal(validateAndroidToolArguments("calc.run", {
+    calculatorId: "TAX", inputs: { grossIncome: 100000, country: "NG" },
+  }, { ...context, supportedTaxCountries: [], supportedTaxCountryCodes: ["NG", "GH"] }).valid, true);
+  assert.equal(validateAndroidToolArguments("calc.run", {
+    calculatorId: "TAX", inputs: { grossIncome: 100000, country: "Nigeria" },
+  }, { availableCalculatorIds: ["TAX"] }).valid, false);
 });
