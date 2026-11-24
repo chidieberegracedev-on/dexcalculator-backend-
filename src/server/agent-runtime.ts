@@ -363,7 +363,7 @@ export async function createOpenAIResponse(args: {
             version: skill?.version ?? routePlan.skillVersions?.[skillId] ?? null,
             route: routePlan.route,
             reason: routePlan.skillActivationReasons?.[skillId] ?? "deterministic-route-match",
-            allowedTools: skill?.allowedTools.filter((toolId) => routePlan!.toolIds.includes(toolId)) ?? [],
+            allowedTools: skill?.allowedTools.filter((toolId) => routePlan!.toolIds.includes(toolId as AndroidToolId)) ?? [],
             allowedBlocks: skill?.allowedBlocks ?? [],
             tokenBudget: skill?.tokenBudget ?? null,
           });
