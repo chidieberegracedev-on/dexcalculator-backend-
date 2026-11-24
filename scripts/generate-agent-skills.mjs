@@ -79,7 +79,7 @@ if (new Set(ids).size !== ids.length) throw new Error("Duplicate skill id detect
 if (packages.length < 7) throw new Error("The Agent Skill Manager requires at least seven skill packages");
 
 const generated = [
-  "/* Generated from skills/*/skill.md by scripts/generate-agent-skills.mjs. Do not edit by hand. */",
+  "// Generated from skills/{skill-id}/skill.md by scripts/generate-agent-skills.mjs. Do not edit by hand.",
   "export interface AgentSkillPackage {",
   "  id: string; name: string; version: string; description: string;",
   "  routes: string[]; triggers: string[]; requiresTools: string[]; requiresContext: string[];",
@@ -91,4 +91,4 @@ const generated = [
   "",
 ].join("\n");
 writeFileSync(outputPath, generated, "utf8");
-process.stdout.write(`Generated ${packages.length} Agent skill packages.\\n`);
+process.stdout.write(`Generated ${packages.length} Agent skill packages.\n`);
