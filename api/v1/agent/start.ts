@@ -225,12 +225,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         recentMessageCount: threadContext.recentMessageIds.length,
         attachmentManifestCount: attachmentContext?.manifestCount ?? 0,
         retrievedAttachmentChunkCount: attachmentContext?.retrievedChunkCount ?? 0,
+        readyAttachmentCount: threadFiles.filter((item) => item.extractionStatus === "ready").length,
         memoryCount: memoryContext?.memoryCount ?? 0,
       } : attachmentContext ? {
         estimatedTokens: 0,
         recentMessageCount: 0,
         attachmentManifestCount: attachmentContext.manifestCount,
         retrievedAttachmentChunkCount: attachmentContext.retrievedChunkCount,
+        readyAttachmentCount: threadFiles.filter((item) => item.extractionStatus === "ready").length,
         memoryCount: memoryContext?.memoryCount ?? 0,
       } : memoryContext ? {
         estimatedTokens: 0,
