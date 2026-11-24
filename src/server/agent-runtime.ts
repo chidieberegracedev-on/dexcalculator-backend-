@@ -16,6 +16,7 @@ import {
 import { verifyRequestUser, sendAuthError } from "./auth.js";
 import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
 import { toOpenAIFileInput, type AgentAttachmentInput } from "./agent-attachments.js";
+import { getAgentFileToolDeclarations, parseAgentFileToolCalls, executeAgentFileToolCall } from "./agent-file-tools.js";
 import {
   buildDeviceContextInput,
   canUseParallelAndroidTools,
@@ -273,11 +274,12 @@ export async function createOpenAIResponse(args: {
   backgroundOverride?: boolean;
   routePlanOverride?: AgentRoutePlan;
   conversationInput?: Array<Record<string, unknown>>;
-  conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number; memoryCount?: number };
+  conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number; memoryCount?: number; readyAttachmentCount?: number };
 }): Promise<OpenAIResponse> {
   const v2 = serverConfig.agentV2Enabled;
   const availableToolIds = getAvailableToolIds(args.clientContext);
   let routePlan: AgentRoutePlan | null = null;
+  let storedConversationContextStats: JsonObject | null = null;
   if (v2) {
     routePlan = args.routePlanOverride ?? null;
     if (!routePlan && args.usageContext && args.functionResults?.length) {
@@ -285,6 +287,9 @@ export async function createOpenAIResponse(args: {
         .select("provider_state").eq("run_id", args.usageContext.runId).maybeSingle();
       const providerState = isRecord(stored) && isRecord(stored.provider_state) ? stored.provider_state : {};
       if (isAgentRoutePlan(providerState.agentPlan)) routePlan = providerState.agentPlan;
+      if (isRecord(providerState.conversationContextStats)) {
+        storedConversationContextStats = providerState.conversationContextStats;
+      }
     }
     if (!routePlan) {
       const inferred = inferAgentRoute({
@@ -382,6 +387,10 @@ export async function createOpenAIResponse(args: {
   const includeAndroidTools = args.allowAndroidTools !== false && runToolIds.length > 0;
   const modelForRoute = routePlan?.modelTier === "fast" ? serverConfig.openaiFastModelId
     : routePlan?.modelTier === "build" ? serverConfig.openaiBuildModelId : serverConfig.openaiModelId;
+  const effectiveContextStats = args.conversationContextStats
+    ?? storedConversationContextStats as { readyAttachmentCount?: number } | null;
+  const includeFileTools = v2 && routePlan?.route === "document"
+    && Number(effectiveContextStats?.readyAttachmentCount ?? 0) > 0;
   const routeContext = v2 && routePlan ? [{
     role: "developer",
     content: [{
@@ -396,9 +405,15 @@ export async function createOpenAIResponse(args: {
   const body: JsonObject = {
     model: args.modelOverride ?? (v2 ? modelForRoute : serverConfig.openaiModelId),
     instructions: v2 && routePlan ? buildAgentV2Instructions(routePlan) : buildSystemInstruction(args.clientContext, !v2),
-    tools: includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : undefined,
-    tool_choice: includeAndroidTools ? "auto" : "none",
-    parallel_tool_calls: v2 ? includeAndroidTools && canUseParallelAndroidTools(runToolIds) : true,
+    tools: [
+      ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
+      ...(includeFileTools ? getAgentFileToolDeclarations() : []),
+    ].length > 0 ? [
+      ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
+      ...(includeFileTools ? getAgentFileToolDeclarations() : []),
+    ] : undefined,
+    tool_choice: includeAndroidTools || includeFileTools ? "auto" : "none",
+    parallel_tool_calls: v2 ? (includeFileTools ? false : includeAndroidTools && canUseParallelAndroidTools(runToolIds)) : true,
     reasoning: { effort: v2 && routePlan ? routePlan.reasoningEffort : background ? "medium" : "low" },
     ...(background ? { background: true } : {}),
     store: true,
@@ -1198,6 +1213,7 @@ export async function processInteraction(args: {
   clientContext?: unknown;
   priorPendingCalls?: PendingAndroidTool[];
   usageComponent?: string;
+  serverToolLoopCount?: number;
 }): Promise<ProcessInteractionResult> {
   const interactionId = typeof args.interaction.id === "string" ? args.interaction.id : null;
   const safeClientContext = normalizeClientContext(args.clientContext, serverConfig.agentV2Enabled);
@@ -1250,6 +1266,105 @@ export async function processInteraction(args: {
   const storedAgentState = serverConfig.agentV2Enabled ? await getInteractionState(args.db, args.runId) : null;
   const storedProviderState = isRecord(storedAgentState?.provider_state) ? storedAgentState.provider_state : {};
   const agentPlan = isAgentRoutePlan(storedProviderState.agentPlan) ? storedProviderState.agentPlan : null;
+  const storedContextStats = isRecord(storedProviderState.conversationContextStats)
+    ? storedProviderState.conversationContextStats : {};
+  const fileToolCalls = serverConfig.agentV2Enabled
+    ? parseAgentFileToolCalls(args.interaction)
+    : [];
+
+  if (fileToolCalls.length > 0) {
+    const readyAttachmentCount = Number(storedContextStats.readyAttachmentCount ?? 0);
+    if (agentPlan?.route !== "document" || !Number.isFinite(readyAttachmentCount) || readyAttachmentCount < 1) {
+      const assistant = buildSafePartialResponse(
+        "I couldn't access extracted file content in this conversation. The uploaded file may still be processing; please try again after it is ready.",
+      );
+      if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+      await saveInteractionState(args.db, args.runId, {
+        interactionId, pendingToolCalls: [], pendingApproval: null,
+        providerState: { status: "completed", clientContext: safeClientContext, usageComponent },
+      });
+      await saveAssistantMessage(args.db, args.threadId, args.userId, args.runId, interactionId, assistant);
+      await updateRun(args.db, args.runId, {
+        status: "completed", response: assistant, error: null, completed_at: new Date().toISOString(),
+      });
+      await insertEvent(args.db, args.runId, args.userId, "completed", {
+        label: "File access stopped because no extracted attachment was ready", safeFallback: true,
+      });
+      return {
+        status: "completed", toolRequests: [], approval: null, assistant,
+        events: [{ type: "completed", label: "File access was not available" }], interactionId,
+      };
+    }
+
+    if ((args.serverToolLoopCount ?? 0) >= 4) {
+      const assistant = buildSafePartialResponse(
+        "I reached the file-retrieval limit for this response. Please narrow your question to a smaller section of the uploaded document.",
+      );
+      if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+      await saveInteractionState(args.db, args.runId, {
+        interactionId, pendingToolCalls: [], pendingApproval: null,
+        providerState: { status: "completed", clientContext: safeClientContext, usageComponent },
+      });
+      await saveAssistantMessage(args.db, args.threadId, args.userId, args.runId, interactionId, assistant);
+      await updateRun(args.db, args.runId, {
+        status: "completed", response: assistant, error: null, completed_at: new Date().toISOString(),
+      });
+      await insertEvent(args.db, args.runId, args.userId, "completed", {
+        label: "File retrieval limit reached", safeFallback: true,
+      });
+      return {
+        status: "completed", toolRequests: [], approval: null, assistant,
+        events: [{ type: "completed", label: "File retrieval limit reached" }], interactionId,
+      };
+    }
+
+    const functionResults: JsonObject[] = [];
+    for (const call of fileToolCalls) {
+      await insertEvent(args.db, args.runId, args.userId, "server_tool_started", {
+        toolCallId: call.callId, toolName: call.name,
+        label: call.name === "agent_file_search" ? "Searching the uploaded file" : "Reading the requested file pages",
+      });
+      let result: JsonObject;
+      try {
+        result = await executeAgentFileToolCall(args.db, {
+          userId: args.userId, threadId: args.threadId, call,
+        });
+      } catch {
+        result = { ok: false, code: "FILE_TOOL_EXECUTION_FAILED", message: "The requested file content could not be retrieved." };
+      }
+      functionResults.push({ type: "function_call_output", call_id: call.callId, output: JSON.stringify(result) });
+      const { error: messageError } = await args.db.from("agent_messages").insert({
+        thread_id: args.threadId, user_id: args.userId, run_id: args.runId,
+        role: "tool", content: { toolCallId: call.callId, toolName: call.name, result },
+      });
+      if (messageError) throw new Error("AGENT_FILE_TOOL_MESSAGE_SAVE_FAILED");
+      await insertEvent(args.db, args.runId, args.userId, "server_tool_completed", {
+        toolCallId: call.callId, toolName: call.name, ok: result.ok === true,
+        resultCount: Number(result.result_count ?? 0),
+      });
+    }
+
+    if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+    const followUp = await createOpenAIResponse({
+      previousResponseId: interactionId,
+      functionResults,
+      clientContext: safeClientContext,
+      attachmentContextPresent: true,
+      conversationContextStats: storedContextStats as {
+        estimatedTokens: number; recentMessageCount: number;
+        attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number;
+        memoryCount?: number; readyAttachmentCount?: number;
+      },
+      usageContext: {
+        db: args.db, runId: args.runId, userId: args.userId, component: "file_tool",
+      },
+    });
+    return processInteraction({
+      ...args, interaction: followUp,
+      serverToolLoopCount: (args.serverToolLoopCount ?? 0) + 1,
+    });
+  }
+
   const calls = parseToolCalls(
     args.interaction,
     serverConfig.agentV2Enabled && agentPlan ? agentPlan.toolIds : getAvailableToolIds(safeClientContext),
