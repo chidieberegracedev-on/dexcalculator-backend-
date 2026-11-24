@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { verifyRequestUser, sendAuthError } from "../../../src/server/auth.js";
 import { getAgentSkillRegistry } from "../../../src/server/agent-skill-manager.js";
+import { ANDROID_TOOL_ARGUMENT_SCHEMA_COUNT, ANDROID_TOOL_SCHEMA_DYNAMIC_ENUM_KEYS, getAndroidToolArgumentSchemas } from "../../../src/server/agent-tool-arguments.js";
 
 function readQueryList(value: string | string[] | undefined): string[] | undefined {
   if (value === undefined) return undefined;
@@ -33,6 +34,14 @@ export default async function handler(
   const availableToolIds = readQueryList(req.query.availableToolIds);
   const availableContextIds = readQueryList(req.query.availableContextIds);
   const skills = getAgentSkillRegistry({ availableToolIds, availableContextIds });
+  const toolContext = {
+    availableCalculatorIds: readQueryList(req.query.availableCalculatorIds) ?? [],
+    supportedRoutes: readQueryList(req.query.supportedRoutes) ?? [],
+    supportedPlanTypes: readQueryList(req.query.supportedPlanTypes) ?? [],
+    supportedScheduleTypes: readQueryList(req.query.supportedScheduleTypes) ?? [],
+    supportedCurrencyCodes: readQueryList(req.query.supportedCurrencyCodes) ?? [],
+    supportedTaxCountries: readQueryList(req.query.supportedTaxCountries) ?? [],
+  };
 
   res.setHeader("Cache-Control", "private, no-store");
   res.status(200).json({
@@ -40,8 +49,10 @@ export default async function handler(
     registryVersion: "2",
     skills,
     toolArgumentSchemas: {
-      status: "awaiting_android_registry",
-      message: "Per-tool JSON argument schemas must be imported from the Android AgentLocalToolRegistry before server-side argument validation is enabled.",
+      status: "ready",
+      toolCount: ANDROID_TOOL_ARGUMENT_SCHEMA_COUNT,
+      dynamicEnumContextKeys: ANDROID_TOOL_SCHEMA_DYNAMIC_ENUM_KEYS,
+      schemas: getAndroidToolArgumentSchemas(toolContext),
     },
   });
 }
