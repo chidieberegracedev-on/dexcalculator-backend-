@@ -255,6 +255,9 @@ test("Android argument validation: calculator-specific input rules are checked b
     calculatorId: "TAX", inputs: { grossIncome: 100000, country: "Nigeria" },
   }, context).valid, true);
   assert.equal(validateAndroidToolArguments("calc.run", {
+    calculatorId: "TAX", inputs: { grossIncome: 100000, country: "NG" },
+  }, { ...context, supportedTaxCountries: [], supportedTaxCountryCodes: ["NG", "GH"] }).valid, true);
+  assert.equal(validateAndroidToolArguments("calc.run", {
     calculatorId: "TAX", inputs: { grossIncome: 100000, country: "Nigeria" },
   }, { availableCalculatorIds: ["TAX"] }).valid, false);
 });
