@@ -25,6 +25,7 @@ import { validateAgentResponse } from "./agent-response-validator.js";
 import { recordAgentUsage, type AgentUsageContext } from "./agent-usage.js";
 import { enqueueAgentMemoryExtraction, processAgentMemoryExtraction } from "./agent-memory.js";
 import { buildAgentV2Instructions } from "./agent-prompts.js";
+import { collectAvailableSkillContextIds, getAgentSkillPackage } from "./agent-skill-manager.js";
 import {
   normalizeThreadTitle,
   shouldRefreshThreadSummary,
@@ -325,7 +326,14 @@ export async function createOpenAIResponse(args: {
         }
       }
       routePlan = createAgentRoutePlan({
-        route, message: args.message, availableToolIds,
+        route,
+        message: args.message,
+        availableToolIds,
+        availableContextIds: collectAvailableSkillContextIds({
+          clientContext: args.clientContext,
+          hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
+          message: args.message,
+        }),
         confidence: classified ? "high" : inferred.confidence,
       });
       if (args.usageContext) {
@@ -349,6 +357,18 @@ export async function createOpenAIResponse(args: {
           maxOutputTokens: routePlan.maxOutputTokens,
         });
         for (const skillId of routePlan.skillIds) {
+          const skill = getAgentSkillPackage(skillId);
+          await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "skill_activated", {
+            skillId,
+            version: skill?.version ?? routePlan.skillVersions?.[skillId] ?? null,
+            route: routePlan.route,
+            reason: routePlan.skillActivationReasons?.[skillId] ?? "deterministic-route-match",
+            allowedTools: skill?.allowedTools.filter((toolId) => routePlan!.toolIds.includes(toolId)) ?? [],
+            allowedBlocks: skill?.allowedBlocks ?? [],
+            tokenBudget: skill?.tokenBudget ?? null,
+          });
+          // Keep the earlier event name so existing clients that display skill_loaded
+          // events continue to work while the richer activation event is adopted.
           await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "skill_loaded", {
             skillId, route: routePlan.route,
           });
