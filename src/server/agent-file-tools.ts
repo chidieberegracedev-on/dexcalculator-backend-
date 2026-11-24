@@ -148,17 +148,19 @@ async function searchFile(
   if (!file) return { ok: false, code: "ATTACHMENT_NOT_FOUND_IN_THREAD" };
 
   const query = (args.query as string).trim().slice(0, MAX_QUERY_CHARS);
-  const { data, error: searchError } = await db.from("agent_attachment_chunks")
-    .select("attachment_id,chunk_index,page_number,slide_number,sheet_name,section_title,content,token_estimate")
-    .eq("attachment_id", args.file_id)
-    .eq("user_id", userId)
-    .eq("thread_id", threadId)
-    .textSearch("search_vector", query, { type: "plain", config: "simple" })
-    .order("chunk_index", { ascending: true })
-    .limit(MAX_FILE_SEARCH_RESULTS);
+  const { data, error: searchError } = await db.rpc("search_agent_attachment_chunks", {
+    p_user_id: userId,
+    p_thread_id: threadId,
+    p_query: query,
+    p_limit: 8,
+  });
   if (searchError) return { ok: false, code: "ATTACHMENT_CHUNK_SEARCH_FAILED" };
 
-  const results = (data ?? []).filter(isRecord).map((chunk) => ({
+  // The shared RPC performs ranked full-text search. Filter its ranked result
+  // set to this explicitly selected attachment before returning any text.
+  const results = (data ?? []).filter(isRecord)
+    .filter((chunk) => chunk.attachment_id === args.file_id)
+    .slice(0, MAX_FILE_SEARCH_RESULTS).map((chunk) => ({
     page: chunk.page_number ?? null,
     slide: chunk.slide_number ?? null,
     sheet: chunk.sheet_name ?? null,
