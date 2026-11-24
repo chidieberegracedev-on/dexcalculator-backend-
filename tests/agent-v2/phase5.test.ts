@@ -8,6 +8,15 @@ import {
 } from "../../src/server/agent-skill-manager.js";
 import { createAgentRoutePlan } from "../../src/server/agent-routing.js";
 import { buildAgentV2Instructions } from "../../src/server/agent-prompts.js";
+import { ANDROID_TOOL_IDS } from "../../src/server/agent-tool-catalog.js";
+
+test("skill packages: every Android tool allowlist entry belongs to the canonical registry", () => {
+  for (const skill of AGENT_SKILL_PACKAGES) {
+    for (const toolId of [...skill.requiresTools, ...skill.allowedTools]) {
+      assert.ok((ANDROID_TOOL_IDS as readonly string[]).includes(toolId), `${skill.id} references unknown Android tool ${toolId}`);
+    }
+  }
+});
 
 test("skill packages: seven versioned packages have unique IDs and bounded prompt budgets", () => {
   assert.equal(AGENT_SKILL_PACKAGES.length, 7);
