@@ -115,6 +115,21 @@ test("skill activation: planning and scheduling require their baseline tools and
   assert.ok(schedule.toolIds.includes("calendar.create_reminder"));
 });
 
+test("skill response blocks: active skill allowlist is intersected with its route schema", () => {
+  const plan = createAgentRoutePlan({
+    route: "calc",
+    message: "Calculate compound interest",
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
+    availableContextIds: ["availableCalculatorIds"],
+  });
+  assert.ok(plan.allowedBlockTypes.includes("interactive_calculator"));
+  assert.ok(plan.allowedBlockTypes.includes("calculation_card"));
+  assert.ok(plan.allowedBlockTypes.includes("heading"));
+  assert.ok(plan.allowedBlockTypes.includes("partial_result"));
+  assert.ok(plan.allowedBlockTypes.includes("error_card"));
+  assert.ok(!plan.allowedBlockTypes.includes("copy_card"));
+});
+
 test("skill prompts: only active skill content is loaded into the current prompt", () => {
   const instructions = buildActiveSkillInstructions(["calculator-workflows"]);
   assert.equal(instructions.length, 1);
