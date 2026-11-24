@@ -196,7 +196,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       envelope.events = await getRunEvents(context.db, begun.runId, context.user.id);
       envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id, begun.runId);
       res.setHeader("Cache-Control", "private, no-store");
-      res.status(202).json(envelope);
+      res.status(200).json(envelope);
       return;
     }
 
