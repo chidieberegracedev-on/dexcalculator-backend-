@@ -27,10 +27,12 @@
 
 ## Tests and acceptance status
 
-- Phase 3 unit tests cover chunk size/overlap, CSV quoted fields and sampling, and prompt-injection detection.
+- Phase 3 unit tests cover the 760-token chunk ceiling/overlap, CSV quoted fields and sampling, prompt-injection detection, strict file tool schemas and server tool call parsing.
 - Phase 3 evals cover PDF, Office, spreadsheet, image and prompt-injection document requests.
 - The blueprint's `under 20% of the first-turn cost` acceptance requires a controlled Preview comparison using a real 40-page PDF and provider usage records. It is not claimed from unit tests or token estimates alone.
-- The model does not yet invoke `file.search` and `file.read` as separately declared function tools; retrieval is currently selected by the server from the current message. Explicit model-callable file tools require a later tool-loop extension without changing the Android contract.
+- The document route now declares two strict server-only function tools, `agent_file_search(file_id, query)` and `agent_file_read(file_id, page_range)`. They are exposed only when the thread has at least one extracted-ready file. Every call verifies attachment ownership and thread membership, limits search to four chunks, limits page reads to eight pages/twelve chunks, stores the tool result and emits observable run events.
+- File tools execute only on the backend. They never enter the Android tool allowlist and never bypass device approvals. If extraction is still pending/skipped/failed, the existing native attachment input remains the fallback.
+- Model tool calls are handled with the same Responses API continuation loop and a four-round cap; raw SSE is not required and Android continues polling the persisted status/events.
 - Long OCR/extraction jobs are best-effort in the existing Vercel function lifecycle. The database job state is durable, but a separate scheduled worker/queue is not deployed; retry is triggered by repeating completion for the same attachment.
 
 ## Runtime compatibility
