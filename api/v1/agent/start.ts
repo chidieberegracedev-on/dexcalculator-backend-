@@ -8,7 +8,7 @@ import {
   queueAgentAttachmentExtraction,
   resolveThreadAgentAttachments,
 } from "../../../src/server/agent-attachment-index.js";
-import { serverConfig } from "../../../src/server/config.js";
+import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
 import { inferAgentRoute } from "../../../src/server/agent-routing.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
@@ -96,6 +96,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   const context = await handleAgentAuth(req, res);
   if (!context) return;
+  const agentV2Enabled = isAgentV2EnabledForUser(context.user.id);
   if (!requireOpenAIConfig(res)) return;
 
   const body = getBody(req);
@@ -175,7 +176,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       message,
       hasAttachments: attachments.length > 0,
     });
-    if (serverConfig.agentV2Enabled && requestedRoute.route === "build") {
+    if (agentV2Enabled && requestedRoute.route === "build") {
       await startAgentBuild({
         db: context.db,
         userId: context.user.id,
@@ -200,7 +201,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    const threadFiles = serverConfig.agentV2Enabled
+    const threadFiles = agentV2Enabled
       ? await resolveThreadAgentAttachments(context.db, { userId: context.user.id, threadId: thread.id })
       : [];
     // Backfill files created before Phase 3. The extraction job is persisted
@@ -217,17 +218,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         }));
       }
     }
-    const memoryContext = serverConfig.agentV2Enabled
+    const memoryContext = agentV2Enabled
       ? await loadAgentMemoryContext(context.db, {
           userId: context.user.id,
           threadId: thread.id,
           query: message,
         })
       : null;
-    const threadContext = serverConfig.agentV2Enabled
+    const threadContext = agentV2Enabled
       ? await loadThreadContext(context.db, context.user.id, thread.id, begun.runId)
       : null;
-    const attachmentContext = serverConfig.agentV2Enabled
+    const attachmentContext = agentV2Enabled
       ? await buildAgentAttachmentContext(context.db, {
           userId: context.user.id,
           threadId: thread.id,
@@ -241,14 +242,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     ];
     // Once extraction is ready, pass only retrieved chunks and a manifest.
     // Until then, preserve the existing native-file route as a safe fallback.
-    const nativeAttachments = serverConfig.agentV2Enabled
+    const nativeAttachments = agentV2Enabled
       ? threadFiles.filter((item) => item.extractionStatus !== "ready")
       : attachments;
 
     const interaction = await createOpenAIResponse({
       message,
       attachments: nativeAttachments,
-      attachmentContextPresent: serverConfig.agentV2Enabled && threadFiles.length > 0,
+      attachmentContextPresent: agentV2Enabled && threadFiles.length > 0,
       clientContext: body.clientContext,
       conversationInput: conversationInput.length ? conversationInput : undefined,
       conversationContextStats: threadContext ? {
