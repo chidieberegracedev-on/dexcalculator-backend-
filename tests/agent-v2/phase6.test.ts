@@ -6,7 +6,7 @@ import {
   validateAgentBuildPlan,
 } from "../../src/server/agent-build.js";
 import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "../../src/server/agent-response-contract.js";
-import { createRouteResponseSchema } from "../../src/server/agent-routing.js";
+import { createRouteResponseSchema, inferAgentRoute } from "../../src/server/agent-routing.js";
 import { validateAgentResponse } from "../../src/server/agent-response-validator.js";
 
 function normalized(value: Record<string, unknown>): Record<string, unknown> {
@@ -44,6 +44,13 @@ const twelveFilePlan = {
     { path: "LICENSE.txt", contentType: "text/plain", purpose: "Plain-text project licence notice." },
   ],
 };
+
+test("router: conceptual website explanations stay in chat while creation requests use build", () => {
+  assert.equal(inferAgentRoute({ message: "Explain the difference between a static page and a browser-based application" }).route, "chat");
+  assert.equal(inferAgentRoute({ message: "How do websites work?" }).route, "chat");
+  assert.equal(inferAgentRoute({ message: "Create a responsive website for my business" }).route, "build");
+  assert.equal(inferAgentRoute({ message: "Generate a downloadable HTML file" }).route, "build");
+});
 
 test("Phase 6 build plan: accepts a complete 12-file website plan", () => {
   const plan = validateAgentBuildPlan(twelveFilePlan);
