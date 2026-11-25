@@ -19,7 +19,6 @@ import {
   getOwnedRun,
   getInteractionState,
   getActiveSkillsFromState,
-  findRunForClientMessage,
   toAndroidRunStatus,
   toToolRequest,
   toApprovalRequest,
@@ -130,10 +129,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   let runId: string | null = null;
   try {
-    if (clientMessageId) {
-      const existing = await findRunForClientMessage(context.db, context.user.id, clientMessageId);
-      if (existing && await respondWithExistingRun(context, res, existing.runId)) return;
-    }
+    // Atomic beginRun validates that an idempotency key is bound to this exact
+    // thread, message and attachment set before replaying an existing run.
     const threadIdInput = body.conversationId ?? body.threadId ?? null;
     const thread = await ensureThread(context.db, context.user.id, threadIdInput, message);
     if (!thread) {
@@ -303,10 +300,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   } catch (error) {
     if (runId) await failRunSafely(context.db, runId, context.user.id, error);
     const code = error instanceof Error ? error.message : "AGENT_START_FAILED";
-    const status = code === "ATTACHMENT_NOT_READY_OR_NOT_OWNED" || code === "ATTACHMENT_NOT_FOUND"
+    const idempotencyConflict = code === "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST";
+    const status = idempotencyConflict
+      || code === "ATTACHMENT_NOT_READY_OR_NOT_OWNED"
+      || code === "ATTACHMENT_NOT_FOUND"
       ? 409 : code.startsWith("ATTACHMENT_") ? 400 : 502;
-    sendError(res, status, code, status === 409
-      ? "One or more attachments are not uploaded, ready, or owned by this conversation."
-      : "DexCalc Agent could not start this request. Please try again.");
+    sendError(res, status, code, idempotencyConflict
+      ? "This clientMessageId was already used for a different submission. Generate a new UUID for every new message, and reuse an ID only when retrying that same submission."
+      : status === 409
+        ? "One or more attachments are not uploaded, ready, or owned by this conversation."
+        : "DexCalc Agent could not start this request. Please try again.");
   }
 }
