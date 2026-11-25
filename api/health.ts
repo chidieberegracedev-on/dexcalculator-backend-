@@ -238,7 +238,7 @@ export default async function handler(
           "Agent V2 unit tests",
           "Phase 0–6 route and capability evals",
         ],
-        latestVerifiedUnitTests: { passed: 96, failed: 0 },
+        latestVerifiedUnitTests: { passed: 98, failed: 0 },
         latestVerifiedEvaluations: { passed: 109, failed: 0 },
         liveProviderBuildBenchmark: "not_run",
       },
