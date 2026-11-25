@@ -13,6 +13,8 @@ export const serverConfig = {
   openaiFastModelId: read("OPENAI_FAST_MODEL_ID") ?? read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
   openaiBuildModelId: read("OPENAI_BUILD_MODEL_ID") ?? read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
   agentV2Enabled: ["true", "1"].includes((read("AGENT_V2") ?? "").toLowerCase()),
+  // Optional comma-separated Supabase Auth user UUIDs for controlled V2 rollout.
+  agentV2UserIds: (read("AGENT_V2_USER_IDS") ?? "").split(",").map((value) => value.trim()).filter(Boolean),
 };
 
 export const requiredEnvironment = [
@@ -24,4 +26,12 @@ export const requiredEnvironment = [
 
 export function getMissingEnvironment(): string[] {
   return requiredEnvironment.filter((key) => !read(key));
+}
+
+
+/** Global rollout stays off by default; allowlisted accounts can test V2 safely. */
+export function isAgentV2EnabledForUser(userId?: string | null): boolean {
+  if (serverConfig.agentV2Enabled) return true;
+  if (!userId) return false;
+  return serverConfig.agentV2UserIds.includes(userId);
 }
