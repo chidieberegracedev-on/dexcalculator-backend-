@@ -120,7 +120,7 @@ function normalizeBlock(block: Record<string, unknown>): Record<string, unknown>
           : typeof choice.label === "string" ? choice.label : "",
         detail: typeof choice.detail === "string" ? choice.detail
           : typeof choice.description === "string" ? choice.description : null,
-        selected: choice.selected === true || choice.recommended === true,
+        selected: choice.selected === true,
         prompt: typeof choice.prompt === "string" ? choice.prompt : null,
       };
     });
