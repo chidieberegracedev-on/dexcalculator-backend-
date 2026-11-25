@@ -2469,16 +2469,6 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                             }
                           ]
                         },
-                        "domain": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
                         "publisher": {
                           "anyOf": [
                             {
@@ -2494,7 +2484,6 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                         "id",
                         "title",
                         "url",
-                        "domain",
                         "publisher"
                       ],
                       "additionalProperties": false
