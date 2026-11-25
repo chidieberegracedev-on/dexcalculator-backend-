@@ -13,7 +13,7 @@ import {
   updateUserMemory,
 } from "../../../src/server/agent-memory.js";
 import { getBody, handleAgentAuth, sendError, validUuid } from "../../../src/server/agent-runtime.js";
-import { serverConfig } from "../../../src/server/config.js";
+import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
 
 function queryValue(value: string | string[] | undefined): string {
   return Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
@@ -56,7 +56,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         res.status(200).json({
           ok: true,
           settings,
-          featureAvailable: serverConfig.agentV2Enabled,
+          featureAvailable: isAgentV2EnabledForUser(context.user.id),
           consentCopy: "When enabled, DexCalc may save useful facts you state so they can help in future conversations. You can review, edit, export or delete saved memories, or pause memory at any time. Incognito conversations do not read or create memories. Sensitive information such as passwords, account numbers, identity numbers and health details is not saved.",
         });
         return;
@@ -101,7 +101,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const body = getBody(req);
       const action = typeof body.action === "string" ? body.action : "";
       if (action === "set_enabled") {
-        if (body.enabled === true && !serverConfig.agentV2Enabled) {
+        if (body.enabled === true && !isAgentV2EnabledForUser(context.user.id)) {
           sendError(res, 503, "AGENT_MEMORY_FEATURE_DISABLED", "Memory is not enabled on this backend yet.");
           return;
         }
@@ -131,7 +131,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         return;
       }
       if (action === "save") {
-        if (!serverConfig.agentV2Enabled) {
+        if (!isAgentV2EnabledForUser(context.user.id)) {
           sendError(res, 503, "AGENT_MEMORY_FEATURE_DISABLED", "Memory is not enabled on this backend yet.");
           return;
         }
