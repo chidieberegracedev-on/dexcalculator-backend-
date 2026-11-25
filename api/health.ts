@@ -55,7 +55,7 @@ const BLUEPRINT_PHASES = [
     status: "complete",
     evidence: [
       "Deterministic route planner with fast classification for ambiguous requests",
-      "Route-specific prompt modules, response schema subsets and tool subsets",
+      "A minimal base-render prompt and schema; specialist renderer modules and tools are loaded only after on-demand skill discovery",
       "Per-route effort/output budgets and route metadata persistence",
     ],
     remaining: [],
@@ -98,9 +98,9 @@ const BLUEPRINT_PHASES = [
     name: "Skill Manager",
     status: "complete",
     evidence: [
-      "Seven versioned loadable skill packages and generated registry",
-      "Deterministic readiness checks against device tools and context",
-      "Route/skill tool allowlists and per-tool argument validation for the 50-tool registry",
+      "Eight versioned loadable skill packages and generated registry, including native-content renderer coverage",
+      "Metadata-only skill search followed by one-skill-at-a-time activation; specialist prompts, schema blocks and tools are not preloaded",
+      "Device-context readiness checks, original-intent write gating and per-tool validation for the 50-tool registry",
     ],
     remaining: [],
   },
@@ -232,13 +232,13 @@ export default async function handler(
       phases: BLUEPRINT_PHASES,
       automatedVerification: {
         pipeline: [
-          "Generate seven skill packages",
+          "Generate eight skill packages",
           "TypeScript typecheck",
           "Strict response-contract validation",
           "Agent V2 unit tests",
           "Phase 0–6 route and capability evals",
         ],
-        latestVerifiedUnitTests: { passed: 82, failed: 0 },
+        latestVerifiedUnitTests: { passed: 96, failed: 0 },
         latestVerifiedEvaluations: { passed: 109, failed: 0 },
         liveProviderBuildBenchmark: "not_run",
       },
