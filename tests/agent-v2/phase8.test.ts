@@ -81,3 +81,28 @@ test("Android renderer adapter normalizes options, image gallery and connector c
   assert.equal(localConnector[0]?.isConnected, true);
   assert.equal(externalConnector[0]?.isSupportedInApp, false);
 });
+
+
+test("Android renderer adapter preserves citation sources and maps publisher/domain metadata", () => {
+  const response = normalizeAndroidRendererResponse({
+    summaryText: "",
+    blocks: [{
+      id: "cit1",
+      type: "citation",
+      citation: {
+        text: "Verified source notes",
+        sources: [
+          { id: "src1", title: "Official Source", url: "https://example.com", domain: "example.com", publisher: null },
+          { id: "src2", title: "Local Reference", url: null, domain: null, publisher: "DexCalc" },
+        ],
+      },
+    }],
+  });
+  const block = (response.blocks as Array<Record<string, unknown>>)[0];
+  const citation = block?.citation as Record<string, unknown>;
+  const sources = citation.sources as Array<Record<string, unknown>>;
+  assert.equal(sources[0]?.publisher, "example.com");
+  assert.equal(sources[0]?.url, "https://example.com");
+  assert.equal(sources[1]?.publisher, "DexCalc");
+  assert.equal(sources[1]?.url, null);
+});
