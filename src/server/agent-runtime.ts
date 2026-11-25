@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
-import { serverConfig } from "./config.js";
+import { isAgentV2EnabledForUser, serverConfig } from "./config.js";
 import { createSupabaseAdminClient } from "./supabase-admin.js";
 import {
   discardStagedAgentBuildFiles,
@@ -207,7 +207,7 @@ function normalizeContextStringList(value: unknown, maxLength = 160): string[] {
 
 function normalizeClientContext(
   clientContext: unknown,
-  failClosed = serverConfig.agentV2Enabled,
+  failClosed = false,
 ): JsonObject {
   const context = isRecord(clientContext) ? clientContext : {};
   const available = resolveAvailableToolIds(clientContext, failClosed);
@@ -241,8 +241,8 @@ function normalizeClientContext(
   };
 }
 
-function getAvailableToolIds(clientContext: unknown): AndroidToolId[] {
-  return resolveAvailableToolIds(clientContext, serverConfig.agentV2Enabled);
+function getAvailableToolIds(clientContext: unknown, failClosed = false): AndroidToolId[] {
+  return resolveAvailableToolIds(clientContext, failClosed);
 }
 
 function buildSystemInstruction(clientContext: unknown, includeDynamicContext = true): string {
@@ -313,8 +313,8 @@ export async function createOpenAIResponse(args: {
   conversationInput?: Array<Record<string, unknown>>;
   conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number; memoryCount?: number; readyAttachmentCount?: number };
 }): Promise<OpenAIResponse> {
-  const v2 = serverConfig.agentV2Enabled;
-  const availableToolIds = getAvailableToolIds(args.clientContext);
+  const v2 = isAgentV2EnabledForUser(args.usageContext?.userId);
+  const availableToolIds = getAvailableToolIds(args.clientContext, v2);
   let routePlan: AgentRoutePlan | null = null;
   let storedConversationContextStats: JsonObject | null = null;
   if (v2) {
@@ -542,7 +542,7 @@ export async function getOpenAIResponse(
   usageContext?: AgentUsageContext,
 ): Promise<OpenAIResponse> {
   const response = await openAIRequest(`/${encodeURIComponent(id)}`, { method: "GET" });
-  if (serverConfig.agentV2Enabled && usageContext) {
+  if (isAgentV2EnabledForUser(usageContext?.userId) && usageContext) {
     await recordAgentUsage(usageContext, response);
   }
   return response;
@@ -1281,11 +1281,12 @@ export async function processInteraction(args: {
   toolValidationRepairAttempted?: boolean;
 }): Promise<ProcessInteractionResult> {
   const interactionId = typeof args.interaction.id === "string" ? args.interaction.id : null;
-  const safeClientContext = normalizeClientContext(args.clientContext, serverConfig.agentV2Enabled);
+  const agentV2Enabled = isAgentV2EnabledForUser(args.userId);
+  const safeClientContext = normalizeClientContext(args.clientContext, agentV2Enabled);
   const usageComponent = args.usageComponent ?? "primary";
   const status = args.interaction.status ?? "in_progress";
 
-  if (serverConfig.agentV2Enabled && status === "incomplete") {
+  if (agentV2Enabled && status === "incomplete") {
     const assistant = buildSafePartialResponse(
       "The response was still incomplete after one retry. No truncated JSON was sent to the app. Please retry your request.",
     );
@@ -1298,7 +1299,7 @@ export async function processInteraction(args: {
     });
     if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
     await saveAssistantMessage(args.db, args.threadId, args.userId, args.runId, interactionId, assistant);
-    if (serverConfig.agentV2Enabled) {
+    if (agentV2Enabled) {
       await generateThreadTitleIfNeeded({
         db: args.db, threadId: args.threadId, userId: args.userId,
         firstMessage: await getFirstUserMessageText(args.db, args.threadId, args.userId),
@@ -1328,15 +1329,15 @@ export async function processInteraction(args: {
     };
   }
 
-  const storedAgentState = serverConfig.agentV2Enabled ? await getInteractionState(args.db, args.runId) : null;
+  const storedAgentState = agentV2Enabled ? await getInteractionState(args.db, args.runId) : null;
   const storedProviderState = isRecord(storedAgentState?.provider_state) ? storedAgentState.provider_state : {};
   const agentPlan = isAgentRoutePlan(storedProviderState.agentPlan) ? storedProviderState.agentPlan : null;
   const storedContextStats = isRecord(storedProviderState.conversationContextStats)
     ? storedProviderState.conversationContextStats : {};
-  const fileToolCalls = serverConfig.agentV2Enabled
+  const fileToolCalls = agentV2Enabled
     ? parseAgentFileToolCalls(args.interaction)
     : [];
-  const skillToolCalls = serverConfig.agentV2Enabled
+  const skillToolCalls = agentV2Enabled
     ? parseAgentSkillToolCalls(args.interaction)
     : [];
 
@@ -1534,13 +1535,13 @@ export async function processInteraction(args: {
 
   const calls = parseToolCalls(
     args.interaction,
-    serverConfig.agentV2Enabled && agentPlan ? agentPlan.toolIds : getAvailableToolIds(safeClientContext),
+    agentV2Enabled && agentPlan ? agentPlan.toolIds : getAvailableToolIds(safeClientContext),
   );
 
   // V2 validates every proposed call against the Android-owned registry mirror
   // before creating an approval, emitting a pending request or returning it to
   // the device. A single repair round lets the model fix its own arguments.
-  if (serverConfig.agentV2Enabled && calls.length > 0) {
+  if (agentV2Enabled && calls.length > 0) {
     const checked = calls.map((call) => ({
       call,
       validation: validateAndroidToolArguments(call.toolId, call.arguments, safeClientContext),
@@ -1705,7 +1706,7 @@ export async function processInteraction(args: {
 
   if (status === "completed") {
     const text = extractText(args.interaction);
-    const assistant = serverConfig.agentV2Enabled
+    const assistant = agentV2Enabled
       ? await createValidatedAssistantResponse({
           text,
           responseId: interactionId,
@@ -1744,7 +1745,7 @@ export async function processInteraction(args: {
     });
     await args.db.from("agent_threads").update({ updated_at: new Date().toISOString() }).eq("id", args.threadId);
     await insertEvent(args.db, args.runId, args.userId, "completed", { label: "Completed" });
-    if (serverConfig.agentV2Enabled) {
+    if (agentV2Enabled) {
       try {
         const queued = await enqueueAgentMemoryExtraction(args.db, {
           userId: args.userId,
