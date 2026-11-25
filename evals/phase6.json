@@ -63,7 +63,9 @@
     "id": "phase6-not-build-diagram",
     "message": "Draw a flowchart for a loan approval process",
     "expectedRoute": "visual",
-    "expectedSkills": []
+    "expectedSkills": [
+      "visual-output"
+    ]
   },
   {
     "id": "phase6-not-build-document",
