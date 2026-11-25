@@ -3,7 +3,6 @@ import {
   getToolRiskClass,
   type AndroidToolId,
 } from "./agent-tool-catalog.js";
-import { resolveActiveAgentSkills } from "./agent-skill-manager.js";
 import type { AgentSkillPackage } from "./agent-skills.generated.js";
 
 export type AgentRoute =
@@ -36,40 +35,21 @@ const VALID_ROUTES: readonly AgentRoute[] = [
   "chat", "calc", "plan", "schedule", "document", "visual", "build", "app",
 ];
 
-export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
-  chat: ["paragraph", "heading", "list", "table", "code", "copy_card"],
-  calc: ["paragraph", "heading", "calculation_card", "metrics", "chart", "table", "interactive_calculator", "action_buttons"],
-  plan: ["paragraph", "heading", "plan_preview", "checklist", "metrics", "action_buttons"],
-  schedule: ["paragraph", "heading", "schedule_preview", "action_buttons"],
-  document: ["paragraph", "heading", "document_summary", "table", "list"],
-  visual: ["paragraph", "heading", "chart", "diagram", "table"],
-  build: ["paragraph", "website", "download", "bundle"],
-  app: ["paragraph", "options", "action_buttons"],
-};
+// Only lightweight native renderers are enabled on the first model call.
+// Specialist renderer families are added only after the matching skill is loaded.
+const BASE_RENDER_BLOCK_TYPES = [
+  "heading", "paragraph", "list", "table", "code", "citation", "copy_card",
+] as const;
 
-const ROUTE_TOOLS: Record<AgentRoute, readonly AndroidToolId[]> = {
-  chat: [],
-  calc: ["calc.list", "calc.get_schema", "calc.run", "calc.save", "calc.attach_to_plan"],
-  plan: [
-    "plan.list", "plan.get_detail", "plan.create", "plan.rename", "plan.add_note",
-    "plan.add_checklist", "plan.add_checklist_item", "plan.toggle_checklist_item",
-    "plan.add_task", "plan.toggle_task", "plan.add_metric", "plan.archive", "plan.delete",
-    "calc.list", "calc.get_schema", "calc.run", "calc.save", "calc.attach_to_plan",
-  ],
-  schedule: [
-    "calendar.list_upcoming", "calendar.search", "calendar.get_detail",
-    "calendar.create_task", "calendar.create_reminder", "calendar.create_event",
-    "calendar.create_financial_date", "calendar.update_schedule",
-    "calendar.complete_item", "calendar.snooze_reminder", "calendar.delete_item",
-  ],
-  document: [],
-  visual: ["calc.list", "calc.get_schema", "calc.run", "history.search", "saved.search", "saved.get_detail"],
-  build: [],
-  app: [
-    "app.navigate", "app.open_calculator", "app.search", "app.open_item",
-    "app.get_capabilities", "settings.get", "settings.set_theme",
-    "settings.set_currency", "settings.set_tax_country",
-  ],
+export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
+  chat: BASE_RENDER_BLOCK_TYPES,
+  calc: BASE_RENDER_BLOCK_TYPES,
+  plan: BASE_RENDER_BLOCK_TYPES,
+  schedule: BASE_RENDER_BLOCK_TYPES,
+  document: BASE_RENDER_BLOCK_TYPES,
+  visual: BASE_RENDER_BLOCK_TYPES,
+  build: BASE_RENDER_BLOCK_TYPES,
+  app: BASE_RENDER_BLOCK_TYPES,
 };
 
 const ROUTE_LIMITS: Record<AgentRoute, number> = {
@@ -168,36 +148,21 @@ export function createAgentRoutePlan(args: {
     (id): id is AndroidToolId => (ANDROID_TOOL_IDS as readonly string[]).includes(id),
   ));
   const availableContextIds = args.availableContextIds ?? [];
-  const activations = resolveActiveAgentSkills({
-    route: args.route,
-    message,
-    availableToolIds: [...available],
-    availableContextIds: args.availableContextIds ?? [],
-  });
-  const allowedBySkills = new Set(activations.flatMap(({ skill }) => skill.allowedTools));
-  const toolIds = ROUTE_TOOLS[args.route].filter((id) =>
-    available.has(id)
-      && allowedBySkills.has(id)
-      && hasExplicitWriteIntent(message, id),
-  );
-  const skillIds = activations.map(({ skill }) => skill.id);
+  // Do not preload specialist skills or their tool declarations. The model
+  // starts with basic renderers and can search/load one exact skill on demand.
+  const skillIds: string[] = [];
+  const toolIds: AndroidToolId[] = [];
   return {
     route: args.route,
     confidence: args.confidence ?? "high",
     skillIds,
-    skillVersions: Object.fromEntries(activations.map(({ skill }) => [skill.id, skill.version])),
-    skillActivationReasons: Object.fromEntries(activations.map(({ skill, reason }) => [skill.id, reason])),
+    skillVersions: {},
+    skillActivationReasons: {},
     deviceAvailableToolIds: [...available],
     authorizedToolIds: [...available].filter((id) => hasExplicitWriteIntent(message, id)),
     availableContextIds: [...availableContextIds],
     toolIds,
-    allowedBlockTypes: [
-      ...ROUTE_BLOCK_TYPES[args.route].filter((blockType) =>
-        blockType === "heading" || blockType === "action_buttons" || activations.length === 0
-          || activations.some(({ skill }) => skill.allowedBlocks.includes(blockType)),
-      ),
-      ...UNIVERSAL_BLOCKS,
-    ],
+    allowedBlockTypes: [...ROUTE_BLOCK_TYPES[args.route], ...UNIVERSAL_BLOCKS],
     modelTier: ROUTE_TIER[args.route],
     reasoningEffort: ROUTE_EFFORT[args.route],
     maxOutputTokens: ROUTE_LIMITS[args.route],
