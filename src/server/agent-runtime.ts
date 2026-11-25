@@ -3,6 +3,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
 import { isAgentV2EnabledForUser, serverConfig } from "./config.js";
+import type { AgentRunEventType } from "./agent-run-events.js";
 import { createSupabaseAdminClient } from "./supabase-admin.js";
 import {
   discardStagedAgentBuildFiles,
@@ -845,7 +846,7 @@ async function insertEvent(
   db: ReturnType<typeof createSupabaseAdminClient>,
   runId: string,
   userId: string,
-  eventType: string,
+  eventType: AgentRunEventType,
   payload: JsonObject = {},
 ): Promise<void> {
   const { error } = await db.from("agent_run_events").insert({
@@ -1873,7 +1874,7 @@ export async function processInteraction(args: {
   }
 
   if (status === "failed" || status === "cancelled" || status === "incomplete") {
-    const terminalStatus: RunStatus = status === "cancelled" ? "cancelled" : "failed";
+    const terminalStatus: "cancelled" | "failed" = status === "cancelled" ? "cancelled" : "failed";
     const message = status === "cancelled"
       ? "This run was cancelled."
       : "The OpenAI response could not be completed.";
