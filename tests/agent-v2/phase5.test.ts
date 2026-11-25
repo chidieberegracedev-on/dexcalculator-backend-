@@ -49,16 +49,21 @@ test("skill activation: calculator workflow requires registered calculator conte
   assert.deepEqual(missingContext.skillIds, []);
   assert.deepEqual(missingContext.toolIds, []);
 
-  const active = createAgentRoutePlan({
+  const initial = createAgentRoutePlan({
     route: "calc",
     message: "Calculate compound interest",
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
     availableContextIds: ["availableCalculatorIds"],
   });
+  assert.deepEqual(initial.skillIds, []);
+  assert.deepEqual(initial.toolIds, []);
+  const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "calculator-workflows");
+  assert.ok(skill);
+  const active = activateAgentSkillInRoutePlan(initial, skill!);
   assert.deepEqual(active.skillIds, ["calculator-workflows"]);
   assert.deepEqual(active.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
   assert.equal(active.skillVersions?.["calculator-workflows"], "0.3.0");
-  assert.match(active.skillActivationReasons?.["calculator-workflows"] ?? "", /route:calc/);
+  assert.equal(active.skillActivationReasons?.["calculator-workflows"], "on_demand_skill_load");
 });
 
 test("skill allowlists: a selected route cannot expose tools outside its active skill", () => {
@@ -68,10 +73,14 @@ test("skill allowlists: a selected route cannot expose tools outside its active 
     availableToolIds: ["app.get_capabilities", "app.open_calculator", "plan.delete", "saved.delete"],
     availableContextIds: ["availableToolIds"],
   });
-  assert.deepEqual(plan.skillIds, ["app-control"]);
-  assert.ok(plan.toolIds.includes("app.open_calculator"));
-  assert.ok(!plan.toolIds.includes("plan.delete"));
-  assert.ok(!plan.toolIds.includes("saved.delete"));
+  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(plan.toolIds, []);
+  const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "app-control");
+  assert.ok(skill);
+  const active = activateAgentSkillInRoutePlan(plan, skill!);
+  assert.ok(active.toolIds.includes("app.open_calculator"));
+  assert.ok(!active.toolIds.includes("plan.delete"));
+  assert.ok(!active.toolIds.includes("saved.delete"));
 });
 
 test("skill allowlists: calculator save remains hidden until the user asks to save", () => {
@@ -87,8 +96,12 @@ test("skill allowlists: calculator save remains hidden until the user asks to sa
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.ok(!ordinary.toolIds.includes("calc.save"));
-  assert.ok(explicit.toolIds.includes("calc.save"));
+  const calculatorSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "calculator-workflows");
+  assert.ok(calculatorSkill);
+  const ordinaryActive = activateAgentSkillInRoutePlan(ordinary, calculatorSkill!);
+  const explicitActive = activateAgentSkillInRoutePlan(explicit, calculatorSkill!);
+  assert.ok(!ordinaryActive.toolIds.includes("calc.save"));
+  assert.ok(explicitActive.toolIds.includes("calc.save"));
 });
 
 test("skill activation: route and required context control document analysis", () => {
@@ -104,7 +117,19 @@ test("skill activation: route and required context control document analysis", (
     availableContextIds: ["attachmentManifest"],
   });
   assert.deepEqual(withoutAttachment.skillIds, []);
-  assert.deepEqual(withAttachment.skillIds, ["document-analysis"]);
+  assert.deepEqual(withAttachment.skillIds, []);
+  const documentSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "document-analysis");
+  assert.ok(documentSkill);
+  assert.equal(getAgentSkillAvailability({
+    skillId: documentSkill.id,
+    availableToolIds: [],
+    availableContextIds: withoutAttachment.availableContextIds ?? [],
+  }).ready, false);
+  assert.equal(getAgentSkillAvailability({
+    skillId: documentSkill.id,
+    availableToolIds: [],
+    availableContextIds: withAttachment.availableContextIds ?? [],
+  }).ready, true);
 });
 
 test("skill activation: planning and scheduling require their baseline tools and context", () => {
@@ -120,10 +145,15 @@ test("skill activation: planning and scheduling require their baseline tools and
     availableToolIds: ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"],
     availableContextIds: ["timezone"],
   });
-  assert.deepEqual(plan.skillIds, ["financial-planning"]);
-  assert.ok(plan.toolIds.includes("plan.create"));
-  assert.deepEqual(schedule.skillIds, ["plans-and-scheduling"]);
-  assert.ok(schedule.toolIds.includes("calendar.create_reminder"));
+  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(schedule.skillIds, []);
+  const planningSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "financial-planning");
+  const schedulingSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "plans-and-scheduling");
+  assert.ok(planningSkill && schedulingSkill);
+  const activePlan = activateAgentSkillInRoutePlan(plan, planningSkill);
+  const activeSchedule = activateAgentSkillInRoutePlan(schedule, schedulingSkill);
+  assert.ok(activePlan.toolIds.includes("plan.create"));
+  assert.ok(activeSchedule.toolIds.includes("calendar.create_reminder"));
 });
 
 test("skill response blocks: active skill allowlist is intersected with its route schema", () => {
@@ -133,12 +163,17 @@ test("skill response blocks: active skill allowlist is intersected with its rout
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.ok(plan.allowedBlockTypes.includes("interactive_calculator"));
-  assert.ok(plan.allowedBlockTypes.includes("calculation_card"));
+  assert.ok(!plan.allowedBlockTypes.includes("interactive_calculator"));
+  assert.ok(!plan.allowedBlockTypes.includes("calculation_card"));
   assert.ok(plan.allowedBlockTypes.includes("heading"));
   assert.ok(plan.allowedBlockTypes.includes("partial_result"));
   assert.ok(plan.allowedBlockTypes.includes("error_card"));
-  assert.ok(!plan.allowedBlockTypes.includes("copy_card"));
+  assert.ok(plan.allowedBlockTypes.includes("copy_card"));
+  const calculatorSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "calculator-workflows");
+  assert.ok(calculatorSkill);
+  const active = activateAgentSkillInRoutePlan(plan, calculatorSkill!);
+  assert.ok(active.allowedBlockTypes.includes("interactive_calculator"));
+  assert.ok(active.allowedBlockTypes.includes("calculation_card"));
 });
 
 test("skill prompts: only active skill content is loaded into the current prompt", () => {
@@ -153,7 +188,9 @@ test("skill prompts: only active skill content is loaded into the current prompt
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  const prompt = buildAgentV2Instructions(plan);
+  const calculatorSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "calculator-workflows");
+  assert.ok(calculatorSkill);
+  const prompt = buildAgentV2Instructions(activateAgentSkillInRoutePlan(plan, calculatorSkill!));
   assert.match(prompt, /ACTIVE SKILL: calculator-workflows/);
   assert.doesNotMatch(prompt, /ACTIVE SKILL: artifact-builder/);
 });
