@@ -76,11 +76,37 @@ function normalizeBlock(block: Record<string, unknown>): Record<string, unknown>
       }) : [],
     };
   } else if (type === "images") {
-    const gallery = isRecord(next.imageGallery) ? next.imageGallery : null;
-    if (!Array.isArray(next.images) && gallery && Array.isArray(gallery.images)) next.images = gallery.images;
+    // Android's AgentImagesCardData is a nested object: { query, isSample, images[] }.
+    // The backend wire contract names the same payload imageGallery.
+    const gallery = isRecord(next.imageGallery) ? next.imageGallery
+      : isRecord(next.images) ? next.images
+      : Array.isArray(next.images) ? { images: next.images } : null;
+    if (gallery) {
+      next.images = {
+        query: typeof gallery.query === "string" ? gallery.query : "",
+        isSample: gallery.isSample === true,
+        images: Array.isArray(gallery.images) ? gallery.images : [],
+      };
+    }
   } else if (type === "options" && isRecord(next.options)) {
     const options = { ...next.options };
-    if (!Array.isArray(options.choices) && Array.isArray(options.items)) options.choices = options.items;
+    const choices = Array.isArray(options.choices) ? options.choices
+      : Array.isArray(options.items) ? options.items : [];
+    options.choices = choices.map((choice, index) => {
+      if (typeof choice === "string") {
+        return { id: `option_${index + 1}`, text: choice, detail: null, selected: false, prompt: null };
+      }
+      if (!isRecord(choice)) return choice;
+      return {
+        id: typeof choice.id === "string" ? choice.id : `option_${index + 1}`,
+        text: typeof choice.text === "string" ? choice.text
+          : typeof choice.label === "string" ? choice.label : "",
+        detail: typeof choice.detail === "string" ? choice.detail
+          : typeof choice.description === "string" ? choice.description : null,
+        selected: choice.selected === true || choice.recommended === true,
+        prompt: typeof choice.prompt === "string" ? choice.prompt : null,
+      };
+    });
     next.options = options;
   } else if (type === "map" && isRecord(next.map)) {
     const map = { ...next.map };
@@ -92,10 +118,28 @@ function normalizeBlock(block: Record<string, unknown>): Record<string, unknown>
     next.sports = sports;
   } else if (type === "election" && isRecord(next.election)) {
     const election = { ...next.election };
-    if (!Array.isArray(election.candidates) && Array.isArray(election.rows)) election.candidates = election.rows;
-    copyIfMissing(election, "raceTitle", election.race);
+    copyIfMissing(election, "race", election.raceTitle);
     copyIfMissing(election, "providerConnected", election.providerConfigured);
     next.election = election;
+  } else if (type === "connector" && isRecord(next.connector)) {
+    const connector = { ...next.connector };
+    if (!Array.isArray(connector.options)) {
+      const route = typeof connector.route === "string" ? connector.route.trim() : "";
+      const supportedLocalRoutes = new Set([
+        "home", "agent", "history", "favorites", "settings", "converter", "currency",
+        "plan", "plan_workspace_manage", "plan_compare", "calendar", "widget_manager",
+      ]);
+      const isCalculatorRoute = /^calculator\/(standard|compound_interest|loan|mortgage|roi|break_even|profit_margin|discount|percentage|date_diff|unit_converter)$/.test(route);
+      connector.options = [{
+        id: typeof connector.connectorId === "string" ? connector.connectorId : "local_module",
+        name: typeof connector.providerName === "string" ? connector.providerName : "DexCalc",
+        reason: typeof connector.summary === "string" ? connector.summary : "",
+        actionLabel: typeof connector.actionLabel === "string" ? connector.actionLabel : null,
+        isSupportedInApp: supportedLocalRoutes.has(route) || isCalculatorRoute,
+        isConnected: connector.status === "connected",
+      }];
+    }
+    next.connector = connector;
   } else if (type === "website" && !isRecord(next.website)) {
     next.website = {
       artifactId: next.artifactId ?? null,
