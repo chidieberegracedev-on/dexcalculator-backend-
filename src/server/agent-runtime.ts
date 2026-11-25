@@ -29,6 +29,7 @@ import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
 import { toOpenAIFileInput, type AgentAttachmentInput } from "./agent-attachments.js";
 import { validateAndroidToolArguments } from "./agent-tool-arguments.js";
 import { getAgentFileToolDeclarations, parseAgentFileToolCalls, executeAgentFileToolCall } from "./agent-file-tools.js";
+import { getAgentLibraryToolDeclarations, parseAgentLibraryToolCalls, executeAgentLibraryToolCall } from "./agent-library-tools.js";
 import { getAgentSkillToolDeclarations, parseAgentSkillToolCalls, executeAgentSkillToolCall } from "./agent-skill-tools.js";
 import { normalizeAndroidRendererResponse } from "./agent-android-renderer-adapter.js";
 import {
@@ -310,6 +311,8 @@ export async function createOpenAIResponse(args: {
   routePlanOverride?: AgentRoutePlan;
   /** Disable discovery for internal repair/utility calls. */
   allowSkillTools?: boolean;
+  /** Disable Library retrieval for internal repair/utility calls. */
+  allowLibraryTools?: boolean;
   conversationInput?: Array<Record<string, unknown>>;
   conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number; memoryCount?: number; readyAttachmentCount?: number };
 }): Promise<OpenAIResponse> {
@@ -442,6 +445,7 @@ export async function createOpenAIResponse(args: {
   const runToolIds = v2 && routePlan ? routePlan.toolIds : availableToolIds;
   const includeAndroidTools = args.allowAndroidTools !== false && runToolIds.length > 0;
   const includeSkillTools = v2 && args.allowSkillTools !== false;
+  const includeLibraryTools = v2 && args.allowLibraryTools !== false;
   const modelForRoute = routePlan?.modelTier === "fast" ? serverConfig.openaiFastModelId
     : routePlan?.modelTier === "build" ? serverConfig.openaiBuildModelId : serverConfig.openaiModelId;
   const effectiveContextStats = args.conversationContextStats
@@ -449,6 +453,7 @@ export async function createOpenAIResponse(args: {
   const includeFileTools = v2 && routePlan?.route === "document"
     && Number(effectiveContextStats?.readyAttachmentCount ?? 0) > 0;
   const toolDeclarations = [
+    ...(includeLibraryTools ? getAgentLibraryToolDeclarations() : []),
     ...(includeSkillTools ? getAgentSkillToolDeclarations() : []),
     ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
     ...(includeFileTools ? getAgentFileToolDeclarations() : []),
@@ -1340,6 +1345,9 @@ export async function processInteraction(args: {
   const skillToolCalls = agentV2Enabled
     ? parseAgentSkillToolCalls(args.interaction)
     : [];
+  const libraryToolCalls = agentV2Enabled
+    ? parseAgentLibraryToolCalls(args.interaction)
+    : [];
 
   // Specialist-skill search/load runs on the server, never on Android.
   if (skillToolCalls.length > 0) {
@@ -1436,6 +1444,97 @@ export async function processInteraction(args: {
         memoryCount?: number; readyAttachmentCount?: number;
       } : undefined,
       usageContext: { db: args.db, runId: args.runId, userId: args.userId, component: "skill_tool" },
+    });
+    return processInteraction({ ...args, interaction: followUp, serverToolLoopCount: (args.serverToolLoopCount ?? 0) + 1 });
+  }
+
+  // The Library is a two-stage server tool: metadata first, then one exact read.
+  // It is independent of Android and can complete even when the device is offline.
+  if (libraryToolCalls.length > 0) {
+    if ((args.serverToolLoopCount ?? 0) >= 4) {
+      const assistant = buildSafePartialResponse(
+        "I reached the Library retrieval limit for this response. Please narrow the search to one file or section.",
+      );
+      if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+      await saveInteractionState(args.db, args.runId, {
+        interactionId, pendingToolCalls: [], pendingApproval: null,
+        providerState: { ...storedProviderState, status: "completed", clientContext: safeClientContext, usageComponent },
+      });
+      await saveAssistantMessage(args.db, args.threadId, args.userId, args.runId, interactionId, assistant);
+      await updateRun(args.db, args.runId, { status: "completed", response: assistant, error: null, completed_at: new Date().toISOString() });
+      await insertEvent(args.db, args.runId, args.userId, "completed", { label: "Library retrieval limit reached", safeFallback: true });
+      return { status: "completed", toolRequests: [], approval: null, assistant, events: [{ type: "completed", label: "Library retrieval limit reached" }], interactionId };
+    }
+
+    const functionResults: JsonObject[] = [];
+    const libraryCallIds = new Set(libraryToolCalls.map((call) => call.callId));
+    for (const call of libraryToolCalls) {
+      const label = call.name === "agent_library_search" ? "Searching the DexCalc Library metadata"
+        : call.name === "agent_library_get" ? "Inspecting the selected Library item"
+        : "Reading the selected file content";
+      await insertEvent(args.db, args.runId, args.userId, "server_tool_started", {
+        toolCallId: call.callId, toolName: call.name, label,
+      });
+      let result: JsonObject;
+      try {
+        result = await executeAgentLibraryToolCall(args.db, {
+          userId: args.userId, threadId: args.threadId, call,
+        });
+      } catch {
+        result = { ok: false, code: "LIBRARY_TOOL_EXECUTION_FAILED", message: "The requested Library operation could not be completed." };
+      }
+      functionResults.push({
+        type: "function_call_output",
+        call_id: call.callId,
+        output: JSON.stringify(result),
+      });
+      const { error: messageError } = await args.db.from("agent_messages").insert({
+        thread_id: args.threadId,
+        user_id: args.userId,
+        run_id: args.runId,
+        role: "tool",
+        content: { toolCallId: call.callId, toolName: call.name, result },
+      });
+      if (messageError) throw new Error("AGENT_LIBRARY_TOOL_MESSAGE_SAVE_FAILED");
+      await insertEvent(args.db, args.runId, args.userId, "server_tool_completed", {
+        toolCallId: call.callId, toolName: call.name, ok: result.ok === true,
+        resourceId: typeof result.resourceId === "string" ? result.resourceId : null,
+        resultCount: typeof result.resultCount === "number" ? result.resultCount : null,
+      });
+    }
+
+    // Keep metadata search/read sequential. Any unrelated tool call is retried
+    // only after the model has seen the Library result.
+    for (const item of args.interaction.output ?? []) {
+      if (item.type !== "function_call" || typeof item.call_id !== "string" || libraryCallIds.has(item.call_id)) continue;
+      functionResults.push({
+        type: "function_call_output",
+        call_id: item.call_id,
+        output: JSON.stringify({
+          ok: false,
+          code: "LIBRARY_LOOKUP_MUST_RUN_ALONE",
+          message: "The Library operation was handled first. Review its result, then retry the other action if still needed.",
+        }),
+      });
+    }
+
+    if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+    await saveInteractionState(args.db, args.runId, {
+      interactionId, pendingToolCalls: [], pendingApproval: null,
+      providerState: { ...storedProviderState, agentPlan, clientContext: safeClientContext },
+    });
+    const followUp = await createOpenAIResponse({
+      previousResponseId: interactionId,
+      functionResults,
+      clientContext: safeClientContext,
+      routePlanOverride: agentPlan ?? undefined,
+      attachmentContextPresent: Number(storedContextStats.readyAttachmentCount ?? 0) > 0,
+      conversationContextStats: Object.keys(storedContextStats).length ? storedContextStats as {
+        estimatedTokens: number; recentMessageCount: number;
+        attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number;
+        memoryCount?: number; readyAttachmentCount?: number;
+      } : undefined,
+      usageContext: { db: args.db, runId: args.runId, userId: args.userId, component: "library_tool" },
     });
     return processInteraction({ ...args, interaction: followUp, serverToolLoopCount: (args.serverToolLoopCount ?? 0) + 1 });
   }
