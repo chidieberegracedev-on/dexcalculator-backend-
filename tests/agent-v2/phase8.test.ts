@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { normalizeAndroidRendererResponse, ANDROID_RENDERER_CONTRACT_VERSION } from "../../src/server/agent-android-renderer-adapter.js";
+
+test("Android renderer adapter canonicalizes alias families and calculator/action payloads", () => {
+  const response = normalizeAndroidRendererResponse({
+    version: "1.0",
+    summaryText: "Summary",
+    blocks: [
+      { id: "p1", type: "p", markdown: "Hello" },
+      { id: "c1", type: "calc", calculator: {
+        calculatorId: "COMPOUND", calculatorTitle: "Compound Growth", description: "Try values",
+        currencyCode: "NGN",
+        inputs: [{ id: "monthly", label: "Monthly contribution", control: "slider", defaultValue: 300, min: 0, max: 1000, step: 50 }],
+      } },
+      { id: "a1", type: "action_buttons", actions: [{ id: "open", label: "Open plan", kind: "open_plan", targetId: "7", prompt: null, isPrimary: true }] },
+      { id: "i1", type: "images", imageGallery: { images: [{ id: "im1", url: "https://example.com/image.png", caption: null }] } },
+    ],
+  });
+  const blocks = response.blocks as Array<Record<string, unknown>>;
+  assert.equal(response.schemaVersion, "1.0");
+  assert.equal(blocks[0]?.type, "paragraph");
+  assert.equal(blocks[0]?.text, "Hello");
+  assert.equal(blocks[1]?.type, "interactive_calculator");
+  assert.equal((blocks[1]?.interactiveCalculator as Record<string, unknown>).calculatorId, "COMPOUND");
+  assert.equal(((blocks[1]?.interactiveCalculator as Record<string, unknown>).inputs as Array<Record<string, unknown>>)[0]?.key, "monthly");
+  assert.equal((blocks[2]?.actions as Array<Record<string, unknown>>)[0]?.actionType, "open_plan");
+  assert.equal((blocks[3]?.images as Array<Record<string, unknown>>).length, 1);
+  assert.equal(ANDROID_RENDERER_CONTRACT_VERSION, "dexcalc.android.renderer.v1");
+});
+
+test("Android renderer adapter creates nested website/download/bundle payloads", () => {
+  const response = normalizeAndroidRendererResponse({
+    summaryText: "",
+    blocks: [
+      { id: "w", type: "website", title: "Preview", description: "Local preview", html: "<h1>Hi</h1>", entryFile: "index.html", files: [] },
+      { id: "d", type: "download", name: "report.csv", mime: "text/csv", size: "10", content: "a,b", url: null },
+      { id: "b", type: "bundle", name: "Site", entry: "index.html", files: [{ path: "index.html", mime: "text/html", size: 10, content: "<h1>Site</h1>" }] },
+    ],
+  });
+  const blocks = response.blocks as Array<Record<string, unknown>>;
+  assert.equal((blocks[0]?.website as Record<string, unknown>).html, "<h1>Hi</h1>");
+  assert.equal((blocks[1]?.download as Record<string, unknown>).fileName, "report.csv");
+  assert.equal((blocks[2]?.bundle as Record<string, unknown>).bundleName, "Site");
+});

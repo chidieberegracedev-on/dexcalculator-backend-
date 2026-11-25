@@ -30,6 +30,7 @@ import { toOpenAIFileInput, type AgentAttachmentInput } from "./agent-attachment
 import { validateAndroidToolArguments } from "./agent-tool-arguments.js";
 import { getAgentFileToolDeclarations, parseAgentFileToolCalls, executeAgentFileToolCall } from "./agent-file-tools.js";
 import { getAgentSkillToolDeclarations, parseAgentSkillToolCalls, executeAgentSkillToolCall } from "./agent-skill-tools.js";
+import { normalizeAndroidRendererResponse } from "./agent-android-renderer-adapter.js";
 import {
   buildDeviceContextInput,
   canUseParallelAndroidTools,
@@ -654,14 +655,21 @@ function normalizeStructuredResponse(text: string): JsonObject {
     try { parsed = JSON.parse(text); } catch { parsed = null; }
   }
   const aliases: Record<string, string> = {
-    h:"heading", text:"paragraph", markdown:"paragraph", cite:"citation", flow:"diagram",
-    opts:"options", check:"checklist", imgs:"images", score:"sports", elect:"election",
-    conn:"connector", plan:"plan_preview", schedule:"schedule_preview", sched:"schedule_preview",
-    partial:"partial_result", warning:"partial_result", error:"error_card",
+    h:"heading", text:"paragraph", markdown:"paragraph", p:"paragraph", cite:"citation",
+    flow:"diagram", canvas:"diagram", architecture_diagram:"diagram", opts:"options",
+    check:"checklist", imgs:"images", score:"sports", elect:"election", conn:"connector",
+    calc:"interactive_calculator", interactivecalculatorblock:"interactive_calculator",
+    calculator_widget:"interactive_calculator", interactive_calc:"interactive_calculator",
+    website_block:"website", websiteblock:"website", web_artifact:"website", html_preview:"website",
+    download_block:"download", downloadblock:"download", file_download:"download", artifact_download:"download",
+    bundle_block:"bundle", bundleblock:"bundle", multi_file_bundle:"bundle", project_bundle:"bundle",
+    calculation:"calculation_card", plan:"plan_preview", plan_card:"plan_preview",
+    schedule:"schedule_preview", sched:"schedule_preview", schedule_card:"schedule_preview",
+    copy:"copy_card", partial:"partial_result", warning:"partial_result", error:"error_card",
   };
   if (isRecord(parsed) && Array.isArray(parsed.blocks)) {
     const blocks = parsed.blocks.filter(isRecord).map((block) => {
-      const rawType = typeof block.type === "string" ? block.type : "paragraph";
+      const rawType = typeof block.type === "string" ? block.type.toLowerCase() : "paragraph";
       const normalizedType = aliases[rawType] ?? rawType;
       const next: JsonObject = {
         ...block,
@@ -775,7 +783,7 @@ async function createValidatedAssistantResponse(args: {
   if (candidate) {
     const normalized = normalizeStructuredResponse(args.text);
     const result = validateAgentResponse(normalized, routeSchema);
-    if (result.valid) return normalized;
+    if (result.valid) return normalizeAndroidRendererResponse(normalized);
   }
 
   const validationMessage = candidate
@@ -803,6 +811,7 @@ async function createValidatedAssistantResponse(args: {
         },
         modelOverride: serverConfig.openaiFastModelId,
         allowAndroidTools: false,
+        allowSkillTools: false,
         retryIncomplete: false,
         outputBudgetOverride: 3000,
         backgroundOverride: false,
@@ -812,7 +821,7 @@ async function createValidatedAssistantResponse(args: {
         const repairedText = extractText(repair);
         if (parseStructuredEnvelope(repairedText)) {
           const normalizedRepair = normalizeStructuredResponse(repairedText);
-          if (validateAgentResponse(normalizedRepair, routeSchema).valid) return normalizedRepair;
+          if (validateAgentResponse(normalizedRepair, routeSchema).valid) return normalizeAndroidRendererResponse(normalizedRepair);
         }
       }
     } catch {
@@ -824,7 +833,7 @@ async function createValidatedAssistantResponse(args: {
   const summary = candidate && typeof candidate.summaryText === "string"
     ? candidate.summaryText
     : "I couldn't safely complete and validate this response. Please try again.";
-  return buildSafePartialResponse(summary || "I couldn't safely complete and validate this response. Please try again.");
+  return normalizeAndroidRendererResponse(buildSafePartialResponse(summary || "I couldn't safely complete and validate this response. Please try again."));
 }
 
 async function insertEvent(
