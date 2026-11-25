@@ -30,7 +30,7 @@ test("skill packages: every Android tool allowlist entry belongs to the canonica
 });
 
 test("skill packages: seven versioned packages have unique IDs and bounded prompt budgets", () => {
-  assert.equal(AGENT_SKILL_PACKAGES.length, 7);
+  assert.equal(AGENT_SKILL_PACKAGES.length, 8);
   const ids = AGENT_SKILL_PACKAGES.map((skill) => skill.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const skill of AGENT_SKILL_PACKAGES) {
@@ -381,4 +381,23 @@ test("on-demand skill activation does not elevate write tools absent from the or
   const expanded = activateAgentSkillInRoutePlan(plan, skill!);
   assert.ok(expanded.toolIds.includes("calc.run"));
   assert.ok(!expanded.toolIds.includes("calc.save"));
+});
+
+test("native content skill gates secondary Android card families behind explicit discovery", () => {
+  const plan = createAgentRoutePlan({
+    route: "chat",
+    message: "Write an email and include a recipe card",
+    availableToolIds: [],
+  });
+  assert.deepEqual(plan.skillIds, []);
+  for (const type of ["draft", "recipe", "map", "images", "sports", "election", "connector", "action_buttons"]) {
+    assert.ok(!plan.allowedBlockTypes.includes(type), `initial schema exposed ${type}`);
+  }
+  const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "native-content");
+  assert.ok(skill);
+  const expanded = activateAgentSkillInRoutePlan(plan, skill!);
+  for (const type of ["draft", "recipe", "map", "images", "sports", "election", "connector", "action_buttons"]) {
+    assert.ok(expanded.allowedBlockTypes.includes(type), `loaded skill omitted ${type}`);
+  }
+  assert.deepEqual(expanded.toolIds, []);
 });
