@@ -14,7 +14,7 @@ export const serverConfig = {
   openaiBuildModelId: read("OPENAI_BUILD_MODEL_ID") ?? read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
   agentV2Enabled: ["true", "1"].includes((read("AGENT_V2") ?? "").toLowerCase()),
   // Optional comma-separated Supabase Auth user UUIDs for controlled V2 rollout.
-  agentV2UserIds: (read("AGENT_V2_USER_IDS") ?? "").split(",").map((value) => value.trim()).filter(Boolean),
+  agentV2UserIds: (read("AGENT_V2_USER_IDS") ?? "").split(",").map((value) => value.trim()).filter((value) => /^[0-9a-f-]{36}$/i.test(value)),
 };
 
 export const requiredEnvironment = [
