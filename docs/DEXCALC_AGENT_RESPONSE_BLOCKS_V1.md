@@ -607,6 +607,97 @@ JSON
 
 ---
 
+
+### 3.10 Interactive Calculator (AgentInteractiveCalculatorBlock)
+
+- **Accepted type**: `interactive_calculator`
+- **Purpose**: A native, adjustable calculator embedded inside the agent conversation. It is not an HTML/JavaScript widget.
+- **Calculation authority**: Android must resolve `calculator.calculatorId` against its local allowlisted calculator registry and recompute results through the existing deterministic calculator engine whenever an input changes. Never use `eval`, model-provided JavaScript, or arbitrary formulas.
+- **Unsupported calculator IDs**: Do not render an editable widget. Show `fallbackText` and, where available, a separate `calculation_card` action to open the existing calculator.
+
+JSON
+
+```json
+{
+  "id": "interactive-calculator-compound-growth",
+  "type": "interactive_calculator",
+  "title": "Compound growth",
+  "fallbackText": "An interactive compound-growth calculator.",
+  "calculator": {
+    "calculatorId": "compound_growth",
+    "calculatorTitle": "Compound growth",
+    "description": "Explore how monthly contributions, rate and time affect the projected value.",
+    "currencyCode": "USD",
+    "inputs": [
+      {
+        "id": "monthlyContribution",
+        "label": "Monthly",
+        "control": "slider",
+        "value": 300,
+        "min": 50,
+        "max": 2000,
+        "step": 50,
+        "unit": null,
+        "valuePrefix": "$",
+        "valueSuffix": "",
+        "precision": 0
+      },
+      {
+        "id": "annualRate",
+        "label": "Rate",
+        "control": "slider",
+        "value": 8.5,
+        "min": 1,
+        "max": 15,
+        "step": 0.5,
+        "unit": null,
+        "valuePrefix": "",
+        "valueSuffix": "%",
+        "precision": 1
+      },
+      {
+        "id": "years",
+        "label": "Years",
+        "control": "slider",
+        "value": 10,
+        "min": 1,
+        "max": 40,
+        "step": 1,
+        "unit": "years",
+        "valuePrefix": "",
+        "valueSuffix": "",
+        "precision": 0
+      }
+    ],
+    "result": {
+      "id": "futureValue",
+      "label": "Result",
+      "unit": null,
+      "valuePrefix": "$",
+      "valueSuffix": "",
+      "precision": 0
+    }
+  }
+}
+```
+
+**Input contract**
+
+Each input contains an app-owned key `id`, human-readable label, `control` (`slider` or `number`), default numeric value, nullable min/max/step, optional unit/prefix/suffix, and display precision. Slider bounds and step must be valid and the default value must be within bounds.
+
+**Result contract**
+
+The result contains an app-owned output key `id`, label, unit/prefix/suffix and precision. It intentionally contains no model-calculated result value. Android calculates the displayed result using the registered local calculator engine.
+
+**Safety and persistence**
+
+- The app must only accept calculator IDs and input/output keys registered locally.
+- Input changes update only the widget's local state and visible output.
+- Editing the widget must not write to Room, saved calculations, goals, plans or other financial records.
+- A separate explicit action is required to open or save a calculation.
+- If the calculator engine or any input key is unavailable, render the safe fallback instead of guessing.
+
+
 ## 4. Existing v1.0 DexCalc Native Cards
 
 ### 4.1 Calculation Card (AgentCalculationCard)

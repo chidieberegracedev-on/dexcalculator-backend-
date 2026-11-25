@@ -328,5 +328,33 @@ materializedBundleBlock.byteSize = 320;
 materializedBundleBlock.downloadExpiresInSeconds = 3600;
 validate(schema, makeEnvelope([materializedWebsiteBlock, materializedDownloadBlock, materializedBundleBlock]), "$materializedStage3");
 
-console.log("Agent response contract validation passed: legacy artifacts, canonical website/download/bundle, charts and diagrams.");
+
+const interactiveCalculatorBlock = {
+  id: "interactive-calculator-compound-growth",
+  type: "interactive_calculator",
+  title: "Compound growth",
+  fallbackText: "An interactive compound-growth calculator.",
+  calculator: {
+    calculatorId: "compound_growth",
+    calculatorTitle: "Compound growth",
+    description: "Explore how monthly contributions, rate and time affect the projected value.",
+    currencyCode: "USD",
+    inputs: [
+      { id: "monthlyContribution", label: "Monthly", control: "slider", value: 300, min: 50, max: 2000, step: 50, unit: null, valuePrefix: "$", valueSuffix: "", precision: 0 },
+      { id: "annualRate", label: "Rate", control: "slider", value: 8.5, min: 1, max: 15, step: 0.5, unit: null, valuePrefix: "", valueSuffix: "%", precision: 1 },
+      { id: "years", label: "Years", control: "slider", value: 10, min: 1, max: 40, step: 1, unit: "years", valuePrefix: "", valueSuffix: "", precision: 0 }
+    ],
+    result: {
+      id: "futureValue",
+      label: "Result",
+      unit: null,
+      valuePrefix: "$",
+      valueSuffix: "",
+      precision: 0
+    }
+  }
+};
+validate(schema, makeEnvelope([interactiveCalculatorBlock]), "$interactiveCalculator");
+
+console.log("Agent response contract validation passed: interactive calculators, legacy artifacts, canonical website/download/bundle, charts and diagrams.");
 console.log("Agent response contract validation passed: website_preview and file_artifact input/materialized payloads.");

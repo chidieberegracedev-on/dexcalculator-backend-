@@ -137,7 +137,8 @@ Request:
     "defaultCurrency": "NGN",
     "locale": "en",
     "currentRoute": "ai_agent",
-    "availableToolIds": ["calc.run", "plan.create", "calendar.create_reminder"]
+    "availableToolIds": ["calc.run", "plan.create", "calendar.create_reminder"],
+    "availableCalculatorIds": ["compound_growth", "compound_interest"]
   }
 }
 ```
@@ -237,7 +238,7 @@ Use these repository artifacts:
 - `docs/DEXCALC_AGENT_RESPONSE_BLOCKS_V1.md` — component fields, JSON examples and Compose renderer mapping.
 
 The supported component types are:
-`heading`, `paragraph`, `list`, `table`, `metrics`, `chart`, `calculation_card`, `plan_preview`, `schedule_preview`, `checklist`, `document_summary`, `copy_card`, `partial_result`, and `error_card`. The `AgentApprovalCard` is rendered separately from the trusted top-level `pendingApprovals[]` run state; it is intentionally excluded from model-generated response blocks.
+`heading`, `paragraph`, `list`, `table`, `metrics`, `chart`, `interactive_calculator`, `calculation_card`, `plan_preview`, `schedule_preview`, `checklist`, `document_summary`, `copy_card`, `partial_result`, and `error_card`. The `interactive_calculator` block is rendered using a registered local calculator engine; Android must advertise its supported IDs in `clientContext.availableCalculatorIds`. The `AgentApprovalCard` is rendered separately from the trusted top-level `pendingApprovals[]` run state; it is intentionally excluded from model-generated response blocks.
 
 Unknown component types must be ignored safely. Never execute HTML, JavaScript, arbitrary URLs, routes or model-generated Android tool IDs contained in response JSON.
 
@@ -268,7 +269,7 @@ Display a recoverable explanation and allow retry where appropriate. Never show 
 
 ## 10. Expanded Stage 1 and Stage 2 output support
 
-Canonical block types: `heading`, `paragraph`, `list`, `table`, `code`, `citation`, `metrics`, `chart`, `diagram`, `options`, `draft`, `checklist`, `recipe`, `map`, `images`, `sports`, `election`, `connector`, `calculation_card`, `plan_preview`, `schedule_preview`, `document_summary`, `copy_card`, `partial_result`, and `error_card`.
+Canonical block types: `heading`, `paragraph`, `list`, `table`, `code`, `citation`, `metrics`, `chart`, `diagram`, `options`, `draft`, `checklist`, `recipe`, `map`, `images`, `sports`, `election`, `connector`, `calculation_card`, `plan_preview`, `schedule_preview`, `document_summary`, `copy_card`, `partial_result`, `error_card`, and `interactive_calculator`.
 
 Canonical nested data objects include `codeBlock`, `citation`, `chart`, `diagram`, `options`, `draft`, `checklist`, `recipe`, `map`, `imageGallery`, `sports`, `election`, and `connector`. Exact property definitions are in `docs/DEXCALC_AGENT_RESPONSE_V1.schema.json` and the renderer contract.
 

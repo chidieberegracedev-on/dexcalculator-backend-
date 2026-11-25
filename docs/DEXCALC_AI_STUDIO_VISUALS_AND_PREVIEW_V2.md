@@ -128,6 +128,25 @@ Keep the existing diagram schema and support:
 
 Test a 15-node graph over five groups, a simple 3-node diagram, a decision tree and a graph with feedback/dependency edges. All must remain readable, selectable and zoomable. An empty graph should render fallback text, not an empty canvas.
 
+
+### Interactive calculators
+
+The Agent Lab prototype's compound-growth slider is an interactive calculator, not a static `calculation_card`.
+
+- New canonical block: `interactive_calculator`.
+- The block carries a registered `calculatorId`, input definitions and a result display definition.
+- Android advertises locally supported calculator IDs in `clientContext.availableCalculatorIds`.
+- The backend may emit a widget only for an ID present in that list.
+- Every input ID and result ID maps to a registered local calculator-engine key.
+- Android recalculates after every user adjustment using the existing deterministic calculator engine.
+- The backend schema does not accept arbitrary formulas, HTML, JavaScript, expression strings or executable code.
+- The result object contains presentation metadata only. The initial and subsequent result values are computed locally.
+- Local slider/number edits are ephemeral. They do not mutate Room, history, plans, goals or financial records.
+- When the app does not advertise a compatible calculator, use an existing `calculation_card` or prose instead.
+
+Acceptance: test a compound-growth widget with monthly contribution, annual rate and years inputs; verify slider bounds and steps, live recomputation, currency formatting, unsupported-ID fallback, and no persistence of exploratory edits.
+
+
 ## 4. Canonical Stage 3 block types
 
 The Agent Block Spec names these blocks `website`, `download` and `bundle`. Use these canonical names for new responses. The backend still accepts the earlier `website_preview` and `file_artifact` forms for backward compatibility.
