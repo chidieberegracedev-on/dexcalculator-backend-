@@ -1,0 +1,112 @@
+[
+  {
+    "id": "phase6-website-main",
+    "message": "Build a responsive website for my consultancy with about and contact sections",
+    "expectedRoute": "build",
+    "expectedSkills": [
+      "artifact-builder"
+    ]
+  },
+  {
+    "id": "phase6-landing-page",
+    "message": "Create a phone-first landing page for a small bakery",
+    "expectedRoute": "build",
+    "expectedSkills": [
+      "artifact-builder"
+    ]
+  },
+  {
+    "id": "phase6-project-bundle",
+    "message": "Generate a ZIP bundle for a portfolio website with separate CSS and JavaScript files",
+    "expectedRoute": "build",
+    "expectedSkills": [
+      "artifact-builder"
+    ]
+  },
+  {
+    "id": "phase6-download-html",
+    "message": "Create a downloadable HTML file for a product announcement",
+    "expectedRoute": "build",
+    "expectedSkills": [
+      "artifact-builder"
+    ]
+  },
+  {
+    "id": "phase6-website-multiple-pages",
+    "message": "Generate a website with home, services, and contact pages",
+    "expectedRoute": "build",
+    "expectedSkills": [
+      "artifact-builder"
+    ]
+  },
+  {
+    "id": "phase6-build-app",
+    "message": "Build an app prototype and package the source files",
+    "expectedRoute": "build",
+    "expectedSkills": [
+      "artifact-builder"
+    ]
+  },
+  {
+    "id": "phase6-not-build-explanation",
+    "message": "Explain the difference between a static page and a browser-based application",
+    "expectedRoute": "chat",
+    "expectedSkills": []
+  },
+  {
+    "id": "phase6-not-build-calculate",
+    "message": "Calculate compound interest for a loan of 500000 at 12 percent",
+    "expectedRoute": "calc",
+    "expectedSkills": []
+  },
+  {
+    "id": "phase6-not-build-diagram",
+    "message": "Draw a flowchart for a loan approval process",
+    "expectedRoute": "visual",
+    "expectedSkills": [
+      "visual-output"
+    ]
+  },
+  {
+    "id": "phase6-not-build-document",
+    "message": "Summarize this PDF for me",
+    "hasAttachments": true,
+    "expectedRoute": "document",
+    "expectedSkills": [
+      "document-analysis"
+    ],
+    "availableContextIds": [
+      "attachmentManifest"
+    ]
+  },
+  {
+    "id": "phase6-not-build-schedule",
+    "message": "Remind me to pay my tax next Friday",
+    "expectedRoute": "schedule",
+    "expectedSkills": [
+      "plans-and-scheduling"
+    ],
+    "availableContextIds": [
+      "timezone"
+    ],
+    "availableToolIds": [
+      "calendar.list_upcoming",
+      "calendar.search"
+    ]
+  },
+  {
+    "id": "phase6-not-build-plan",
+    "message": "Create a financial plan for my savings goal",
+    "expectedRoute": "plan",
+    "expectedSkills": [
+      "financial-planning"
+    ],
+    "availableContextIds": [
+      "defaultCurrency"
+    ],
+    "availableToolIds": [
+      "plan.list",
+      "plan.get_detail"
+    ]
+  }
+]

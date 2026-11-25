@@ -12,6 +12,7 @@ import {
   toApprovalRequest,
   isRecord,
   processInteraction,
+  processNextAgentBuildStep,
   claimAgentRunProcessing,
   releaseAgentRunProcessing,
   failRunSafely,
@@ -57,12 +58,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     if (run.status === "running") {
       const state = await getInteractionState(context.db, runId);
-      if (typeof state?.provider_interaction_id !== "string") {
-        processingFailed = true;
-        throw new Error("AGENT_PROVIDER_RESPONSE_ID_MISSING");
-      }
+      const providerState = isRecord(state?.provider_state) ? state.provider_state : {};
+      const buildJob = isRecord(providerState.buildJob) ? providerState.buildJob : null;
 
-      const providerResponseId = state.provider_interaction_id;
+      if (buildJob && ["planning", "building", "finalizing"].includes(String(buildJob.phase))) {
+        if (buildJob.phase === "building") {
+          const leaseToken = randomUUID();
+          const claimed = await claimAgentRunProcessing(context.db, runId, leaseToken, 45);
+          if (claimed) {
+            processingLeaseToken = leaseToken;
+            try {
+              await processNextAgentBuildStep({
+                db: context.db,
+                runId,
+                threadId: String(run.thread_id),
+                userId: context.user.id,
+              });
+              await releaseAgentRunProcessing(context.db, runId, leaseToken);
+              processingLeaseToken = null;
+            } catch (error) {
+              processingFailed = true;
+              await releaseAgentRunProcessing(context.db, runId, leaseToken);
+              processingLeaseToken = null;
+              throw error;
+            }
+          }
+        }
+        const refreshedRun = await getOwnedRun(context.db, runId, context.user.id);
+        envelope = {
+          status: toAndroidRunStatus(String(refreshedRun?.status ?? run.status)),
+          interactionId: null,
+          events: [],
+          assistant: isRecord(refreshedRun?.response) ? refreshedRun.response : null,
+          toolRequests: [],
+          approval: null,
+        };
+      } else {
+        if (typeof state?.provider_interaction_id !== "string") {
+          processingFailed = true;
+          throw new Error("AGENT_PROVIDER_RESPONSE_ID_MISSING");
+        }
+
+        const providerResponseId = state.provider_interaction_id;
       const usageComponent = isRecord(state.provider_state)
         && typeof state.provider_state.usageComponent === "string"
         ? state.provider_state.usageComponent : "primary";
@@ -135,6 +172,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
             throw error;
           }
         }
+      }
       }
     } else if (run.status === "awaiting_tool" || run.status === "awaiting_approval") {
       const state = await getInteractionState(context.db, runId);

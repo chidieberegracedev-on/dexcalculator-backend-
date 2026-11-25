@@ -9,6 +9,7 @@ import {
   resolveThreadAgentAttachments,
 } from "../../../src/server/agent-attachment-index.js";
 import { serverConfig } from "../../../src/server/config.js";
+import { inferAgentRoute } from "../../../src/server/agent-routing.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
   failRunSafely,
@@ -29,6 +30,7 @@ import {
   ensureThread,
   beginRun,
   createOpenAIResponse,
+  startAgentBuild,
   processInteraction,
   successEnvelope,
   requireOpenAIConfig,
@@ -166,6 +168,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     runId = begun.runId;
     if (!begun.created) {
       await respondWithExistingRun(context, res, begun.runId);
+      return;
+    }
+
+    const requestedRoute = inferAgentRoute({
+      message,
+      hasAttachments: attachments.length > 0,
+    });
+    if (serverConfig.agentV2Enabled && requestedRoute.route === "build") {
+      await startAgentBuild({
+        db: context.db,
+        userId: context.user.id,
+        threadId: thread.id,
+        runId: begun.runId,
+        message,
+        clientContext: body.clientContext,
+      });
+      const envelope = successEnvelope(thread.id, begun.runId, {
+        status: "running",
+        interactionId: null,
+        events: [{ type: "build_started", label: "The project file plan is ready." }],
+        assistant: null,
+        toolRequests: [],
+        approval: null,
+      });
+      envelope.activeSkills = getActiveSkillsFromState(await getInteractionState(context.db, begun.runId));
+      envelope.events = await getRunEvents(context.db, begun.runId, context.user.id);
+      envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id, begun.runId);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json(envelope);
       return;
     }
 
