@@ -6,7 +6,8 @@ import {
   validateAgentBuildPlan,
 } from "../../src/server/agent-build.js";
 import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "../../src/server/agent-response-contract.js";
-import { createRouteResponseSchema, inferAgentRoute } from "../../src/server/agent-routing.js";
+import { activateAgentSkillInRoutePlan, createAgentRoutePlan, createRouteResponseSchema, inferAgentRoute } from "../../src/server/agent-routing.js";
+import { getAgentSkillPackage } from "../../src/server/agent-skill-manager.js";
 import { validateAgentResponse } from "../../src/server/agent-response-validator.js";
 
 function normalized(value: Record<string, unknown>): Record<string, unknown> {
@@ -199,10 +200,22 @@ test("Phase 6 response factory: website, bundle and download blocks preserve the
     },
   ];
 
+  const initialBuildPlan = createAgentRoutePlan({
+    route: "build",
+    message: "Create a responsive website",
+    availableToolIds: [],
+    availableContextIds: [],
+  });
+  assert.ok(!initialBuildPlan.allowedBlockTypes.includes("website"));
+  const artifactSkill = getAgentSkillPackage("artifact-builder");
+  assert.ok(artifactSkill);
+  const activeBuildPlan = activateAgentSkillInRoutePlan(initialBuildPlan, artifactSkill);
+
   for (const item of cases) {
     const schema = createRouteResponseSchema(
       AGENT_STRUCTURED_RESPONSE_SCHEMA as unknown as Record<string, any>,
       item.route,
+      activeBuildPlan.allowedBlockTypes,
     );
     const result = validateAgentResponse(normalized(item.value), schema);
     assert.equal(result.valid, true, result.errors.join("; "));
