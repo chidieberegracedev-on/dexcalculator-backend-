@@ -88,6 +88,23 @@ function normalizeBlock(block: Record<string, unknown>): Record<string, unknown>
         images: Array.isArray(gallery.images) ? gallery.images : [],
       };
     }
+  } else if (type === "citation" && isRecord(next.citation)) {
+    const citation = { ...next.citation };
+    if (Array.isArray(citation.sources)) {
+      citation.sources = citation.sources.map((source, index) => {
+        if (!isRecord(source)) return source;
+        return {
+          ...source,
+          id: typeof source.id === "string" ? source.id : `source_${index + 1}`,
+          title: typeof source.title === "string" ? source.title
+            : typeof source.label === "string" ? source.label : "Source",
+          url: typeof source.url === "string" ? source.url : null,
+          publisher: typeof source.publisher === "string" ? source.publisher
+            : typeof source.domain === "string" ? source.domain : null,
+        };
+      });
+    }
+    next.citation = citation;
   } else if (type === "options" && isRecord(next.options)) {
     const options = { ...next.options };
     const choices = Array.isArray(options.choices) ? options.choices
