@@ -49,7 +49,7 @@
   },
   {
     "id": "phase6-not-build-explanation",
-    "message": "Explain the difference between a website and a web application",
+    "message": "Explain the difference between a static page and a browser-based application",
     "expectedRoute": "chat",
     "expectedSkills": []
   },
