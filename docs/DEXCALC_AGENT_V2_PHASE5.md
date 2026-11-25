@@ -75,7 +75,9 @@ The client must include the dynamic enum arrays in `clientContext` when they are
 - Added 12 Phase 5 route/skill evaluation fixtures and integrated them into the existing eval runner.
 - Existing Phase 1 router tests were updated to reflect the new prerequisite gates.
 - The character-based instruction bound (`tokenBudget * 4`) is a conservative prompt-size guard, not a provider-token measurement. No token savings, cache hit rate, p95 latency or dollar savings are claimed until paired runtime usage data is collected.
-- Preview CI / deployment validation is reported in the pull request after it runs.
+- Both linked Vercel Preview projects are **READY** on the reconciled Phase 5 head `e83ae0f3e8357b4ec59157fd42a29125a76e8b9f`.
+- The build completed skill generation, TypeScript typecheck, response-contract validation, **69 unit tests** and **97 Phase 0–5 evaluations**.
+- The authenticated registry endpoint has not yet been exercised by the Android app with live dynamic enum context.
 
 ## Rollout and rollback
 
