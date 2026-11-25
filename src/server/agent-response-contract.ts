@@ -2460,17 +2460,42 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                           "type": "string"
                         },
                         "url": {
-                          "type": "string"
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "domain": {
-                          "type": "string"
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "publisher": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "id",
                         "title",
                         "url",
-                        "domain"
+                        "domain",
+                        "publisher"
                       ],
                       "additionalProperties": false
                     }
