@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import Ajv from "ajv";
 import {
+  activateAgentSkillInRoutePlan,
   createAgentRoutePlan,
   createRouteResponseSchema,
   getRouteSchemaSize,
@@ -12,6 +13,7 @@ import {
 import { buildAgentV2Instructions } from "../../src/server/agent-prompts.js";
 import { ANDROID_TOOL_IDS } from "../../src/server/agent-tool-catalog.js";
 import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "../../src/server/agent-response-contract.js";
+import { getAgentSkillPackage, getAgentSkillAvailability } from "../../src/server/agent-skill-manager.js";
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 
@@ -54,7 +56,11 @@ test("tool subsets: each plan is the intersection of route tools and device tool
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "plan.delete", "saved.delete", "invented.tool"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(plan.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
+  assert.deepEqual(plan.toolIds, []);
+  const skill = getAgentSkillPackage("calculator-workflows");
+  assert.ok(skill);
+  const active = activateAgentSkillInRoutePlan(plan, skill);
+  assert.deepEqual(active.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
 });
 
 test("tool subsets: saving is exposed only when the user explicitly asks to save", () => {
@@ -70,8 +76,12 @@ test("tool subsets: saving is exposed only when the user explicitly asks to save
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(ordinary.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
-  assert.deepEqual(save.toolIds, ["calc.list", "calc.get_schema", "calc.run", "calc.save"]);
+  const skill = getAgentSkillPackage("calculator-workflows");
+  assert.ok(skill);
+  const ordinaryActive = activateAgentSkillInRoutePlan(ordinary, skill);
+  const saveActive = activateAgentSkillInRoutePlan(save, skill);
+  assert.deepEqual(ordinaryActive.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
+  assert.deepEqual(saveActive.toolIds, ["calc.list", "calc.get_schema", "calc.run", "calc.save"]);
 });
 
 test("skills: only activate a route skill when its required tools are present", () => {
@@ -87,7 +97,17 @@ test("skills: only activate a route skill when its required tools are present", 
     availableContextIds: ["availableCalculatorIds"],
   });
   assert.deepEqual(missing.skillIds, []);
-  assert.deepEqual(ready.skillIds, ["calculator-workflows"]);
+  assert.deepEqual(ready.skillIds, []);
+  assert.equal(getAgentSkillAvailability({
+    skillId: "calculator-workflows",
+    availableToolIds: ["calc.run"],
+    availableContextIds: [],
+  }).ready, false);
+  assert.equal(getAgentSkillAvailability({
+    skillId: "calculator-workflows",
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
+    availableContextIds: ["availableCalculatorIds"],
+  }).ready, true);
 });
 
 test("tool subsets: reminder creation is exposed for an explicit reminder request", () => {
@@ -97,7 +117,11 @@ test("tool subsets: reminder creation is exposed for an explicit reminder reques
     availableToolIds: ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"],
     availableContextIds: ["timezone"],
   });
-  assert.deepEqual(plan.toolIds, ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"]);
+  assert.deepEqual(plan.toolIds, []);
+  const skill = getAgentSkillPackage("plans-and-scheduling");
+  assert.ok(skill);
+  const active = activateAgentSkillInRoutePlan(plan, skill);
+  assert.deepEqual(active.toolIds, ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"]);
 });
 
 test("tool subsets: explanatory planning questions do not expose write tools", () => {
@@ -107,7 +131,11 @@ test("tool subsets: explanatory planning questions do not expose write tools", (
     availableToolIds: ["plan.list", "plan.get_detail", "plan.create", "plan.delete"],
     availableContextIds: ["defaultCurrency"],
   });
-  assert.deepEqual(plan.toolIds, ["plan.list", "plan.get_detail"]);
+  assert.deepEqual(plan.toolIds, []);
+  const skill = getAgentSkillPackage("financial-planning");
+  assert.ok(skill);
+  const active = activateAgentSkillInRoutePlan(plan, skill);
+  assert.deepEqual(active.toolIds, ["plan.list", "plan.get_detail"]);
 });
 
 test("tool subsets: destructive tools require explicit destructive wording", () => {
@@ -123,8 +151,12 @@ test("tool subsets: destructive tools require explicit destructive wording", () 
     availableToolIds: ["plan.list", "plan.get_detail", "plan.delete"],
     availableContextIds: ["defaultCurrency"],
   });
-  assert.deepEqual(ordinary.toolIds, ["plan.list", "plan.get_detail"]);
-  assert.deepEqual(explicit.toolIds, ["plan.list", "plan.get_detail", "plan.delete"]);
+  const skill = getAgentSkillPackage("financial-planning");
+  assert.ok(skill);
+  const ordinaryActive = activateAgentSkillInRoutePlan(ordinary, skill);
+  const explicitActive = activateAgentSkillInRoutePlan(explicit, skill);
+  assert.deepEqual(ordinaryActive.toolIds, ["plan.list", "plan.get_detail"]);
+  assert.deepEqual(explicitActive.toolIds, ["plan.list", "plan.get_detail", "plan.delete"]);
 });
 
 test("tool subsets: chat, documents and builds do not expose Android tools", () => {
@@ -145,9 +177,13 @@ test("tool subsets: app-control never receives unrelated plan deletion tools", (
     availableToolIds: [...ANDROID_TOOL_IDS],
     availableContextIds: ["availableToolIds"],
   });
-  assert.ok(plan.toolIds.includes("app.open_calculator"));
-  assert.ok(!plan.toolIds.includes("plan.delete"));
-  assert.ok(!plan.toolIds.includes("saved.delete"));
+  assert.deepEqual(plan.toolIds, []);
+  const skill = getAgentSkillPackage("app-control");
+  assert.ok(skill);
+  const active = activateAgentSkillInRoutePlan(plan, skill);
+  assert.ok(active.toolIds.includes("app.open_calculator"));
+  assert.ok(!active.toolIds.includes("plan.delete"));
+  assert.ok(!active.toolIds.includes("saved.delete"));
 });
 
 test("schema subsets: each route receives only its declared blocks plus universal fallbacks", () => {
@@ -181,19 +217,24 @@ test("schema subsets: a chat schema is materially smaller than the full renderer
 test("prompt modules: greetings do not load calculator, visual or artifact instructions", () => {
   const plan = createAgentRoutePlan({ route: "chat", message: "Hello", availableToolIds: [] });
   const prompt = buildAgentV2Instructions(plan);
-  assert.match(prompt, /CHAT MODULE/);
+  assert.match(prompt, /BASE RENDERING/);
   assert.doesNotMatch(prompt, /INTERACTIVE CALCULATOR/);
   assert.doesNotMatch(prompt, /CHARTS:/);
   assert.doesNotMatch(prompt, /WEBSITE:/);
 });
 
 test("prompt modules: routes load only the renderer instructions they need", () => {
-  const visual = buildAgentV2Instructions(createAgentRoutePlan({
+  const visualPlan = createAgentRoutePlan({
     route: "visual", message: "Make a chart", availableToolIds: [],
-  }));
-  const artifact = buildAgentV2Instructions(createAgentRoutePlan({
+  });
+  const artifactPlan = createAgentRoutePlan({
     route: "build", message: "Build a site", availableToolIds: [],
-  }));
+  });
+  const visualSkill = getAgentSkillPackage("visual-output");
+  const artifactSkill = getAgentSkillPackage("artifact-builder");
+  assert.ok(visualSkill && artifactSkill);
+  const visual = buildAgentV2Instructions(activateAgentSkillInRoutePlan(visualPlan, visualSkill));
+  const artifact = buildAgentV2Instructions(activateAgentSkillInRoutePlan(artifactPlan, artifactSkill));
   assert.match(visual, /CHARTS:/);
   assert.match(visual, /DIAGRAMS:/);
   assert.doesNotMatch(visual, /WEBSITE:/);
