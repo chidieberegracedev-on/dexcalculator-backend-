@@ -88,6 +88,10 @@
     ],
     "availableContextIds": [
       "timezone"
+    ],
+    "availableToolIds": [
+      "calendar.list_upcoming",
+      "calendar.search"
     ]
   },
   {
@@ -99,6 +103,10 @@
     ],
     "availableContextIds": [
       "defaultCurrency"
+    ],
+    "availableToolIds": [
+      "plan.list",
+      "plan.get_detail"
     ]
   }
 ]
