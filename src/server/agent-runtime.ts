@@ -1827,7 +1827,7 @@ export async function startAgentBuild(args: {
   if (inferred.route !== "build") throw new Error("AGENT_BUILD_ROUTE_REQUIRED");
 
   const safeClientContext = normalizeClientContext(args.clientContext, true);
-  const routePlan = createAgentRoutePlan({
+  const initialRoutePlan = createAgentRoutePlan({
     route: "build",
     message: args.message,
     availableToolIds: [],
@@ -1837,6 +1837,15 @@ export async function startAgentBuild(args: {
     }),
     confidence: inferred.confidence,
   });
+  // The dedicated two-step artifact pipeline is itself a confirmed build route,
+  // so load only artifact-builder here; other specialist skills remain on-demand.
+  const artifactSkill = getAgentSkillPackage("artifact-builder");
+  if (!artifactSkill) throw new Error("AGENT_ARTIFACT_BUILDER_SKILL_MISSING");
+  const routePlan = activateAgentSkillInRoutePlan(
+    initialRoutePlan,
+    artifactSkill,
+    "deterministic_build_route",
+  );
 
   await updateRun(args.db, args.runId, {
     status: "running",
@@ -1873,7 +1882,7 @@ export async function startAgentBuild(args: {
       skillId,
       version: skill?.version ?? null,
       route: "build",
-      reason: "route:build",
+      reason: routePlan.skillActivationReasons?.[skillId] ?? "deterministic_build_route",
       allowedTools: [],
       allowedBlocks: skill?.allowedBlocks ?? [],
       tokenBudget: skill?.tokenBudget ?? null,
