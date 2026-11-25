@@ -76,36 +76,6 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     "type": "null"
                   }
                 ]
-              },
-              "label": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "subtitle": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "body": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
@@ -154,26 +124,6 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                 ]
               },
               "fallbackText": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "markdown": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "body": {
                 "anyOf": [
                   {
                     "type": "string"
@@ -258,32 +208,6 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     "type": "null"
                   }
                 ]
-              },
-              "label": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "badgeText": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "stringItems": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
               }
             },
             "required": [
@@ -352,32 +276,6 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     "type": "null"
                   }
                 ]
-              },
-              "label": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "badgeText": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "numericColumns": {
-                "type": "array",
-                "items": {
-                  "type": "integer"
-                }
               }
             },
             "required": [
@@ -2031,138 +1929,6 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "type": {
                 "type": "string",
                 "enum": [
-                  "action_buttons"
-                ]
-              },
-              "title": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "actions": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "label": {
-                      "type": "string"
-                    },
-                    "actionType": {
-                      "type": "string",
-                      "enum": [
-                        "open_plan",
-                        "open_schedule",
-                        "open_calculator",
-                        "open_saved_calculation",
-                        "copy_text",
-                        "continue_prompt"
-                      ]
-                    },
-                    "targetId": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "calculatorId": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "dateKey": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "copyText": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "prompt": {
-                      "anyOf": [
-                        {
-                          "type": "string"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "isPrimary": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "label",
-                    "actionType",
-                    "targetId",
-                    "calculatorId",
-                    "dateKey",
-                    "copyText",
-                    "prompt",
-                    "isPrimary"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "fallbackText": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "type",
-              "title",
-              "actions",
-              "fallbackText"
-            ],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "type": {
-                "type": "string",
-                "enum": [
                   "partial_result"
                 ]
               },
@@ -2460,31 +2226,17 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                           "type": "string"
                         },
                         "url": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                          "type": "string"
                         },
-                        "publisher": {
-                          "anyOf": [
-                            {
-                              "type": "string"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
+                        "domain": {
+                          "type": "string"
                         }
                       },
                       "required": [
                         "id",
                         "title",
                         "url",
-                        "publisher"
+                        "domain"
                       ],
                       "additionalProperties": false
                     }
@@ -3001,16 +2753,6 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                       ],
                       "additionalProperties": false
                     }
-                  },
-                  "contextNote": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
                   }
                 },
                 "required": [
