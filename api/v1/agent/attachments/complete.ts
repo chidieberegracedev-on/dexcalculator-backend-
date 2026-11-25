@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
-import { serverConfig } from "../../../../src/server/config.js";
+import { isAgentV2EnabledForUser } from "../../../../src/server/config.js";
 import { queueAgentAttachmentExtraction, processAgentAttachmentExtraction } from "../../../../src/server/agent-attachment-index.js";
 import { completeAgentAttachmentUpload } from "../../../../src/server/agent-attachments.js";
 import { getBody, handleAgentAuth, sendError, validUuid } from "../../../../src/server/agent-runtime.js";
@@ -26,7 +26,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       sha256: typeof body.sha256 === "string" ? body.sha256 : undefined,
     });
     let responseAttachment = attachment;
-    if (serverConfig.agentV2Enabled) {
+    if (isAgentV2EnabledForUser(context.user.id)) {
       const queued = await queueAgentAttachmentExtraction(context.db, {
         attachmentId: body.attachmentId,
         userId: context.user.id,
