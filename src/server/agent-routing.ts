@@ -124,7 +124,12 @@ export function inferAgentRoute(args: {
   const message = (args.message ?? "").trim();
   const text = message.toLowerCase();
 
-  if (/\b(website|landing page|web page|html|download|downloadable|file generation|bundle|zip file|build an app|generate a website)\b/.test(text)) return { route: "build", confidence: "high" };
+  // Mentioning a website in a conceptual question is not a request to create
+  // an artifact. Keep explanatory questions on chat; route explicit creation
+  // and generation requests to the dedicated builder.
+  const conceptualQuestion = /\b(explain|describe|define|difference between|what is|what are|how does|how do|teach me about)\b/.test(text);
+  const buildAssetMention = /\b(website|landing page|web page|html|downloadable|download|file generation|bundle|zip file|build an app)\b/.test(text);
+  if (buildAssetMention && !conceptualQuestion) return { route: "build", confidence: "high" };
   if (/\b(chart|diagram|graph|visuali[sz]e|plot|flowchart)\b/.test(text)) return { route: "visual", confidence: "high" };
   if (/\b(remind|reminder|schedule|calendar|event|appointment|due date)\b/.test(text)) return { route: "schedule", confidence: "high" };
   if (/\b(plan|financial plans?|financial goals?|savings goals?|milestones?|checklists?|action plan|budget plan|budgeting)\b|\bbudget\b/.test(text)) return { route: "plan", confidence: "high" };
