@@ -43,3 +43,41 @@ test("Android renderer adapter creates nested website/download/bundle payloads",
   assert.equal((blocks[1]?.download as Record<string, unknown>).fileName, "report.csv");
   assert.equal((blocks[2]?.bundle as Record<string, unknown>).bundleName, "Site");
 });
+
+
+test("Android renderer adapter normalizes options, image gallery and connector cards to native DTOs", () => {
+  const response = normalizeAndroidRendererResponse({
+    summaryText: "",
+    blocks: [
+      { id: "o1", type: "options", options: {
+        question: "Choose a plan", select: "single", choices: ["Starter", "Growth"], submitLabel: "Continue",
+      } },
+      { id: "im1", type: "images", imageGallery: {
+        query: "Uploaded receipts", isSample: false,
+        images: [{ id: "receipt_1", url: "https://example.com/receipt.png", caption: "Receipt" }],
+      } },
+      { id: "cn1", type: "connector", connector: {
+        connectorId: "calendar", providerName: "Calendar", status: "connected",
+        title: "Calendar", summary: "Open your DexCalc calendar", route: "calendar",
+        fields: {}, actionLabel: "Open",
+      } },
+      { id: "cn2", type: "connector", connector: {
+        connectorId: "external_x", providerName: "External X", status: "available",
+        title: "External X", summary: "Not supported in app", route: "external/x",
+        fields: {}, actionLabel: "Connect",
+      } },
+    ],
+  });
+  const blocks = response.blocks as Array<Record<string, unknown>>;
+  const choices = (blocks[0]?.options as Record<string, unknown>).choices as Array<Record<string, unknown>>;
+  assert.deepEqual(choices.map((item) => item.text), ["Starter", "Growth"]);
+  assert.equal(choices[0]?.id, "option_1");
+  const gallery = blocks[1]?.images as Record<string, unknown>;
+  assert.equal(gallery.query, "Uploaded receipts");
+  assert.equal((gallery.images as unknown[]).length, 1);
+  const localConnector = (blocks[2]?.connector as Record<string, unknown>).options as Array<Record<string, unknown>>;
+  const externalConnector = (blocks[3]?.connector as Record<string, unknown>).options as Array<Record<string, unknown>>;
+  assert.equal(localConnector[0]?.isSupportedInApp, true);
+  assert.equal(localConnector[0]?.isConnected, true);
+  assert.equal(externalConnector[0]?.isSupportedInApp, false);
+});
