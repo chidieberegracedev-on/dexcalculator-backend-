@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { verifyRequestUser, sendAuthError } from "../../../src/server/auth.js";
 import { getAgentSkillRegistry } from "../../../src/server/agent-skill-manager.js";
+import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
 import { ANDROID_TOOL_ARGUMENT_SCHEMA_COUNT, ANDROID_TOOL_SCHEMA_DYNAMIC_ENUM_KEYS, getAndroidToolArgumentSchemas } from "../../../src/server/agent-tool-arguments.js";
 
 function readQueryList(value: string | string[] | undefined): string[] | undefined {
@@ -47,6 +48,7 @@ export default async function handler(
   res.setHeader("Cache-Control", "private, no-store");
   res.status(200).json({
     ok: true,
+    agentV2Enabled: isAgentV2EnabledForUser(auth.user.id),
     registryVersion: "2",
     skills,
     toolArgumentSchemas: {
