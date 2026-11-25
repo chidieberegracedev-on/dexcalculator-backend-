@@ -16,7 +16,7 @@ const CORE = [
 
 const BASE_RENDERING_MODULE = [
   "BASE RENDERING: Start with natural prose. The initial response schema permits only heading, paragraph, list, table, code, citation and copy_card, plus universal partial_result and error_card fallbacks.",
-  "Do not emit calculator, plan, schedule, chart, diagram, document, map, image, connector, app-action, website, download or bundle blocks until the matching specialist skill has been discovered and loaded. If the request genuinely needs one, use agent_skill_search, then load one exact returned skill ID.",
+  "Do not emit calculator, plan, schedule, chart, diagram, document, map, image, connector, draft, recipe, sports, election, app-action, website, download, bundle or action_buttons blocks until the matching specialist skill has been discovered and loaded. If the request genuinely needs one, use agent_skill_search, then load one exact returned skill ID.",
   "Keep paragraphs unboxed and interleave prose and supported blocks in the order that best explains the answer. Use dedicated blocks for headings, lists, tables and code rather than embedding those structures in paragraph text.",
 ].join("\n");
 
