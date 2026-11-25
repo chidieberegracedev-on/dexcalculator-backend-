@@ -584,3 +584,63 @@ export function setArtifactPreviewSecurityHeaders(res: {
 export function newArtifactAdminClient(): AdminDb {
   return createSupabaseAdminClient();
 }
+
+
+export async function stageAgentBuildFile(args: {
+  db: AdminDb;
+  userId: string;
+  threadId: string;
+  runId: string;
+  path: string;
+  contentType: string;
+  content: string;
+}): Promise<{ path: string; byteSize: number }> {
+  const relativePath = safeProjectPath(args.path);
+  const contentType = args.contentType.toLowerCase().trim();
+  if (!ALLOWED_DOWNLOAD_TYPES.has(contentType)) throw new Error("ARTIFACT_CONTENT_TYPE_NOT_ALLOWED");
+  const bytes = Buffer.from(args.content, "utf8");
+  if (!bytes.length || bytes.length > MAX_BUNDLE_FILE_BYTES) throw new Error("ARTIFACT_SIZE_LIMIT_EXCEEDED");
+  const storagePath = `${args.userId}/${args.threadId}/${args.runId}/build/${relativePath}`;
+  const { error } = await args.db.storage.from(AGENT_ARTIFACT_BUCKET)
+    .upload(storagePath, bytes, {
+      contentType,
+      upsert: true,
+      cacheControl: "0",
+    });
+  if (error) throw new Error("AGENT_BUILD_STAGE_STORE_FAILED");
+  return { path: relativePath, byteSize: bytes.byteLength };
+}
+
+export async function loadStagedAgentBuildFiles(args: {
+  db: AdminDb;
+  userId: string;
+  threadId: string;
+  runId: string;
+  paths: string[];
+}): Promise<Array<{ path: string; content: string }>> {
+  const result: Array<{ path: string; content: string }> = [];
+  for (const value of args.paths) {
+    const path = safeProjectPath(value);
+    const storagePath = `${args.userId}/${args.threadId}/${args.runId}/build/${path}`;
+    const { data, error } = await args.db.storage.from(AGENT_ARTIFACT_BUCKET).download(storagePath);
+    if (error || !data) throw new Error("AGENT_BUILD_STAGE_READ_FAILED");
+    result.push({ path, content: await data.text() });
+  }
+  return result;
+}
+
+export async function discardStagedAgentBuildFiles(args: {
+  db: AdminDb;
+  userId: string;
+  threadId: string;
+  runId: string;
+  paths: string[];
+}): Promise<void> {
+  if (!args.paths.length) return;
+  const storagePaths = args.paths.map((value) => {
+    const path = safeProjectPath(value);
+    return `${args.userId}/${args.threadId}/${args.runId}/build/${path}`;
+  });
+  const { error } = await args.db.storage.from(AGENT_ARTIFACT_BUCKET).remove(storagePaths);
+  if (error) throw new Error("AGENT_BUILD_STAGE_CLEANUP_FAILED");
+}

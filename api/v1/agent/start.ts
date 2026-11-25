@@ -1,13 +1,24 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
+import { loadThreadContext } from "../../../src/server/agent-context.js";
+import { loadAgentMemoryContext, setThreadIncognito } from "../../../src/server/agent-memory.js";
+import {
+  buildAgentAttachmentContext,
+  processAgentAttachmentExtraction,
+  queueAgentAttachmentExtraction,
+  resolveThreadAgentAttachments,
+} from "../../../src/server/agent-attachment-index.js";
+import { serverConfig } from "../../../src/server/config.js";
+import { inferAgentRoute } from "../../../src/server/agent-routing.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
 import {
   failRunSafely,
   getBody,
   getRunEvents,
   getThreadMessages,
-  getLatestThreadInteraction,
   getOwnedRun,
   getInteractionState,
+  getActiveSkillsFromState,
   findRunForClientMessage,
   toAndroidRunStatus,
   toToolRequest,
@@ -19,6 +30,7 @@ import {
   ensureThread,
   beginRun,
   createOpenAIResponse,
+  startAgentBuild,
   processInteraction,
   successEnvelope,
   requireOpenAIConfig,
@@ -59,7 +71,7 @@ async function respondWithExistingRun(
     runId,
     interactionId: typeof state?.provider_interaction_id === "string" ? state.provider_interaction_id : null,
     status: toAndroidRunStatus(String(run.status)),
-    activeSkills: [],
+    activeSkills: getActiveSkillsFromState(state),
     events: await getRunEvents(context.db, runId, context.user.id),
     pendingToolRequests: pendingCalls.map((call) => toToolRequest(call)),
     pendingApprovals: approval ? [toApprovalRequest(approval, runId)] : [],
@@ -102,6 +114,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  if (body.incognito !== undefined && typeof body.incognito !== "boolean") {
+    sendError(res, 400, "INVALID_INCOGNITO_REQUEST", "incognito must be a boolean.");
+    return;
+  }
+
   const rawClientMessageId = body.clientMessageId
     ?? (typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"] : null);
   const clientMessageId = typeof rawClientMessageId === "string" ? rawClientMessageId.trim() : null;
@@ -123,11 +140,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    const previousInteractionId = await getLatestThreadInteraction(
-      context.db,
-      thread.id,
-      context.user.id,
-    );
+    // Apply incognito before the first model call, including for a new thread.
+    if (typeof body.incognito === "boolean") {
+      await setThreadIncognito(context.db, {
+        userId: context.user.id,
+        threadId: thread.id,
+        incognito: body.incognito,
+      });
+    }
 
     const attachments = await resolveAgentAttachments(context.db, {
       userId: context.user.id,
@@ -151,11 +171,113 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
+    const requestedRoute = inferAgentRoute({
+      message,
+      hasAttachments: attachments.length > 0,
+    });
+    if (serverConfig.agentV2Enabled && requestedRoute.route === "build") {
+      await startAgentBuild({
+        db: context.db,
+        userId: context.user.id,
+        threadId: thread.id,
+        runId: begun.runId,
+        message,
+        clientContext: body.clientContext,
+      });
+      const envelope = successEnvelope(thread.id, begun.runId, {
+        status: "running",
+        interactionId: null,
+        events: [{ type: "build_started", label: "The project file plan is ready." }],
+        assistant: null,
+        toolRequests: [],
+        approval: null,
+      });
+      envelope.activeSkills = getActiveSkillsFromState(await getInteractionState(context.db, begun.runId));
+      envelope.events = await getRunEvents(context.db, begun.runId, context.user.id);
+      envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id, begun.runId);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json(envelope);
+      return;
+    }
+
+    const threadFiles = serverConfig.agentV2Enabled
+      ? await resolveThreadAgentAttachments(context.db, { userId: context.user.id, threadId: thread.id })
+      : [];
+    // Backfill files created before Phase 3. The extraction job is persisted
+    // before its promise is handed to Vercel's post-response lifecycle.
+    for (const file of threadFiles.filter((item) => item.extractionStatus === "pending")) {
+      const queued = await queueAgentAttachmentExtraction(context.db, {
+        attachmentId: file.id,
+        userId: context.user.id,
+      });
+      if (queued) {
+        waitUntil(processAgentAttachmentExtraction(context.db, {
+          attachmentId: file.id,
+          userId: context.user.id,
+        }));
+      }
+    }
+    const memoryContext = serverConfig.agentV2Enabled
+      ? await loadAgentMemoryContext(context.db, {
+          userId: context.user.id,
+          threadId: thread.id,
+          query: message,
+        })
+      : null;
+    const threadContext = serverConfig.agentV2Enabled
+      ? await loadThreadContext(context.db, context.user.id, thread.id, begun.runId)
+      : null;
+    const attachmentContext = serverConfig.agentV2Enabled
+      ? await buildAgentAttachmentContext(context.db, {
+          userId: context.user.id,
+          threadId: thread.id,
+          query: message,
+        })
+      : null;
+    const conversationInput = [
+      ...(memoryContext?.input ?? []),
+      ...(threadContext?.input ?? []),
+      ...(attachmentContext?.input ?? []),
+    ];
+    // Once extraction is ready, pass only retrieved chunks and a manifest.
+    // Until then, preserve the existing native-file route as a safe fallback.
+    const nativeAttachments = serverConfig.agentV2Enabled
+      ? threadFiles.filter((item) => item.extractionStatus !== "ready")
+      : attachments;
+
     const interaction = await createOpenAIResponse({
       message,
-      attachments,
+      attachments: nativeAttachments,
+      attachmentContextPresent: serverConfig.agentV2Enabled && threadFiles.length > 0,
       clientContext: body.clientContext,
-      previousResponseId: previousInteractionId ?? undefined,
+      conversationInput: conversationInput.length ? conversationInput : undefined,
+      conversationContextStats: threadContext ? {
+        estimatedTokens: threadContext.estimatedTokens,
+        recentMessageCount: threadContext.recentMessageIds.length,
+        attachmentManifestCount: attachmentContext?.manifestCount ?? 0,
+        retrievedAttachmentChunkCount: attachmentContext?.retrievedChunkCount ?? 0,
+        readyAttachmentCount: threadFiles.filter((item) => item.extractionStatus === "ready").length,
+        memoryCount: memoryContext?.memoryCount ?? 0,
+      } : attachmentContext ? {
+        estimatedTokens: 0,
+        recentMessageCount: 0,
+        attachmentManifestCount: attachmentContext.manifestCount,
+        retrievedAttachmentChunkCount: attachmentContext.retrievedChunkCount,
+        readyAttachmentCount: threadFiles.filter((item) => item.extractionStatus === "ready").length,
+        memoryCount: memoryContext?.memoryCount ?? 0,
+      } : memoryContext ? {
+        estimatedTokens: 0,
+        recentMessageCount: 0,
+        attachmentManifestCount: 0,
+        retrievedAttachmentChunkCount: 0,
+        memoryCount: memoryContext.memoryCount,
+      } : undefined,
+      usageContext: {
+        db: context.db,
+        runId,
+        userId: context.user.id,
+        component: "primary",
+      },
     });
 
     const result = await processInteraction({
@@ -165,10 +287,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       threadId: thread.id,
       userId: context.user.id,
       clientContext: body.clientContext,
+      usageComponent: "primary",
     });
 
     res.setHeader("Cache-Control", "private, no-store");
     const envelope = successEnvelope(thread.id, runId, result);
+    const routeState = await getInteractionState(context.db, runId);
+    envelope.activeSkills = getActiveSkillsFromState(routeState);
     envelope.events = await getRunEvents(context.db, runId, context.user.id);
     // The current run's structured assistant answer is carried once in
     // structuredResponse/assistant; do not include the same assistant row again.

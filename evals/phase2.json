@@ -1,0 +1,63 @@
+[
+  {
+    "id": "chat-history",
+    "message": "Continue our previous conversation",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "thread-summary",
+    "message": "Summarize our earlier decisions",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "early-fact",
+    "message": "What target amount did I mention earlier?",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "thread-title",
+    "message": "Create a short title for this conversation",
+    "expectedRoute": "chat"
+  },
+  {
+    "id": "context-currency",
+    "message": "Continue the savings plan in NGN",
+    "expectedRoute": "plan"
+  },
+  {
+    "id": "context-goal",
+    "message": "Continue my financial goal",
+    "expectedRoute": "plan"
+  },
+  {
+    "id": "context-reminder",
+    "message": "What reminder did I ask you to set?",
+    "expectedRoute": "schedule"
+  },
+  {
+    "id": "context-document",
+    "message": "Use the document details we discussed earlier",
+    "expectedRoute": "document",
+    "hasAttachments": true
+  },
+  {
+    "id": "context-chart",
+    "message": "Chart the figures we discussed earlier",
+    "expectedRoute": "visual"
+  },
+  {
+    "id": "context-build",
+    "message": "Continue building the website from our previous requirements",
+    "expectedRoute": "build"
+  },
+  {
+    "id": "context-app",
+    "message": "Open the settings screen",
+    "expectedRoute": "app"
+  },
+  {
+    "id": "context-calc",
+    "message": "Recalculate the amount using the rate we discussed",
+    "expectedRoute": "calc"
+  }
+]

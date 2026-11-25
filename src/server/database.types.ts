@@ -16,26 +16,41 @@ export type Database = {
     Tables: {
       agent_messages: {
         Row: {
+          client_message_id: string | null
           content: Json
           created_at: string
+          edited_at: string | null
           id: string
+          parent_id: string | null
+          provider_response_id: string | null
           role: string
+          run_id: string | null
           thread_id: string
           user_id: string
         }
         Insert: {
+          client_message_id?: string | null
           content?: Json
           created_at?: string
+          edited_at?: string | null
           id?: string
+          parent_id?: string | null
+          provider_response_id?: string | null
           role: string
+          run_id?: string | null
           thread_id: string
           user_id: string
         }
         Update: {
+          client_message_id?: string | null
           content?: Json
           created_at?: string
+          edited_at?: string | null
           id?: string
+          parent_id?: string | null
+          provider_response_id?: string | null
           role?: string
+          run_id?: string | null
           thread_id?: string
           user_id?: string
         }
@@ -127,10 +142,14 @@ export type Database = {
           completed_at: string | null
           error: Json | null
           id: string
+          model: string | null
           response: Json | null
+          route: string | null
+          skills: string[]
           started_at: string
           status: string
           thread_id: string
+          tools: string[]
           updated_at: string
           user_id: string
         }
@@ -138,10 +157,14 @@ export type Database = {
           completed_at?: string | null
           error?: Json | null
           id?: string
+          model?: string | null
           response?: Json | null
+          route?: string | null
+          skills?: string[]
           started_at?: string
           status?: string
           thread_id: string
+          tools?: string[]
           updated_at?: string
           user_id: string
         }
@@ -149,10 +172,14 @@ export type Database = {
           completed_at?: string | null
           error?: Json | null
           id?: string
+          model?: string | null
           response?: Json | null
+          route?: string | null
+          skills?: string[]
           started_at?: string
           status?: string
           thread_id?: string
+          tools?: string[]
           updated_at?: string
           user_id?: string
         }
@@ -166,10 +193,50 @@ export type Database = {
           },
         ]
       }
+      agent_summaries: {
+        Row: {
+          content: Json
+          covers_to_message: string | null
+          created_at: string
+          id: string
+          invalidated: boolean
+          kind: string
+          thread_id: string | null
+          token_count: number | null
+          user_id: string
+          version: number
+        }
+        Insert: {
+          content: Json
+          covers_to_message?: string | null
+          created_at?: string
+          id?: string
+          invalidated?: boolean
+          kind: string
+          thread_id?: string | null
+          token_count?: number | null
+          user_id: string
+          version: number
+        }
+        Update: {
+          content?: Json
+          covers_to_message?: string | null
+          created_at?: string
+          id?: string
+          invalidated?: boolean
+          kind?: string
+          thread_id?: string | null
+          token_count?: number | null
+          user_id?: string
+          version?: number
+        }
+        Relationships: []
+      }
       agent_threads: {
         Row: {
           created_at: string
           id: string
+          incognito: boolean
           summary: string | null
           title: string
           updated_at: string
@@ -178,6 +245,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          incognito?: boolean
           summary?: string | null
           title?: string
           updated_at?: string
@@ -186,9 +254,55 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          incognito?: boolean
           summary?: string | null
           title?: string
           updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      agent_usage_events: {
+        Row: {
+          cached_input_tokens: number
+          component: string
+          created_at: string
+          id: string
+          input_tokens: number
+          model: string | null
+          output_tokens: number
+          provider_response_id: string | null
+          response_status: string
+          run_id: string
+          total_tokens: number
+          user_id: string
+        }
+        Insert: {
+          cached_input_tokens?: number
+          component: string
+          created_at?: string
+          id?: string
+          input_tokens?: number
+          model?: string | null
+          output_tokens?: number
+          provider_response_id?: string | null
+          response_status?: string
+          run_id: string
+          total_tokens?: number
+          user_id: string
+        }
+        Update: {
+          cached_input_tokens?: number
+          component?: string
+          created_at?: string
+          id?: string
+          input_tokens?: number
+          model?: string | null
+          output_tokens?: number
+          provider_response_id?: string | null
+          response_status?: string
+          run_id?: string
+          total_tokens?: number
           user_id?: string
         }
         Relationships: []
@@ -227,6 +341,151 @@ export type Database = {
         Relationships: []
       }
     }
+      agent_memory_settings: {
+        Row: {
+          consent_version: string | null
+          consented_at: string | null
+          enabled: boolean
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          consent_version?: string | null
+          consented_at?: string | null
+          enabled?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          consent_version?: string | null
+          consented_at?: string | null
+          enabled?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      agent_memories: {
+        Row: {
+          confidence: number
+          created_at: string
+          deleted_at: string | null
+          evidence_message_id: string | null
+          id: string
+          key: string
+          kind: string
+          last_used_at: string | null
+          pinned: boolean
+          search_vector: string
+          source_type: string
+          updated_at: string
+          user_id: string
+          value: string
+        }
+        Insert: {
+          confidence?: number
+          created_at?: string
+          deleted_at?: string | null
+          evidence_message_id?: string | null
+          id?: string
+          key: string
+          kind: string
+          last_used_at?: string | null
+          pinned?: boolean
+          source_type?: string
+          updated_at?: string
+          user_id: string
+          value: string
+        }
+        Update: {
+          confidence?: number
+          created_at?: string
+          deleted_at?: string | null
+          evidence_message_id?: string | null
+          id?: string
+          key?: string
+          kind?: string
+          last_used_at?: string | null
+          pinned?: boolean
+          source_type?: string
+          updated_at?: string
+          user_id?: string
+          value?: string
+        }
+        Relationships: []
+      }
+      agent_memory_history: {
+        Row: {
+          action: string
+          changed_at: string
+          id: string
+          memory_id: string
+          new_value: string | null
+          old_value: string | null
+          user_id: string
+        }
+        Insert: {
+          action: string
+          changed_at?: string
+          id?: string
+          memory_id: string
+          new_value?: string | null
+          old_value?: string | null
+          user_id: string
+        }
+        Update: {
+          action?: string
+          changed_at?: string
+          id?: string
+          memory_id?: string
+          new_value?: string | null
+          old_value?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      agent_memory_jobs: {
+        Row: {
+          attempts: number
+          created_at: string
+          error_code: string | null
+          finished_at: string | null
+          operations_count: number
+          run_id: string
+          started_at: string | null
+          status: string
+          thread_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          error_code?: string | null
+          finished_at?: string | null
+          operations_count?: number
+          run_id: string
+          started_at?: string | null
+          status?: string
+          thread_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          error_code?: string | null
+          finished_at?: string | null
+          operations_count?: number
+          run_id?: string
+          started_at?: string | null
+          status?: string
+          thread_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     Views: {
       [_ in never]: never
     }

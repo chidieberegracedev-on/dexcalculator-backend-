@@ -1,29 +1,16 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { verifyRequestUser, sendAuthError } from "../../../src/server/auth.js";
+import { getAgentSkillRegistry } from "../../../src/server/agent-skill-manager.js";
+import { ANDROID_TOOL_ARGUMENT_SCHEMA_COUNT, ANDROID_TOOL_SCHEMA_DYNAMIC_ENUM_KEYS, getAndroidToolArgumentSchemas } from "../../../src/server/agent-tool-arguments.js";
 
-const SKILLS = [
-  {
-    id: "calculator-workflows",
-    name: "Calculator Workflows",
-    description: "Choose and run the app's existing calculators, explain results, and prepare saved-calculation actions.",
-    version: "0.1.0",
-    supportedTools: ["calc.list", "calc.get_schema", "calc.run", "calc.save", "calc.attach_to_plan"],
-  },
-  {
-    id: "financial-planning",
-    name: "Financial Planning",
-    description: "Turn a user's financial target into a structured plan using the app's available plan and calculation tools.",
-    version: "0.1.0",
-    supportedTools: ["plan.list", "plan.get_detail", "plan.create", "plan.rename", "plan.add_note", "plan.add_checklist", "plan.add_checklist_item", "plan.toggle_checklist_item", "plan.add_task", "plan.toggle_task", "plan.add_metric", "plan.archive", "plan.delete"],
-  },
-  {
-    id: "plans-and-scheduling",
-    name: "Plans and Scheduling",
-    description: "Work with plans, checklists, tasks, reminders, calendar events, and financial dates through approved device tools.",
-    version: "0.1.0",
-    supportedTools: ["calendar.list_upcoming", "calendar.search", "calendar.get_detail", "calendar.create_task", "calendar.create_reminder", "calendar.create_event", "calendar.create_financial_date", "calendar.update_schedule", "calendar.complete_item", "calendar.snooze_reminder", "calendar.delete_item"],
-  },
-];
+function readQueryList(value: string | string[] | undefined): string[] | undefined {
+  if (value === undefined) return undefined;
+  const parts = Array.isArray(value) ? value : [value];
+  return parts.flatMap((part) => part.split(","))
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .slice(0, 100);
+}
 
 export default async function handler(
   req: VercelRequest,
@@ -44,6 +31,29 @@ export default async function handler(
     return;
   }
 
+  const availableToolIds = readQueryList(req.query.availableToolIds);
+  const availableContextIds = readQueryList(req.query.availableContextIds);
+  const skills = getAgentSkillRegistry({ availableToolIds, availableContextIds });
+  const toolContext = {
+    availableCalculatorIds: readQueryList(req.query.availableCalculatorIds) ?? [],
+    supportedRoutes: readQueryList(req.query.supportedRoutes) ?? [],
+    supportedPlanTypes: readQueryList(req.query.supportedPlanTypes) ?? [],
+    supportedScheduleTypes: readQueryList(req.query.supportedScheduleTypes) ?? [],
+    supportedCurrencyCodes: readQueryList(req.query.supportedCurrencyCodes) ?? [],
+    supportedTaxCountries: readQueryList(req.query.supportedTaxCountries) ?? [],
+    supportedTaxCountryCodes: readQueryList(req.query.supportedTaxCountryCodes) ?? [],
+  };
+
   res.setHeader("Cache-Control", "private, no-store");
-  res.status(200).json({ ok: true, skills: SKILLS });
+  res.status(200).json({
+    ok: true,
+    registryVersion: "2",
+    skills,
+    toolArgumentSchemas: {
+      status: "ready",
+      toolCount: ANDROID_TOOL_ARGUMENT_SCHEMA_COUNT,
+      dynamicEnumContextKeys: ANDROID_TOOL_SCHEMA_DYNAMIC_ENUM_KEYS,
+      schemas: getAndroidToolArgumentSchemas(toolContext),
+    },
+  });
 }

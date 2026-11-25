@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   getOpenAIResponse,
   getInteractionState,
+  getActiveSkillsFromState,
   getOwnedRun,
   getRunEvents,
   getThreadMessages,
@@ -11,6 +12,7 @@ import {
   toApprovalRequest,
   isRecord,
   processInteraction,
+  processNextAgentBuildStep,
   claimAgentRunProcessing,
   releaseAgentRunProcessing,
   failRunSafely,
@@ -56,13 +58,57 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     if (run.status === "running") {
       const state = await getInteractionState(context.db, runId);
-      if (typeof state?.provider_interaction_id !== "string") {
-        processingFailed = true;
-        throw new Error("AGENT_PROVIDER_RESPONSE_ID_MISSING");
-      }
+      const providerState = isRecord(state?.provider_state) ? state.provider_state : {};
+      const buildJob = isRecord(providerState.buildJob) ? providerState.buildJob : null;
 
-      const providerResponseId = state.provider_interaction_id;
-      const response = await getOpenAIResponse(providerResponseId);
+      if (buildJob && ["planning", "building", "finalizing"].includes(String(buildJob.phase))) {
+        if (buildJob.phase === "building") {
+          const leaseToken = randomUUID();
+          const claimed = await claimAgentRunProcessing(context.db, runId, leaseToken, 45);
+          if (claimed) {
+            processingLeaseToken = leaseToken;
+            try {
+              await processNextAgentBuildStep({
+                db: context.db,
+                runId,
+                threadId: String(run.thread_id),
+                userId: context.user.id,
+              });
+              await releaseAgentRunProcessing(context.db, runId, leaseToken);
+              processingLeaseToken = null;
+            } catch (error) {
+              processingFailed = true;
+              await releaseAgentRunProcessing(context.db, runId, leaseToken);
+              processingLeaseToken = null;
+              throw error;
+            }
+          }
+        }
+        const refreshedRun = await getOwnedRun(context.db, runId, context.user.id);
+        envelope = {
+          status: toAndroidRunStatus(String(refreshedRun?.status ?? run.status)),
+          interactionId: null,
+          events: [],
+          assistant: isRecord(refreshedRun?.response) ? refreshedRun.response : null,
+          toolRequests: [],
+          approval: null,
+        };
+      } else {
+        if (typeof state?.provider_interaction_id !== "string") {
+          processingFailed = true;
+          throw new Error("AGENT_PROVIDER_RESPONSE_ID_MISSING");
+        }
+
+        const providerResponseId = state.provider_interaction_id;
+      const usageComponent = isRecord(state.provider_state)
+        && typeof state.provider_state.usageComponent === "string"
+        ? state.provider_state.usageComponent : "primary";
+      const response = await getOpenAIResponse(providerResponseId, {
+        db: context.db,
+        runId,
+        userId: context.user.id,
+        component: usageComponent,
+      });
       const providerStatus = typeof response.status === "string" ? response.status : "in_progress";
 
       // Background Responses are retrieved while queued/in_progress, but must
@@ -127,6 +173,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
           }
         }
       }
+      }
     } else if (run.status === "awaiting_tool" || run.status === "awaiting_approval") {
       const state = await getInteractionState(context.db, runId);
       const pending = Array.isArray(state?.pending_tool_calls)
@@ -176,6 +223,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     const events = await getRunEvents(context.db, runId, context.user.id);
+    const routeState = await getInteractionState(context.db, runId);
+    const activeSkills = getActiveSkillsFromState(routeState);
     res.setHeader("Cache-Control", "private, no-store");
     res.status(200).json({
       ok: true,
@@ -189,7 +238,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       toolRequests: envelope.toolRequests,
       pendingToolRequests: envelope.toolRequests,
       pendingApprovals: envelope.approval ? [toApprovalRequest(envelope.approval, runId)] : [],
-      activeSkills: [],
+      activeSkills,
       // The current run's assistant payload is returned once in
       // assistant/structuredResponse. Do not include the same assistant row twice.
       messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId),
