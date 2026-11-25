@@ -51,24 +51,27 @@ test("tool subsets: each plan is the intersection of route tools and device tool
   const plan = createAgentRoutePlan({
     route: "calc",
     message: "Calculate my monthly repayment",
-    availableToolIds: ["calc.run", "plan.delete", "saved.delete", "invented.tool"],
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "plan.delete", "saved.delete", "invented.tool"],
+    availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(plan.toolIds, ["calc.run"]);
+  assert.deepEqual(plan.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
 });
 
 test("tool subsets: saving is exposed only when the user explicitly asks to save", () => {
   const ordinary = createAgentRoutePlan({
     route: "calc",
     message: "Calculate compound interest",
-    availableToolIds: ["calc.run", "calc.save"],
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
+    availableContextIds: ["availableCalculatorIds"],
   });
   const save = createAgentRoutePlan({
     route: "calc",
     message: "Calculate compound interest and save the result",
-    availableToolIds: ["calc.run", "calc.save"],
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
+    availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(ordinary.toolIds, ["calc.run"]);
-  assert.deepEqual(save.toolIds, ["calc.run", "calc.save"]);
+  assert.deepEqual(ordinary.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
+  assert.deepEqual(save.toolIds, ["calc.list", "calc.get_schema", "calc.run", "calc.save"]);
 });
 
 test("skills: only activate a route skill when its required tools are present", () => {
@@ -81,6 +84,7 @@ test("skills: only activate a route skill when its required tools are present", 
     route: "calc",
     message: "Calculate compound interest",
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
+    availableContextIds: ["availableCalculatorIds"],
   });
   assert.deepEqual(missing.skillIds, []);
   assert.deepEqual(ready.skillIds, ["calculator-workflows"]);
@@ -91,6 +95,7 @@ test("tool subsets: reminder creation is exposed for an explicit reminder reques
     route: "schedule",
     message: "Remind me tomorrow at 9am",
     availableToolIds: ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"],
+    availableContextIds: ["timezone"],
   });
   assert.deepEqual(plan.toolIds, ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"]);
 });
@@ -99,24 +104,27 @@ test("tool subsets: explanatory planning questions do not expose write tools", (
   const plan = createAgentRoutePlan({
     route: "plan",
     message: "Explain how budgeting and financial planning work",
-    availableToolIds: ["plan.list", "plan.create", "plan.delete"],
+    availableToolIds: ["plan.list", "plan.get_detail", "plan.create", "plan.delete"],
+    availableContextIds: ["defaultCurrency"],
   });
-  assert.deepEqual(plan.toolIds, ["plan.list"]);
+  assert.deepEqual(plan.toolIds, ["plan.list", "plan.get_detail"]);
 });
 
 test("tool subsets: destructive tools require explicit destructive wording", () => {
   const ordinary = createAgentRoutePlan({
     route: "plan",
     message: "Show my plans",
-    availableToolIds: ["plan.list", "plan.delete"],
+    availableToolIds: ["plan.list", "plan.get_detail", "plan.delete"],
+    availableContextIds: ["defaultCurrency"],
   });
   const explicit = createAgentRoutePlan({
     route: "plan",
     message: "Delete my old plan",
-    availableToolIds: ["plan.list", "plan.delete"],
+    availableToolIds: ["plan.list", "plan.get_detail", "plan.delete"],
+    availableContextIds: ["defaultCurrency"],
   });
-  assert.deepEqual(ordinary.toolIds, ["plan.list"]);
-  assert.deepEqual(explicit.toolIds, ["plan.list", "plan.delete"]);
+  assert.deepEqual(ordinary.toolIds, ["plan.list", "plan.get_detail"]);
+  assert.deepEqual(explicit.toolIds, ["plan.list", "plan.get_detail", "plan.delete"]);
 });
 
 test("tool subsets: chat, documents and builds do not expose Android tools", () => {
@@ -135,6 +143,7 @@ test("tool subsets: app-control never receives unrelated plan deletion tools", (
     route: "app",
     message: "Open calculator",
     availableToolIds: [...ANDROID_TOOL_IDS],
+    availableContextIds: ["availableToolIds"],
   });
   assert.ok(plan.toolIds.includes("app.open_calculator"));
   assert.ok(!plan.toolIds.includes("plan.delete"));

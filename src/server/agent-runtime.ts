@@ -26,6 +26,8 @@ import { validateAgentResponse } from "./agent-response-validator.js";
 import { recordAgentUsage, type AgentUsageContext } from "./agent-usage.js";
 import { enqueueAgentMemoryExtraction, processAgentMemoryExtraction } from "./agent-memory.js";
 import { buildAgentV2Instructions } from "./agent-prompts.js";
+import { collectAvailableSkillContextIds, getAgentSkillPackage } from "./agent-skill-manager.js";
+import { validateAndroidToolArguments } from "./agent-tool-arguments.js";
 import {
   normalizeThreadTitle,
   shouldRefreshThreadSummary,
@@ -178,6 +180,14 @@ async function openAIRequest(path: string, init: RequestInit): Promise<OpenAIRes
   return parsed as OpenAIResponse;
 }
 
+function normalizeContextStringList(value: unknown, maxLength = 160): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim().slice(0, maxLength))
+    .filter(Boolean))].slice(0, 100);
+}
+
 function normalizeClientContext(
   clientContext: unknown,
   failClosed = serverConfig.agentV2Enabled,
@@ -203,6 +213,14 @@ function normalizeClientContext(
           .filter((value) => /^[a-z][a-z0-9_.-]{0,63}$/i.test(value))
           .slice(0, 50)
       : [],
+    supportedRoutes: normalizeContextStringList(context.supportedRoutes),
+    supportedPlanTypes: normalizeContextStringList(context.supportedPlanTypes, 80),
+    supportedScheduleTypes: normalizeContextStringList(context.supportedScheduleTypes, 80),
+    supportedCurrencyCodes: normalizeContextStringList(context.supportedCurrencyCodes, 12),
+    // Android should include both preset country names and country codes because
+    // TaxEngine accepts either for calculator inputs.
+    supportedTaxCountries: normalizeContextStringList(context.supportedTaxCountries, 80),
+    supportedTaxCountryCodes: normalizeContextStringList(context.supportedTaxCountryCodes, 12),
   };
 }
 
@@ -330,7 +348,14 @@ export async function createOpenAIResponse(args: {
         }
       }
       routePlan = createAgentRoutePlan({
-        route, message: args.message, availableToolIds,
+        route,
+        message: args.message,
+        availableToolIds,
+        availableContextIds: collectAvailableSkillContextIds({
+          clientContext: args.clientContext,
+          hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
+          message: args.message,
+        }),
         confidence: classified ? "high" : inferred.confidence,
       });
       if (args.usageContext) {
@@ -354,6 +379,18 @@ export async function createOpenAIResponse(args: {
           maxOutputTokens: routePlan.maxOutputTokens,
         });
         for (const skillId of routePlan.skillIds) {
+          const skill = getAgentSkillPackage(skillId);
+          await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "skill_activated", {
+            skillId,
+            version: skill?.version ?? routePlan.skillVersions?.[skillId] ?? null,
+            route: routePlan.route,
+            reason: routePlan.skillActivationReasons?.[skillId] ?? "deterministic-route-match",
+            allowedTools: skill?.allowedTools.filter((toolId) => routePlan!.toolIds.includes(toolId as AndroidToolId)) ?? [],
+            allowedBlocks: skill?.allowedBlocks ?? [],
+            tokenBudget: skill?.tokenBudget ?? null,
+          });
+          // Keep the earlier event name so existing clients that display skill_loaded
+          // events continue to work while the richer activation event is adopted.
           await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "skill_loaded", {
             skillId, route: routePlan.route,
           });
@@ -1214,6 +1251,7 @@ export async function processInteraction(args: {
   priorPendingCalls?: PendingAndroidTool[];
   usageComponent?: string;
   serverToolLoopCount?: number;
+  toolValidationRepairAttempted?: boolean;
 }): Promise<ProcessInteractionResult> {
   const interactionId = typeof args.interaction.id === "string" ? args.interaction.id : null;
   const safeClientContext = normalizeClientContext(args.clientContext, serverConfig.agentV2Enabled);
@@ -1369,6 +1407,94 @@ export async function processInteraction(args: {
     args.interaction,
     serverConfig.agentV2Enabled && agentPlan ? agentPlan.toolIds : getAvailableToolIds(safeClientContext),
   );
+
+  // V2 validates every proposed call against the Android-owned registry mirror
+  // before creating an approval, emitting a pending request or returning it to
+  // the device. A single repair round lets the model fix its own arguments.
+  if (serverConfig.agentV2Enabled && calls.length > 0) {
+    const checked = calls.map((call) => ({
+      call,
+      validation: validateAndroidToolArguments(call.toolId, call.arguments, safeClientContext),
+    }));
+    const invalid = checked.filter((item) => !item.validation.valid);
+    if (invalid.length > 0) {
+      for (const item of invalid) {
+        await insertEvent(args.db, args.runId, args.userId, "tool_validation_failed", {
+          toolCallId: item.call.toolCallId,
+          toolId: item.call.toolId,
+          errors: item.validation.errors.slice(0, 12),
+          sentToDevice: false,
+        });
+      }
+
+      if (!args.toolValidationRepairAttempted && interactionId) {
+        const invalidById = new Map(invalid.map((item) => [item.call.toolCallId, item.validation.errors]));
+        const functionResults = calls.map((call) => ({
+          type: "function_call_output",
+          call_id: call.toolCallId,
+          output: JSON.stringify({
+            tool_id: call.toolId,
+            ok: false,
+            output: invalidById.has(call.toolCallId)
+              ? { code: "INVALID_ANDROID_TOOL_ARGUMENTS", errors: invalidById.get(call.toolCallId) }
+              : { code: "ACTION_BATCH_NOT_EXECUTED", message: "No call in this batch was sent to Android because another call failed validation. Retry the corrected request." },
+          }),
+        }));
+        const repaired = await createOpenAIResponse({
+          previousResponseId: interactionId,
+          functionResults,
+          clientContext: safeClientContext,
+          usageContext: {
+            db: args.db,
+            runId: args.runId,
+            userId: args.userId,
+            component: "tool_argument_repair",
+          },
+          outputBudgetOverride: 1200,
+        });
+        return processInteraction({
+          ...args,
+          interaction: repaired,
+          toolValidationRepairAttempted: true,
+        });
+      }
+
+      const assistant = buildSafePartialResponse(
+        "I couldn't safely prepare that DexCalc action because its arguments did not match the supported app inputs. No action was sent to your device. Please retry with the missing or corrected details.",
+      );
+      await saveInteractionState(args.db, args.runId, {
+        interactionId,
+        pendingToolCalls: [],
+        pendingApproval: null,
+        providerState: {
+          status: "completed",
+          clientContext: safeClientContext,
+          usageComponent: "tool_argument_validation",
+        },
+      });
+      if (interactionId) {
+        await saveAssistantMessage(args.db, args.threadId, args.userId, args.runId, interactionId, assistant);
+      }
+      await updateRun(args.db, args.runId, {
+        status: "completed",
+        response: assistant,
+        error: null,
+        completed_at: new Date().toISOString(),
+      });
+      await insertEvent(args.db, args.runId, args.userId, "completed", {
+        label: "The action was stopped before reaching the device",
+        safeFallback: true,
+      });
+      return {
+        status: "completed",
+        toolRequests: [],
+        approval: null,
+        assistant,
+        events: [{ type: "completed", label: "The action was stopped before reaching the device" }],
+        interactionId,
+      };
+    }
+  }
 
   if (calls.length > 0) {
     const toolStartedEvents = calls.map((call) => ({

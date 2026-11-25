@@ -3,6 +3,7 @@ import {
   getToolRiskClass,
   type AndroidToolId,
 } from "./agent-tool-catalog.js";
+import { resolveActiveAgentSkills } from "./agent-skill-manager.js";
 
 export type AgentRoute =
   | "chat" | "calc" | "plan" | "schedule"
@@ -14,6 +15,8 @@ export interface AgentRoutePlan {
   route: AgentRoute;
   confidence: RouteConfidence;
   skillIds: string[];
+  skillVersions?: Record<string, string>;
+  skillActivationReasons?: Record<string, string>;
   toolIds: AndroidToolId[];
   allowedBlockTypes: string[];
   modelTier: AgentModelTier;
@@ -36,28 +39,6 @@ export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
   visual: ["paragraph", "heading", "chart", "diagram", "table"],
   build: ["paragraph", "website", "download", "bundle"],
   app: ["paragraph", "options"],
-};
-
-const ROUTE_SKILLS: Record<AgentRoute, string[]> = {
-  chat: [],
-  calc: ["calculator-workflows"],
-  plan: ["financial-planning"],
-  schedule: ["plans-and-scheduling"],
-  document: ["document-analysis"],
-  visual: ["visual-output"],
-  build: ["artifact-builder"],
-  app: ["app-control"],
-};
-
-const ROUTE_REQUIRED_TOOLS: Record<AgentRoute, readonly AndroidToolId[]> = {
-  chat: [],
-  calc: ["calc.list", "calc.get_schema", "calc.run"],
-  plan: ["plan.list", "plan.get_detail"],
-  schedule: ["calendar.list_upcoming", "calendar.search"],
-  document: [],
-  visual: [],
-  build: [],
-  app: ["app.get_capabilities"],
 };
 
 const ROUTE_TOOLS: Record<AgentRoute, readonly AndroidToolId[]> = {
@@ -168,22 +149,40 @@ export function createAgentRoutePlan(args: {
   route: AgentRoute;
   message?: string;
   availableToolIds: readonly string[];
+  availableContextIds?: readonly string[];
   confidence?: RouteConfidence;
 }): AgentRoutePlan {
   const message = args.message ?? "";
   const available = new Set(args.availableToolIds.filter(
     (id): id is AndroidToolId => (ANDROID_TOOL_IDS as readonly string[]).includes(id),
   ));
+  const activations = resolveActiveAgentSkills({
+    route: args.route,
+    message,
+    availableToolIds: [...available],
+    availableContextIds: args.availableContextIds ?? [],
+  });
+  const allowedBySkills = new Set(activations.flatMap(({ skill }) => skill.allowedTools));
   const toolIds = ROUTE_TOOLS[args.route].filter((id) =>
-    available.has(id) && hasExplicitWriteIntent(message, id),
+    available.has(id)
+      && allowedBySkills.has(id)
+      && hasExplicitWriteIntent(message, id),
   );
-  const requiredToolsAvailable = ROUTE_REQUIRED_TOOLS[args.route].every((id) => available.has(id));
+  const skillIds = activations.map(({ skill }) => skill.id);
   return {
     route: args.route,
     confidence: args.confidence ?? "high",
-    skillIds: requiredToolsAvailable ? [...ROUTE_SKILLS[args.route]] : [],
+    skillIds,
+    skillVersions: Object.fromEntries(activations.map(({ skill }) => [skill.id, skill.version])),
+    skillActivationReasons: Object.fromEntries(activations.map(({ skill, reason }) => [skill.id, reason])),
     toolIds,
-    allowedBlockTypes: [...ROUTE_BLOCK_TYPES[args.route], ...UNIVERSAL_BLOCKS],
+    allowedBlockTypes: [
+      ...ROUTE_BLOCK_TYPES[args.route].filter((blockType) =>
+        blockType === "heading" || activations.length === 0
+          || activations.some(({ skill }) => skill.allowedBlocks.includes(blockType)),
+      ),
+      ...UNIVERSAL_BLOCKS,
+    ],
     modelTier: ROUTE_TIER[args.route],
     reasoningEffort: ROUTE_EFFORT[args.route],
     maxOutputTokens: ROUTE_LIMITS[args.route],
@@ -196,6 +195,10 @@ export function isAgentRoutePlan(value: unknown): value is AgentRoutePlan {
   const candidate = value as Record<string, unknown>;
   return VALID_ROUTES.includes(candidate.route as AgentRoute)
     && Array.isArray(candidate.skillIds) && candidate.skillIds.every((id) => typeof id === "string")
+    && (candidate.skillVersions === undefined || (typeof candidate.skillVersions === "object" && candidate.skillVersions !== null
+      && !Array.isArray(candidate.skillVersions) && Object.values(candidate.skillVersions).every((value) => typeof value === "string")))
+    && (candidate.skillActivationReasons === undefined || (typeof candidate.skillActivationReasons === "object" && candidate.skillActivationReasons !== null
+      && !Array.isArray(candidate.skillActivationReasons) && Object.values(candidate.skillActivationReasons).every((value) => typeof value === "string")))
     && Array.isArray(candidate.toolIds) && candidate.toolIds.every(
       (id) => typeof id === "string" && (ANDROID_TOOL_IDS as readonly string[]).includes(id),
     )

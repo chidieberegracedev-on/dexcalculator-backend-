@@ -1,0 +1,141 @@
+[
+  {
+    "id": "phase5-calc-ready",
+    "message": "Calculate compound interest",
+    "expectedRoute": "calc",
+    "availableToolIds": [
+      "calc.list",
+      "calc.get_schema",
+      "calc.run"
+    ],
+    "availableContextIds": [
+      "availableCalculatorIds"
+    ],
+    "expectedSkills": [
+      "calculator-workflows"
+    ]
+  },
+  {
+    "id": "phase5-calc-no-registry-context",
+    "message": "Calculate compound interest",
+    "expectedRoute": "calc",
+    "availableToolIds": [
+      "calc.list",
+      "calc.get_schema",
+      "calc.run"
+    ],
+    "availableContextIds": [],
+    "expectedSkills": []
+  },
+  {
+    "id": "phase5-plan-ready",
+    "message": "Create a financial plan",
+    "expectedRoute": "plan",
+    "availableToolIds": [
+      "plan.list",
+      "plan.get_detail",
+      "plan.create"
+    ],
+    "availableContextIds": [
+      "defaultCurrency"
+    ],
+    "expectedSkills": [
+      "financial-planning"
+    ]
+  },
+  {
+    "id": "phase5-schedule-ready",
+    "message": "Remind me tomorrow at 9am",
+    "expectedRoute": "schedule",
+    "availableToolIds": [
+      "calendar.list_upcoming",
+      "calendar.search",
+      "calendar.create_reminder"
+    ],
+    "availableContextIds": [
+      "timezone"
+    ],
+    "expectedSkills": [
+      "plans-and-scheduling"
+    ]
+  },
+  {
+    "id": "phase5-document-attached",
+    "message": "Summarize this file",
+    "hasAttachments": true,
+    "expectedRoute": "document",
+    "availableContextIds": [
+      "attachmentManifest"
+    ],
+    "expectedSkills": [
+      "document-analysis"
+    ]
+  },
+  {
+    "id": "phase5-document-no-attachment",
+    "message": "Summarize this document",
+    "expectedRoute": "document",
+    "availableContextIds": [],
+    "expectedSkills": []
+  },
+  {
+    "id": "phase5-visual",
+    "message": "Create a chart for revenue in 2024 100 and 2025 150",
+    "expectedRoute": "visual",
+    "expectedSkills": [
+      "visual-output"
+    ]
+  },
+  {
+    "id": "phase5-build",
+    "message": "Build a website for my business",
+    "expectedRoute": "build",
+    "expectedSkills": [
+      "artifact-builder"
+    ]
+  },
+  {
+    "id": "phase5-app-ready",
+    "message": "Open the tax calculator",
+    "expectedRoute": "app",
+    "availableToolIds": [
+      "app.get_capabilities",
+      "app.open_calculator"
+    ],
+    "availableContextIds": [
+      "availableToolIds"
+    ],
+    "expectedSkills": [
+      "app-control"
+    ]
+  },
+  {
+    "id": "phase5-app-no-capabilities",
+    "message": "Open the tax calculator",
+    "expectedRoute": "app",
+    "availableToolIds": [
+      "app.open_calculator"
+    ],
+    "availableContextIds": [
+      "availableToolIds"
+    ],
+    "expectedSkills": []
+  },
+  {
+    "id": "phase5-chat",
+    "message": "Hello, how are you?",
+    "expectedRoute": "chat",
+    "expectedSkills": []
+  },
+  {
+    "id": "phase5-schedule-no-timezone",
+    "message": "Remind me tomorrow",
+    "expectedRoute": "schedule",
+    "availableToolIds": [
+      "calendar.list_upcoming",
+      "calendar.search"
+    ],
+    "availableContextIds": [],
+    "expectedSkills": []
+  }
+]

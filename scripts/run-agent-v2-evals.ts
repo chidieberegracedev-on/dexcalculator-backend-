@@ -9,6 +9,9 @@ interface EvalCase {
   message?: string;
   hasAttachments?: boolean;
   expectedRoute: string;
+  availableToolIds?: string[];
+  availableContextIds?: string[];
+  expectedSkills?: string[];
 }
 
 const phase0 = JSON.parse(readFileSync(resolve(process.cwd(), "evals/phase0.json"), "utf8")) as EvalCase[];
@@ -57,4 +60,20 @@ for (const item of phase4) {
   assert.equal(inferred.route, item.expectedRoute, `Phase 4 memory route mismatch: ${item.id}`);
 }
 
-process.stdout.write(`Agent V2 evals passed: Phase 0 ${phase0.length}; Phase 1 ${phase1.length}; Phase 2 ${phase2.length}; Phase 3 ${phase3.length}; Phase 4 ${phase4.length}\\n`);
+const phase5 = JSON.parse(readFileSync(resolve(process.cwd(), "evals/phase5.json"), "utf8")) as EvalCase[];
+assert.ok(phase5.length >= 10, "Phase 5 skill eval suite must contain at least 10 cases");
+for (const item of phase5) {
+  const inferred = inferAgentRoute({ message: item.message, hasAttachments: item.hasAttachments });
+  assert.equal(inferred.route, item.expectedRoute, `Phase 5 route mismatch: ${item.id}`);
+  const plan = createAgentRoutePlan({
+    route: inferred.route,
+    message: item.message,
+    availableToolIds: item.availableToolIds ?? [],
+    availableContextIds: item.availableContextIds ?? [],
+    confidence: inferred.confidence,
+  });
+  assert.deepEqual(plan.skillIds, item.expectedSkills ?? [], `Phase 5 skill activation mismatch: ${item.id}`);
+  assert.ok(plan.toolIds.every((toolId) => (item.availableToolIds ?? []).includes(toolId)), `Phase 5 exposed unavailable tool: ${item.id}`);
+}
+
+process.stdout.write(`Agent V2 evals passed: Phase 0 ${phase0.length}; Phase 1 ${phase1.length}; Phase 2 ${phase2.length}; Phase 3 ${phase3.length}; Phase 4 ${phase4.length}; Phase 5 ${phase5.length}\\n`);
