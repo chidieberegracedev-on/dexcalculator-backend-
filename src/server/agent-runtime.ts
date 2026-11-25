@@ -442,17 +442,17 @@ export async function createOpenAIResponse(args: {
   const runToolIds = v2 && routePlan ? routePlan.toolIds : availableToolIds;
   const includeAndroidTools = args.allowAndroidTools !== false && runToolIds.length > 0;
   const includeSkillTools = v2 && args.allowSkillTools !== false;
-  const toolDeclarations = [
-    ...(includeSkillTools ? getAgentSkillToolDeclarations() : []),
-    ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
-    ...(includeFileTools ? getAgentFileToolDeclarations() : []),
-  ];
   const modelForRoute = routePlan?.modelTier === "fast" ? serverConfig.openaiFastModelId
     : routePlan?.modelTier === "build" ? serverConfig.openaiBuildModelId : serverConfig.openaiModelId;
   const effectiveContextStats = args.conversationContextStats
     ?? storedConversationContextStats as { readyAttachmentCount?: number } | null;
   const includeFileTools = v2 && routePlan?.route === "document"
     && Number(effectiveContextStats?.readyAttachmentCount ?? 0) > 0;
+  const toolDeclarations = [
+    ...(includeSkillTools ? getAgentSkillToolDeclarations() : []),
+    ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
+    ...(includeFileTools ? getAgentFileToolDeclarations() : []),
+  ];
   const routeContext = v2 && routePlan ? [{
     role: "developer",
     content: [{

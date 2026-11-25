@@ -3,7 +3,8 @@ import {
   getToolRiskClass,
   type AndroidToolId,
 } from "./agent-tool-catalog.js";
-import { resolveActiveAgentSkills, type AgentSkillPackage } from "./agent-skill-manager.js";
+import { resolveActiveAgentSkills } from "./agent-skill-manager.js";
+import type { AgentSkillPackage } from "./agent-skills.generated.js";
 
 export type AgentRoute =
   | "chat" | "calc" | "plan" | "schedule"
@@ -213,7 +214,7 @@ export function activateAgentSkillInRoutePlan(
 ): AgentRoutePlan {
   const available = new Set(plan.deviceAvailableToolIds ?? []);
   const authorized = new Set(plan.authorizedToolIds ?? []);
-  const skillTools = skill.allowedTools.filter((id): id is AndroidToolId =>
+  const skillTools = skill.allowedTools.filter((id: string): id is AndroidToolId =>
     (ANDROID_TOOL_IDS as readonly string[]).includes(id)
       && available.has(id as AndroidToolId)
       && authorized.has(id as AndroidToolId),
@@ -237,9 +238,9 @@ export function isAgentRoutePlan(value: unknown): value is AgentRoutePlan {
       && !Array.isArray(candidate.skillVersions) && Object.values(candidate.skillVersions).every((value) => typeof value === "string")))
     && (candidate.skillActivationReasons === undefined || (typeof candidate.skillActivationReasons === "object" && candidate.skillActivationReasons !== null
       && !Array.isArray(candidate.skillActivationReasons) && Object.values(candidate.skillActivationReasons).every((value) => typeof value === "string")))
-    && (candidate.deviceAvailableToolIds === undefined || (Array.isArray(candidate.deviceAvailableToolIds) && candidate.deviceAvailableToolIds.every((id) => typeof id === "string" && (ANDROID_TOOL_IDS as readonly string[]).includes(id))))
-    && (candidate.authorizedToolIds === undefined || (Array.isArray(candidate.authorizedToolIds) && candidate.authorizedToolIds.every((id) => typeof id === "string" && (ANDROID_TOOL_IDS as readonly string[]).includes(id))))
-    && (candidate.availableContextIds === undefined || (Array.isArray(candidate.availableContextIds) && candidate.availableContextIds.every((id) => typeof id === "string")))
+    && (candidate.deviceAvailableToolIds === undefined || (Array.isArray(candidate.deviceAvailableToolIds) && candidate.deviceAvailableToolIds.every((id: unknown) => typeof id === "string" && (ANDROID_TOOL_IDS as readonly string[]).includes(id))))
+    && (candidate.authorizedToolIds === undefined || (Array.isArray(candidate.authorizedToolIds) && candidate.authorizedToolIds.every((id: unknown) => typeof id === "string" && (ANDROID_TOOL_IDS as readonly string[]).includes(id))))
+    && (candidate.availableContextIds === undefined || (Array.isArray(candidate.availableContextIds) && candidate.availableContextIds.every((id: unknown) => typeof id === "string")))
     && Array.isArray(candidate.toolIds) && candidate.toolIds.every(
       (id) => typeof id === "string" && (ANDROID_TOOL_IDS as readonly string[]).includes(id),
     )
