@@ -7,7 +7,7 @@ alter table public.agent_artifacts
     setweight(
       to_tsvector(
         'simple',
-        concat_ws(' ', title, description, entry_file, download_file_name, artifact_type)
+        coalesce(title, '') || ' ' || coalesce(description, '') || ' ' || coalesce(entry_file, '') || ' ' || coalesce(download_file_name, '') || ' ' || coalesce(artifact_type, '')
       ),
       'A'
     )
@@ -17,7 +17,7 @@ alter table public.agent_artifact_files
   add column if not exists search_vector tsvector
   generated always as (
     setweight(
-      to_tsvector('simple', concat_ws(' ', relative_path, file_name, content_type)),
+      to_tsvector('simple', coalesce(relative_path, '') || ' ' || coalesce(file_name, '') || ' ' || coalesce(content_type, '')),
       'A'
     )
   ) stored;
@@ -26,7 +26,7 @@ alter table public.agent_attachments
   add column if not exists search_vector tsvector
   generated always as (
     setweight(
-      to_tsvector('simple', concat_ws(' ', original_filename, content_type)),
+      to_tsvector('simple', coalesce(original_filename, '') || ' ' || coalesce(content_type, '')),
       'A'
     ) ||
     setweight(
