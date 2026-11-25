@@ -9,6 +9,10 @@ import {
 import { createAgentRoutePlan } from "../../src/server/agent-routing.js";
 import { buildAgentV2Instructions } from "../../src/server/agent-prompts.js";
 import { ANDROID_TOOL_IDS } from "../../src/server/agent-tool-catalog.js";
+import { searchAgentSkills, getAgentSkillAvailability } from "../../src/server/agent-skill-manager.js";
+import { activateAgentSkillInRoutePlan, createRouteResponseSchema } from "../../src/server/agent-routing.js";
+import { executeAgentSkillToolCall, getAgentSkillToolDeclarations, parseAgentSkillToolCalls } from "../../src/server/agent-skill-tools.js";
+import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "../../src/server/agent-response-contract.js";
 import {
   ANDROID_TOOL_ARGUMENT_SCHEMA_COUNT,
   getAndroidToolArgumentSchemas,
@@ -260,4 +264,84 @@ test("Android argument validation: calculator-specific input rules are checked b
   assert.equal(validateAndroidToolArguments("calc.run", {
     calculatorId: "TAX", inputs: { grossIncome: 100000, country: "Nigeria" },
   }, { availableCalculatorIds: ["TAX"] }).valid, false);
+});
+
+
+test("on-demand skill search returns at most three metadata-only results", () => {
+  const results = searchAgentSkills("calculator workflow", 3);
+  assert.ok(results.length > 0 && results.length <= 3);
+  assert.ok(results.some((skill) => skill.id === "calculator-workflows"));
+  for (const skill of results) {
+    assert.ok(!("instructions" in skill));
+    assert.ok(!("allowedTools" in skill));
+  }
+});
+
+test("on-demand skill load checks device tools and context before returning one skill", () => {
+  const missing = getAgentSkillAvailability({
+    skillId: "calculator-workflows", availableToolIds: ["calc.run"], availableContextIds: [],
+  });
+  assert.equal(missing.ready, false);
+  assert.ok(missing.missingTools.length > 0);
+  assert.ok(missing.missingContext.includes("availableCalculatorIds"));
+
+  const result = executeAgentSkillToolCall({
+    call: { callId: "load_1", name: "agent_skill_load", arguments: { skill_id: "calculator-workflows" } },
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
+    availableContextIds: ["availableCalculatorIds"],
+  });
+  assert.equal(result.ok, true);
+  assert.equal((result.skill as Record<string, unknown>).id, "calculator-workflows");
+});
+
+test("skill tools are strict and their parser ignores Android function calls", () => {
+  const declarations = getAgentSkillToolDeclarations();
+  assert.deepEqual(declarations.map((item) => item.name), ["agent_skill_search", "agent_skill_load"]);
+  for (const declaration of declarations) {
+    assert.equal(declaration.strict, true);
+    assert.equal((declaration.parameters as Record<string, unknown>).additionalProperties, false);
+  }
+  const calls = parseAgentSkillToolCalls({ output: [
+    { type: "function_call", name: "agent_skill_search", call_id: "search_1", arguments: JSON.stringify({ query: "tax calculator" }) },
+    { type: "function_call", name: "run_android_action", call_id: "android_1", arguments: "{}" },
+  ] });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]?.name, "agent_skill_search");
+});
+
+test("on-demand skill activation expands only its tool and renderer allowlists", () => {
+  const plan = createAgentRoutePlan({
+    route: "chat",
+    message: "Please calculate compound interest and save the result",
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save", "plan.delete"],
+    availableContextIds: ["availableCalculatorIds"],
+  });
+  const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "calculator-workflows");
+  assert.ok(skill);
+  const expanded = activateAgentSkillInRoutePlan(plan, skill!);
+  assert.ok(expanded.skillIds.includes("calculator-workflows"));
+  assert.ok(expanded.toolIds.includes("calc.run"));
+  assert.ok(expanded.toolIds.includes("calc.save"));
+  assert.ok(!expanded.toolIds.includes("plan.delete"));
+  assert.ok(expanded.allowedBlockTypes.includes("interactive_calculator"));
+  const schema = createRouteResponseSchema(
+    AGENT_STRUCTURED_RESPONSE_SCHEMA as Record<string, any>, "chat", expanded.allowedBlockTypes,
+  );
+  const types = schema.properties.blocks.items.anyOf.flatMap((variant: any) => variant.properties.type.enum);
+  assert.ok(types.includes("interactive_calculator"));
+  assert.ok(!types.includes("website"));
+});
+
+test("on-demand skill activation does not elevate write tools absent from the original intent", () => {
+  const plan = createAgentRoutePlan({
+    route: "chat",
+    message: "Explain how compound interest works",
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
+    availableContextIds: ["availableCalculatorIds"],
+  });
+  const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "calculator-workflows");
+  assert.ok(skill);
+  const expanded = activateAgentSkillInRoutePlan(plan, skill!);
+  assert.ok(expanded.toolIds.includes("calc.run"));
+  assert.ok(!expanded.toolIds.includes("calc.save"));
 });

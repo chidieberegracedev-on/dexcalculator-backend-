@@ -29,6 +29,7 @@ import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
 import { toOpenAIFileInput, type AgentAttachmentInput } from "./agent-attachments.js";
 import { validateAndroidToolArguments } from "./agent-tool-arguments.js";
 import { getAgentFileToolDeclarations, parseAgentFileToolCalls, executeAgentFileToolCall } from "./agent-file-tools.js";
+import { getAgentSkillToolDeclarations, parseAgentSkillToolCalls, executeAgentSkillToolCall } from "./agent-skill-tools.js";
 import {
   buildDeviceContextInput,
   canUseParallelAndroidTools,
@@ -48,7 +49,7 @@ import {
   shouldRefreshThreadSummary,
 } from "./agent-context.js";
 import {
-  createAgentRoutePlan, createRouteResponseSchema, inferAgentRoute,
+  activateAgentSkillInRoutePlan, createAgentRoutePlan, createRouteResponseSchema, inferAgentRoute,
   isAgentRoutePlan, parseRouteClassification, ROUTE_CLASSIFIER_SCHEMA,
   type AgentRoutePlan,
 } from "./agent-routing.js";
@@ -306,6 +307,8 @@ export async function createOpenAIResponse(args: {
   outputBudgetOverride?: number;
   backgroundOverride?: boolean;
   routePlanOverride?: AgentRoutePlan;
+  /** Disable discovery for internal repair/utility calls. */
+  allowSkillTools?: boolean;
   conversationInput?: Array<Record<string, unknown>>;
   conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number; memoryCount?: number; readyAttachmentCount?: number };
 }): Promise<OpenAIResponse> {
@@ -437,6 +440,12 @@ export async function createOpenAIResponse(args: {
     : (background ? 12000 : 4096));
   const runToolIds = v2 && routePlan ? routePlan.toolIds : availableToolIds;
   const includeAndroidTools = args.allowAndroidTools !== false && runToolIds.length > 0;
+  const includeSkillTools = v2 && args.allowSkillTools !== false;
+  const toolDeclarations = [
+    ...(includeSkillTools ? getAgentSkillToolDeclarations() : []),
+    ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
+    ...(includeFileTools ? getAgentFileToolDeclarations() : []),
+  ];
   const modelForRoute = routePlan?.modelTier === "fast" ? serverConfig.openaiFastModelId
     : routePlan?.modelTier === "build" ? serverConfig.openaiBuildModelId : serverConfig.openaiModelId;
   const effectiveContextStats = args.conversationContextStats
@@ -457,14 +466,8 @@ export async function createOpenAIResponse(args: {
   const body: JsonObject = {
     model: args.modelOverride ?? (v2 ? modelForRoute : serverConfig.openaiModelId),
     instructions: v2 && routePlan ? buildAgentV2Instructions(routePlan) : buildSystemInstruction(args.clientContext, !v2),
-    tools: [
-      ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
-      ...(includeFileTools ? getAgentFileToolDeclarations() : []),
-    ].length > 0 ? [
-      ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
-      ...(includeFileTools ? getAgentFileToolDeclarations() : []),
-    ] : undefined,
-    tool_choice: includeAndroidTools || includeFileTools ? "auto" : "none",
+    tools: toolDeclarations.length > 0 ? toolDeclarations : undefined,
+    tool_choice: toolDeclarations.length > 0 ? "auto" : "none",
     parallel_tool_calls: v2 ? (includeFileTools ? false : includeAndroidTools && canUseParallelAndroidTools(runToolIds)) : true,
     reasoning: { effort: v2 && routePlan ? routePlan.reasoningEffort : background ? "medium" : "low" },
     ...(background ? { background: true } : {}),
@@ -476,7 +479,7 @@ export async function createOpenAIResponse(args: {
         name: "dexcalc_agent_response",
         strict: true,
         schema: v2 && routePlan
-          ? createRouteResponseSchema(AGENT_STRUCTURED_RESPONSE_SCHEMA as Record<string, any>, routePlan.route)
+          ? createRouteResponseSchema(AGENT_STRUCTURED_RESPONSE_SCHEMA as Record<string, any>, routePlan.route, routePlan.allowedBlockTypes)
           : AGENT_STRUCTURED_RESPONSE_SCHEMA,
       },
       verbosity: v2 && routePlan ? routePlan.verbosity : "medium",
@@ -766,7 +769,7 @@ async function createValidatedAssistantResponse(args: {
   agentPlan?: AgentRoutePlan | null;
 }): Promise<JsonObject> {
   const routeSchema = args.agentPlan
-    ? createRouteResponseSchema(AGENT_STRUCTURED_RESPONSE_SCHEMA as Record<string, any>, args.agentPlan.route)
+    ? createRouteResponseSchema(AGENT_STRUCTURED_RESPONSE_SCHEMA as Record<string, any>, args.agentPlan.route, args.agentPlan.allowedBlockTypes)
     : AGENT_STRUCTURED_RESPONSE_SCHEMA;
   const candidate = parseStructuredEnvelope(args.text);
   if (candidate) {
@@ -1324,6 +1327,108 @@ export async function processInteraction(args: {
   const fileToolCalls = serverConfig.agentV2Enabled
     ? parseAgentFileToolCalls(args.interaction)
     : [];
+  const skillToolCalls = serverConfig.agentV2Enabled
+    ? parseAgentSkillToolCalls(args.interaction)
+    : [];
+
+  // Specialist-skill search/load runs on the server, never on Android.
+  if (skillToolCalls.length > 0) {
+    if ((args.serverToolLoopCount ?? 0) >= 4) {
+      const assistant = buildSafePartialResponse("I reached the specialist-skill lookup limit for this response. Please narrow the request and try again.");
+      if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+      await saveInteractionState(args.db, args.runId, {
+        interactionId, pendingToolCalls: [], pendingApproval: null,
+        providerState: { ...storedProviderState, status: "completed", clientContext: safeClientContext, usageComponent },
+      });
+      await saveAssistantMessage(args.db, args.threadId, args.userId, args.runId, interactionId, assistant);
+      await updateRun(args.db, args.runId, { status: "completed", response: assistant, error: null, completed_at: new Date().toISOString() });
+      await insertEvent(args.db, args.runId, args.userId, "completed", { label: "Specialist-skill lookup limit reached", safeFallback: true });
+      return { status: "completed", toolRequests: [], approval: null, assistant, events: [{ type: "completed", label: "Specialist-skill lookup limit reached" }], interactionId };
+    }
+
+    let nextAgentPlan = agentPlan;
+    const functionResults: JsonObject[] = [];
+    const skillCallIds = new Set(skillToolCalls.map((call) => call.callId));
+
+    for (const call of skillToolCalls) {
+      let result = executeAgentSkillToolCall({
+        call,
+        availableToolIds: nextAgentPlan?.deviceAvailableToolIds ?? [],
+        availableContextIds: nextAgentPlan?.availableContextIds ?? [],
+      });
+
+      if (call.name === "agent_skill_load" && result.ok === true) {
+        const skillPayload = isRecord(result.skill) ? result.skill : {};
+        const skillId = typeof skillPayload.id === "string" ? skillPayload.id : "";
+        const skill = skillId ? getAgentSkillPackage(skillId) : undefined;
+        if (!nextAgentPlan || !skill) {
+          result = { ok: false, code: "SKILL_ACTIVATION_CONTEXT_MISSING", skillId: skillId || null, message: "No valid route plan exists for this run. Continue without enabling extra tools." };
+        } else {
+          nextAgentPlan = activateAgentSkillInRoutePlan(nextAgentPlan, skill, "on_demand_skill_load");
+          const permittedSkillTools = skill.allowedTools.filter((toolId) => nextAgentPlan!.toolIds.includes(toolId as AndroidToolId));
+          result = {
+            ...result,
+            activation: { active: true, skillId: skill.id, permittedTools: permittedSkillTools, permittedBlocks: skill.allowedBlocks },
+            notice: "This skill is now active for the run. Only listed permittedTools can be sent to Android; current validation and approvals remain in force.",
+          };
+          await insertEvent(args.db, args.runId, args.userId, "skill_activated", {
+            skillId: skill.id, version: skill.version, route: nextAgentPlan.route,
+            reason: "on_demand_skill_load", allowedTools: permittedSkillTools,
+            allowedBlocks: skill.allowedBlocks, tokenBudget: skill.tokenBudget,
+          });
+          await insertEvent(args.db, args.runId, args.userId, "skill_loaded", {
+            skillId: skill.id, route: nextAgentPlan.route, onDemand: true,
+          });
+        }
+      }
+
+      functionResults.push({ type: "function_call_output", call_id: call.callId, output: JSON.stringify(result) });
+      const { error: messageError } = await args.db.from("agent_messages").insert({
+        thread_id: args.threadId, user_id: args.userId, run_id: args.runId,
+        role: "tool", content: { toolCallId: call.callId, toolName: call.name, result },
+      });
+      if (messageError) throw new Error("AGENT_SKILL_TOOL_MESSAGE_SAVE_FAILED");
+      await insertEvent(args.db, args.runId, args.userId, "server_tool_completed", {
+        toolCallId: call.callId, toolName: call.name, ok: result.ok === true,
+        skillId: isRecord(result.skill) && typeof result.skill.id === "string" ? result.skill.id : null,
+      });
+    }
+
+    // If a model unexpectedly combines skill loading with a device action, do
+    // not execute the device action until it has seen the skill result.
+    for (const item of args.interaction.output ?? []) {
+      if (item.type !== "function_call" || typeof item.call_id !== "string" || skillCallIds.has(item.call_id)) continue;
+      functionResults.push({
+        type: "function_call_output", call_id: item.call_id,
+        output: JSON.stringify({
+          ok: false, code: "SKILL_LOOKUP_MUST_RUN_ALONE",
+          message: "The skill lookup was processed first. Retry this action after reviewing the skill result.",
+        }),
+      });
+    }
+
+    if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+    if (nextAgentPlan) {
+      await saveInteractionState(args.db, args.runId, {
+        interactionId, pendingToolCalls: [], pendingApproval: null,
+        providerState: { ...storedProviderState, agentPlan: nextAgentPlan, clientContext: safeClientContext },
+      });
+    }
+    const followUp = await createOpenAIResponse({
+      previousResponseId: interactionId,
+      functionResults,
+      clientContext: safeClientContext,
+      routePlanOverride: nextAgentPlan ?? undefined,
+      attachmentContextPresent: Number(storedContextStats.readyAttachmentCount ?? 0) > 0,
+      conversationContextStats: Object.keys(storedContextStats).length ? storedContextStats as {
+        estimatedTokens: number; recentMessageCount: number;
+        attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number;
+        memoryCount?: number; readyAttachmentCount?: number;
+      } : undefined,
+      usageContext: { db: args.db, runId: args.runId, userId: args.userId, component: "skill_tool" },
+    });
+    return processInteraction({ ...args, interaction: followUp, serverToolLoopCount: (args.serverToolLoopCount ?? 0) + 1 });
+  }
 
   if (fileToolCalls.length > 0) {
     const readyAttachmentCount = Number(storedContextStats.readyAttachmentCount ?? 0);

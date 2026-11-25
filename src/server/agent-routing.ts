@@ -3,7 +3,7 @@ import {
   getToolRiskClass,
   type AndroidToolId,
 } from "./agent-tool-catalog.js";
-import { resolveActiveAgentSkills } from "./agent-skill-manager.js";
+import { resolveActiveAgentSkills, type AgentSkillPackage } from "./agent-skill-manager.js";
 
 export type AgentRoute =
   | "chat" | "calc" | "plan" | "schedule"
@@ -17,6 +17,11 @@ export interface AgentRoutePlan {
   skillIds: string[];
   skillVersions?: Record<string, string>;
   skillActivationReasons?: Record<string, string>;
+  /** Device capabilities remain server-side and are never copied into model instructions. */
+  deviceAvailableToolIds?: AndroidToolId[];
+  /** Tools permitted by the original user request, including read-only tools. */
+  authorizedToolIds?: AndroidToolId[];
+  availableContextIds?: string[];
   toolIds: AndroidToolId[];
   allowedBlockTypes: string[];
   modelTier: AgentModelTier;
@@ -32,13 +37,13 @@ const VALID_ROUTES: readonly AgentRoute[] = [
 
 export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
   chat: ["paragraph", "heading", "list", "table", "code", "copy_card"],
-  calc: ["paragraph", "heading", "calculation_card", "metrics", "chart", "table", "interactive_calculator"],
-  plan: ["paragraph", "heading", "plan_preview", "checklist", "metrics"],
-  schedule: ["paragraph", "heading", "schedule_preview"],
+  calc: ["paragraph", "heading", "calculation_card", "metrics", "chart", "table", "interactive_calculator", "action_buttons"],
+  plan: ["paragraph", "heading", "plan_preview", "checklist", "metrics", "action_buttons"],
+  schedule: ["paragraph", "heading", "schedule_preview", "action_buttons"],
   document: ["paragraph", "heading", "document_summary", "table", "list"],
   visual: ["paragraph", "heading", "chart", "diagram", "table"],
   build: ["paragraph", "website", "download", "bundle"],
-  app: ["paragraph", "options"],
+  app: ["paragraph", "options", "action_buttons"],
 };
 
 const ROUTE_TOOLS: Record<AgentRoute, readonly AndroidToolId[]> = {
@@ -79,7 +84,7 @@ const ROUTE_EFFORT: Record<AgentRoute, AgentRoutePlan["reasoningEffort"]> = {
   document: "medium", visual: "low", build: "medium", app: "none",
 };
 
-function hasExplicitWriteIntent(message: string, toolId: AndroidToolId): boolean {
+export function hasExplicitWriteIntent(message: string, toolId: AndroidToolId): boolean {
   if (getToolRiskClass(toolId) === "READ_ONLY") return true;
   const text = message.toLowerCase();
   const patterns: Partial<Record<AndroidToolId, RegExp>> = {
@@ -161,6 +166,7 @@ export function createAgentRoutePlan(args: {
   const available = new Set(args.availableToolIds.filter(
     (id): id is AndroidToolId => (ANDROID_TOOL_IDS as readonly string[]).includes(id),
   ));
+  const availableContextIds = args.availableContextIds ?? [];
   const activations = resolveActiveAgentSkills({
     route: args.route,
     message,
@@ -180,10 +186,13 @@ export function createAgentRoutePlan(args: {
     skillIds,
     skillVersions: Object.fromEntries(activations.map(({ skill }) => [skill.id, skill.version])),
     skillActivationReasons: Object.fromEntries(activations.map(({ skill, reason }) => [skill.id, reason])),
+    deviceAvailableToolIds: [...available],
+    authorizedToolIds: [...available].filter((id) => hasExplicitWriteIntent(message, id)),
+    availableContextIds: [...availableContextIds],
     toolIds,
     allowedBlockTypes: [
       ...ROUTE_BLOCK_TYPES[args.route].filter((blockType) =>
-        blockType === "heading" || activations.length === 0
+        blockType === "heading" || blockType === "action_buttons" || activations.length === 0
           || activations.some(({ skill }) => skill.allowedBlocks.includes(blockType)),
       ),
       ...UNIVERSAL_BLOCKS,
@@ -192,6 +201,30 @@ export function createAgentRoutePlan(args: {
     reasoningEffort: ROUTE_EFFORT[args.route],
     maxOutputTokens: ROUTE_LIMITS[args.route],
     verbosity: args.route === "chat" || args.route === "app" ? "low" : "medium",
+  };
+}
+
+
+/** Adds one on-demand skill, intersecting tools with device capabilities and original user intent. */
+export function activateAgentSkillInRoutePlan(
+  plan: AgentRoutePlan,
+  skill: AgentSkillPackage,
+  reason = "on_demand_skill_load",
+): AgentRoutePlan {
+  const available = new Set(plan.deviceAvailableToolIds ?? []);
+  const authorized = new Set(plan.authorizedToolIds ?? []);
+  const skillTools = skill.allowedTools.filter((id): id is AndroidToolId =>
+    (ANDROID_TOOL_IDS as readonly string[]).includes(id)
+      && available.has(id as AndroidToolId)
+      && authorized.has(id as AndroidToolId),
+  );
+  return {
+    ...plan,
+    skillIds: [...new Set([...plan.skillIds, skill.id])],
+    skillVersions: { ...(plan.skillVersions ?? {}), [skill.id]: skill.version },
+    skillActivationReasons: { ...(plan.skillActivationReasons ?? {}), [skill.id]: reason },
+    toolIds: [...new Set([...plan.toolIds, ...skillTools])],
+    allowedBlockTypes: [...new Set([...plan.allowedBlockTypes, ...skill.allowedBlocks])],
   };
 }
 
@@ -204,6 +237,9 @@ export function isAgentRoutePlan(value: unknown): value is AgentRoutePlan {
       && !Array.isArray(candidate.skillVersions) && Object.values(candidate.skillVersions).every((value) => typeof value === "string")))
     && (candidate.skillActivationReasons === undefined || (typeof candidate.skillActivationReasons === "object" && candidate.skillActivationReasons !== null
       && !Array.isArray(candidate.skillActivationReasons) && Object.values(candidate.skillActivationReasons).every((value) => typeof value === "string")))
+    && (candidate.deviceAvailableToolIds === undefined || (Array.isArray(candidate.deviceAvailableToolIds) && candidate.deviceAvailableToolIds.every((id) => typeof id === "string" && (ANDROID_TOOL_IDS as readonly string[]).includes(id))))
+    && (candidate.authorizedToolIds === undefined || (Array.isArray(candidate.authorizedToolIds) && candidate.authorizedToolIds.every((id) => typeof id === "string" && (ANDROID_TOOL_IDS as readonly string[]).includes(id))))
+    && (candidate.availableContextIds === undefined || (Array.isArray(candidate.availableContextIds) && candidate.availableContextIds.every((id) => typeof id === "string")))
     && Array.isArray(candidate.toolIds) && candidate.toolIds.every(
       (id) => typeof id === "string" && (ANDROID_TOOL_IDS as readonly string[]).includes(id),
     )
@@ -229,11 +265,11 @@ export function parseRouteClassification(value: unknown): AgentRoute | null {
   return VALID_ROUTES.includes(route as AgentRoute) ? route as AgentRoute : null;
 }
 
-export function createRouteResponseSchema<T extends Record<string, any>>(baseSchema: T, route: AgentRoute): T {
+export function createRouteResponseSchema<T extends Record<string, any>>(baseSchema: T, route: AgentRoute, allowedBlockTypes?: readonly string[]): T {
   const schema = JSON.parse(JSON.stringify(baseSchema)) as T;
   const variants = (schema as any).properties?.blocks?.items?.anyOf;
   if (!Array.isArray(variants)) throw new Error("AGENT_RESPONSE_SCHEMA_BLOCK_UNION_MISSING");
-  const allowed = new Set([...ROUTE_BLOCK_TYPES[route], ...UNIVERSAL_BLOCKS]);
+  const allowed = new Set([...(allowedBlockTypes ?? ROUTE_BLOCK_TYPES[route]), ...UNIVERSAL_BLOCKS]);
   (schema as any).properties.blocks.items.anyOf = variants.filter((variant: any) => {
     const type = variant?.properties?.type?.enum;
     return Array.isArray(type) && typeof type[0] === "string" && allowed.has(type[0]);

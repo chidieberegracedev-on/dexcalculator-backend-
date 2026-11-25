@@ -65,6 +65,76 @@ export function collectAvailableSkillContextIds(args: {
   return [...result];
 }
 
+
+export interface AgentSkillSearchResult {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  routes: string[];
+  triggers: string[];
+  requiresTools: string[];
+  requiresContext: string[];
+  allowedBlocks: string[];
+}
+
+export interface AgentSkillAvailability {
+  skill: AgentSkillPackage | null;
+  missingTools: string[];
+  missingContext: string[];
+  ready: boolean;
+}
+
+/** Search is metadata-only. Full instructions are returned only after an exact load. */
+export function searchAgentSkills(query: string, limit = 3): AgentSkillSearchResult[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return [];
+  const terms = [...new Set(normalized.split(/[^a-z0-9_.-]+/).filter((term) => term.length > 1))];
+  if (!terms.length) return [];
+
+  const scored = AGENT_SKILL_PACKAGES.map((skill) => {
+    const fields = [skill.id, skill.name, skill.description, ...skill.routes, ...skill.triggers, ...skill.requiresTools]
+      .map((value) => value.toLowerCase());
+    let score = 0;
+    for (const term of terms) {
+      if (skill.id.toLowerCase() === term) score += 12;
+      if (skill.name.toLowerCase().includes(term)) score += 6;
+      if (skill.triggers.some((value) => value.toLowerCase().includes(term))) score += 5;
+      if (skill.routes.some((value) => value.toLowerCase() === term)) score += 4;
+      if (fields.some((value) => value.includes(term))) score += 1;
+    }
+    return { skill, score };
+  }).filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id))
+    .slice(0, Math.max(1, Math.min(5, Math.floor(limit))));
+
+  return scored.map(({ skill }) => ({
+    id: skill.id,
+    name: skill.name,
+    description: skill.description,
+    version: skill.version,
+    routes: [...skill.routes],
+    triggers: [...skill.triggers],
+    requiresTools: [...skill.requiresTools],
+    requiresContext: [...skill.requiresContext],
+    allowedBlocks: [...skill.allowedBlocks],
+  }));
+}
+
+export function getAgentSkillAvailability(args: {
+  skillId: string;
+  availableToolIds: readonly string[];
+  availableContextIds: readonly string[];
+}): AgentSkillAvailability {
+  const skill = getAgentSkillPackage(args.skillId);
+  if (!skill) return { skill: null, missingTools: [], missingContext: [], ready: false };
+  const availableTools = new Set(args.availableToolIds);
+  const availableContext = new Set(args.availableContextIds);
+  const missingTools = skill.requiresTools.filter((id) => !availableTools.has(id));
+  const missingContext = skill.requiresContext.filter((id) => !availableContext.has(id));
+  return { skill, missingTools, missingContext, ready: missingTools.length === 0 && missingContext.length === 0 };
+}
+
 export function getAgentSkillPackage(skillId: string): AgentSkillPackage | undefined {
   return AGENT_SKILL_PACKAGES.find((skill) => skill.id === skillId);
 }
