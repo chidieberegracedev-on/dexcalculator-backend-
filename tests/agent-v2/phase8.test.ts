@@ -25,7 +25,7 @@ test("Android renderer adapter canonicalizes alias families and calculator/actio
   assert.equal((blocks[1]?.interactiveCalculator as Record<string, unknown>).calculatorId, "COMPOUND");
   assert.equal(((blocks[1]?.interactiveCalculator as Record<string, unknown>).inputs as Array<Record<string, unknown>>)[0]?.key, "monthly");
   assert.equal((blocks[2]?.actions as Array<Record<string, unknown>>)[0]?.actionType, "open_plan");
-  assert.equal((blocks[3]?.images as Array<Record<string, unknown>>).length, 1);
+  assert.equal(((blocks[3]?.images as Record<string, unknown>).images as Array<Record<string, unknown>>).length, 1);
   assert.equal(ANDROID_RENDERER_CONTRACT_VERSION, "dexcalc.android.renderer.v1");
 });
 
