@@ -7,6 +7,7 @@ import {
   getOwnedRun,
   getRunEvents,
   getThreadMessages,
+  getThreadHistoryPage,
   handleAgentAuth,
   toAndroidRunStatus,
   toApprovalRequest,
@@ -32,8 +33,98 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   const rawRunId = req.query.runId;
   const runId = Array.isArray(rawRunId) ? rawRunId[0] : rawRunId;
+
+  // Thread re-entry uses this endpoint to reconcile the local cache with the
+  // canonical server history. Keep run polling on the existing ?runId= form.
   if (!validUuid(runId)) {
-    sendError(res, 400, "INVALID_RUN_ID", "A valid runId query parameter is required.");
+    const rawThreadId = req.query.threadId;
+    const threadId = Array.isArray(rawThreadId) ? rawThreadId[0] : rawThreadId;
+    if (!validUuid(threadId)) {
+      sendError(res, 400, "INVALID_STATUS_REQUEST", "Provide either a valid runId or threadId query parameter.");
+      return;
+    }
+
+    const rawLimit = req.query.limit;
+    const limitText = Array.isArray(rawLimit) ? rawLimit[0] : rawLimit;
+    const limit = limitText === undefined ? 50 : Number(limitText);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      sendError(res, 400, "INVALID_HISTORY_LIMIT", "limit must be an integer between 1 and 100.");
+      return;
+    }
+
+    const rawBeforeCreatedAt = req.query.beforeCreatedAt;
+    const beforeCreatedAt = Array.isArray(rawBeforeCreatedAt) ? rawBeforeCreatedAt[0] : rawBeforeCreatedAt;
+    const rawBeforeId = req.query.beforeId;
+    const beforeId = Array.isArray(rawBeforeId) ? rawBeforeId[0] : rawBeforeId;
+    if ((beforeCreatedAt === undefined) !== (beforeId === undefined)
+      || (beforeCreatedAt !== undefined && (typeof beforeCreatedAt !== "string"
+        || !Number.isFinite(Date.parse(beforeCreatedAt)) || !validUuid(beforeId)))) {
+      sendError(res, 400, "INVALID_HISTORY_CURSOR", "Provide both a valid beforeCreatedAt timestamp and beforeId UUID.");
+      return;
+    }
+
+    try {
+      const { data: thread, error: threadError } = await context.db.from("agent_threads")
+        .select("id,title,created_at,updated_at")
+        .eq("id", threadId)
+        .eq("user_id", context.user.id)
+        .maybeSingle();
+      if (threadError) throw new Error("THREAD_HISTORY_LOOKUP_FAILED");
+      if (!thread) {
+        sendError(res, 404, "THREAD_NOT_FOUND", "The requested conversation was not found.");
+        return;
+      }
+
+      const page = await getThreadHistoryPage(
+        context.db,
+        threadId,
+        context.user.id,
+        {
+          limit,
+          before: beforeCreatedAt && beforeId
+            ? { createdAt: new Date(beforeCreatedAt).toISOString(), id: beforeId }
+            : null,
+        },
+      );
+
+      let activeRuns: Array<Record<string, unknown>> = [];
+      if (!beforeCreatedAt) {
+        const { data: runs, error: runsError } = await context.db.from("agent_runs")
+          .select("id,status,started_at,updated_at")
+          .eq("thread_id", threadId)
+          .eq("user_id", context.user.id)
+          .in("status", ["planning", "running", "awaiting_tool", "awaiting_approval"])
+          .order("updated_at", { ascending: false })
+          .limit(5);
+        if (runsError) throw new Error("THREAD_ACTIVE_RUNS_LOOKUP_FAILED");
+        activeRuns = (runs ?? []).map((run) => ({
+          runId: String(run.id),
+          status: String(run.status),
+          startedAt: run.started_at,
+          updatedAt: run.updated_at,
+        }));
+      }
+
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({
+        ok: true,
+        mode: "thread_history",
+        thread: {
+          id: String(thread.id),
+          title: typeof thread.title === "string" ? thread.title : "Conversation",
+          createdAt: thread.created_at,
+          updatedAt: thread.updated_at,
+        },
+        threadId,
+        messages: page.messages,
+        hasMore: page.hasMore,
+        nextCursor: page.nextCursor,
+        activeRuns,
+        serverTime: new Date().toISOString(),
+      });
+    } catch {
+      sendError(res, 502, "THREAD_HISTORY_FAILED", "DexCalc could not refresh this conversation. Your local messages have been kept.");
+    }
     return;
   }
 
