@@ -261,7 +261,7 @@ export async function completeLibraryUpload(
   if (downloadError || !file) throw new Error("UPLOAD_HASH_VERIFY_FAILED");
   const bytes = Buffer.from(await file.arrayBuffer());
   if (bytes.byteLength !== Number(row.size_bytes)) throw new Error("UPLOAD_SIZE_MISMATCH");
-  const digest = createHash("sha256").update(bytes).digest("hex");
+  const digest = createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
   if (args.sha256 && args.sha256 !== digest) throw new Error("UPLOAD_HASH_MISMATCH");
 
   const { data: duplicate, error: duplicateError } = await tables.from("uploads")

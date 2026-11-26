@@ -154,10 +154,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
     const originalContent = originalUser.content;
     message = typeof originalContent.text === "string" ? originalContent.text : "";
-    const originalAttachments = Array.isArray(originalContent.attachments) ? originalContent.attachments : [];
-    rawAttachmentIds = originalAttachments.map((item) =>
+    const originalAttachments: unknown[] = Array.isArray(originalContent.attachments)
+      ? originalContent.attachments : [];
+    rawAttachmentIds = originalAttachments.map((item: unknown) =>
       isRecord(item) && typeof item.id === "string" ? item.id : null,
-    ).filter((id): id is string => id !== null);
+    ).filter((id: string | null): id is string => id !== null);
     regenerationParentMessageId = String(previousAssistant.id);
     threadIdInputOverride = String(previousAssistant.thread_id);
   }
