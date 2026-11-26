@@ -3983,6 +3983,13 @@
               },
               "downloadExpiresInSeconds": {
                 "type": "integer"
+              },
+              "encoding": {
+                "type": "string",
+                "enum": [
+                  "utf8",
+                  "base64"
+                ]
               }
             },
             "required": [
@@ -3998,7 +4005,8 @@
               "artifactId",
               "downloadUrl",
               "byteSize",
-              "downloadExpiresInSeconds"
+              "downloadExpiresInSeconds",
+              "encoding"
             ],
             "additionalProperties": false
           },
