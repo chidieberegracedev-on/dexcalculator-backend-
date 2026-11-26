@@ -1013,6 +1013,66 @@ export async function getThreadHistoryPage(
   };
 }
 
+
+export interface AgentThreadListCursor {
+  updatedAt: string;
+  id: string;
+}
+
+export async function getAgentThreadListPage(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  userId: string,
+  options: {
+    limit?: number;
+    before?: AgentThreadListCursor | null;
+  } = {},
+): Promise<{
+  threads: Array<{ id: string; title: string; createdAt: string; updatedAt: string }>;
+  hasMore: boolean;
+  nextCursor: AgentThreadListCursor | null;
+}> {
+  const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
+  let query = db.from("agent_threads")
+    .select("id,title,created_at,updated_at")
+    .eq("user_id", userId)
+    .eq("incognito", false);
+
+  if (options.before) {
+    const timestamp = new Date(options.before.updatedAt);
+    if (!Number.isFinite(timestamp.getTime()) || !validUuid(options.before.id)) {
+      throw new Error("THREAD_LIST_CURSOR_INVALID");
+    }
+    const normalizedTimestamp = timestamp.toISOString();
+    query = query.or(
+      `updated_at.lt.${normalizedTimestamp},and(updated_at.eq.${normalizedTimestamp},id.lt.${options.before.id})`,
+    );
+  }
+
+  const { data, error } = await query
+    .order("updated_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit + 1);
+  if (error) throw new Error(`THREAD_LIST_READ_FAILED: ${error.message}`);
+
+  const fetched = data ?? [];
+  const hasMore = fetched.length > limit;
+  const page = fetched.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    threads: page.map((thread) => ({
+      id: String(thread.id),
+      title: typeof thread.title === "string" && thread.title.trim() ? thread.title : "Conversation",
+      createdAt: String(thread.created_at),
+      updatedAt: String(thread.updated_at),
+    })),
+    hasMore,
+    nextCursor: hasMore && last ? {
+      updatedAt: new Date(String(last.updated_at)).toISOString(),
+      id: String(last.id),
+    } : null,
+  };
+}
+
 async function updateRun(
   db: ReturnType<typeof createSupabaseAdminClient>,
   runId: string,
