@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getThreadMessages } from "../../src/server/agent-runtime.js";
+import { getAgentThreadListPage, getThreadMessages, generateAgentThreadTitle } from "../../src/server/agent-runtime.js";
 
 type Row = {
   id: string;
@@ -159,4 +159,78 @@ test("thread history page returns the newest messages chronologically and a stab
   assert.deepEqual(olderPage.messages.map((item) => item.content), ["Question one"]);
   assert.equal(olderPage.hasMore, false);
   assert.equal(olderPage.nextCursor, null);
+});
+
+test("thread titles are derived from the first message and normalized safely", () => {
+  assert.equal(generateAgentThreadTitle("  Build   me a portfolio website  "), "Build me a portfolio website");
+  assert.equal(generateAgentThreadTitle(""), "New conversation");
+  const title = generateAgentThreadTitle("Create a three-page PDF guide about saving money for my dream house and a long-term budget");
+  assert.ok(title.length <= 64);
+  assert.ok(!title.endsWith(" "));
+});
+
+test("account thread list is owner-scoped, excludes incognito threads and paginates newest activity first", async () => {
+  const rows = [
+    { id: "00000000-0000-4000-8000-000000000003", title: "Third", created_at: "2026-11-26T09:00:00.000Z", updated_at: "2026-11-26T10:03:00.000Z" },
+    { id: "ffffffff-ffff-4fff-8fff-ffffffffffff", title: "First", created_at: "2026-11-26T08:00:00.000Z", updated_at: "2026-11-26T10:01:00.000Z" },
+    { id: "00000000-0000-4000-8000-000000000001", title: "Second", created_at: "2026-11-26T08:30:00.000Z", updated_at: "2026-11-26T10:02:00.000Z" },
+  ];
+  const filters: Array<[string, unknown]> = [];
+  const orders: Array<{ column: string; ascending: boolean }> = [];
+  let cursorFilter: string | null = null;
+  const db = {
+    from() {
+      return {
+        select() { return this; },
+        eq(column: string, value: unknown) { filters.push([column, value]); return this; },
+        or(filter: string) { cursorFilter = filter; return this; },
+        order(column: string, options: { ascending: boolean }) {
+          orders.push({ column, ascending: options.ascending });
+          return this;
+        },
+        async limit(take: number) {
+          let eligible = [...rows];
+          if (cursorFilter) {
+            const match = cursorFilter.match(/updated_at\.lt\.([^,]+),and\(updated_at\.eq\.([^,]+),id\.lt\.([^)]+)\)/);
+            assert.ok(match);
+            eligible = eligible.filter((row) => row.updated_at < match[1]!
+              || (row.updated_at === match[2] && row.id < match[3]!));
+          }
+          eligible.sort((left, right) => {
+            for (const order of orders) {
+              const a = String(left[order.column as keyof typeof left] ?? "");
+              const b = String(right[order.column as keyof typeof right] ?? "");
+              const comparison = a.localeCompare(b);
+              if (comparison !== 0) return order.ascending ? comparison : -comparison;
+            }
+            return 0;
+          });
+          return { data: eligible.slice(0, take), error: null };
+        },
+      };
+    },
+  } as never;
+
+  const first = await getAgentThreadListPage(db, "account-user", { limit: 2 });
+  assert.deepEqual(filters, [["user_id", "account-user"], ["incognito", false]]);
+  assert.deepEqual(orders, [
+    { column: "updated_at", ascending: false },
+    { column: "id", ascending: false },
+  ]);
+  assert.deepEqual(first.threads.map((thread) => thread.title), ["Third", "Second"]);
+  assert.equal(first.hasMore, true);
+  assert.deepEqual(first.nextCursor, {
+    updatedAt: "2026-11-26T10:02:00.000Z",
+    id: "00000000-0000-4000-8000-000000000001",
+  });
+
+  orders.length = 0;
+  const older = await getAgentThreadListPage(db, "account-user", {
+    limit: 2,
+    before: first.nextCursor,
+  });
+  assert.match(String(cursorFilter), /updated_at\.lt\.2026-11-26T10:02:00\.000Z/);
+  assert.deepEqual(older.threads.map((thread) => thread.title), ["First"]);
+  assert.equal(older.hasMore, false);
+  assert.equal(older.nextCursor, null);
 });
