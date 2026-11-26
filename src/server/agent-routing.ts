@@ -53,7 +53,7 @@ export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
 };
 
 const ROUTE_LIMITS: Record<AgentRoute, number> = {
-  chat: 1200, calc: 1500, plan: 2500, schedule: 1500,
+  chat: 2500, calc: 2500, plan: 3500, schedule: 1500,
   document: 3000, visual: 2500, build: 12000, app: 800,
 };
 const ROUTE_TIER: Record<AgentRoute, AgentModelTier> = {
@@ -61,7 +61,7 @@ const ROUTE_TIER: Record<AgentRoute, AgentModelTier> = {
   document: "main", visual: "fast", build: "build", app: "fast",
 };
 const ROUTE_EFFORT: Record<AgentRoute, AgentRoutePlan["reasoningEffort"]> = {
-  chat: "none", calc: "low", plan: "medium", schedule: "low",
+  chat: "low", calc: "low", plan: "medium", schedule: "low",
   document: "medium", visual: "low", build: "medium", app: "none",
 };
 
