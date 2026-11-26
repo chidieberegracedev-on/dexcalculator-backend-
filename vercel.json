@@ -3,5 +3,10 @@
   "regions": [
     "dub1"
   ],
-  "outputDirectory": "public"
+  "outputDirectory": "public",
+  "functions": {
+    "api/v1/agent/status.ts": {
+      "maxDuration": 60
+    }
+  }
 }
