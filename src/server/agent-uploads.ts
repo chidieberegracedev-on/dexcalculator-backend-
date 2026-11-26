@@ -44,15 +44,14 @@ function dbTables(db: SupabaseClient): any {
 
 export function cleanLibraryFilename(value: string): string {
   const cleaned = value
-    .replace(/[\\/\\\\]/g, "_")
-    .replace(/[\\u0000-\\u001f\\u007f]/g, "")
-    .replace(/[^\\p{L}\\p{N}._() -]/gu, "_")
+    .replace(/[\/\\]/g, "_")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/[^\p{L}\p{N}._() -]/gu, "_")
     .trim()
-    .replace(/^\\.+/, "")
+    .replace(/^\.+/, "")
     .slice(0, 180);
   return cleaned || "upload";
 }
-
 export function isAllowedLibraryMime(mime: string): boolean {
   return ALLOWED_MIME_TYPES.has(mime.trim().toLowerCase());
 }

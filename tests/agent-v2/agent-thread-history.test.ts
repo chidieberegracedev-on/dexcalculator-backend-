@@ -43,6 +43,7 @@ test("thread history is ordered by created_at, with id only as a tie-breaker", a
   const query = {
     select() { return this; },
     eq() { return this; },
+    in() { return { data: [], error: null }; },
     order(column: string, options: { ascending: boolean }) {
       orderCalls.push({ column, ascending: options.ascending });
       return this;
@@ -108,6 +109,7 @@ test("thread history page returns the newest messages chronologically and a stab
   const query = {
     select() { return this; },
     eq() { return this; },
+    in() { return { data: [], error: null }; },
     or(filter: string) { cursorFilter = filter; return this; },
     order(column: string, options: { ascending: boolean }) {
       orderCalls.push({ column, ascending: options.ascending });
