@@ -937,6 +937,82 @@ export async function getThreadMessages(
     });
 }
 
+
+export interface AgentThreadHistoryCursor {
+  createdAt: string;
+  id: string;
+}
+
+export async function getThreadHistoryPage(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  threadId: string,
+  userId: string,
+  options: {
+    limit?: number;
+    before?: AgentThreadHistoryCursor | null;
+  } = {},
+): Promise<{
+  messages: JsonObject[];
+  hasMore: boolean;
+  nextCursor: AgentThreadHistoryCursor | null;
+}> {
+  const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
+  let query = db.from("agent_messages")
+    .select("id,run_id,client_message_id,role,content,created_at")
+    .eq("thread_id", threadId)
+    .eq("user_id", userId);
+
+  if (options.before) {
+    const timestamp = new Date(options.before.createdAt);
+    if (!Number.isFinite(timestamp.getTime()) || !validUuid(options.before.id)) {
+      throw new Error("THREAD_HISTORY_CURSOR_INVALID");
+    }
+    const normalizedTimestamp = timestamp.toISOString();
+    query = query.or(
+      `created_at.lt.${normalizedTimestamp},and(created_at.eq.${normalizedTimestamp},id.lt.${options.before.id})`,
+    );
+  }
+
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit + 1);
+  if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
+
+  const descendingRows = data ?? [];
+  const hasMore = descendingRows.length > limit;
+  const pageRows = descendingRows.slice(0, limit);
+  const oldest = pageRows.at(-1);
+  const messages = pageRows.reverse().map((row) => {
+    const rowContent = isRecord(row.content) ? row.content : {};
+    const structured = row.role === "assistant" && Array.isArray(rowContent.blocks) ? rowContent : null;
+    const messageText = typeof rowContent.text === "string" ? rowContent.text
+      : typeof rowContent.summaryText === "string" ? rowContent.summaryText
+      : typeof rowContent.message === "string" ? rowContent.message
+      : row.role === "assistant" && Array.isArray(rowContent.blocks)
+        ? rowContent.blocks.filter(isRecord).map((block) => typeof block.text === "string"
+          ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\\n")
+        : JSON.stringify(row.content ?? {});
+    return {
+      id: String(row.id),
+      clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
+      runId: typeof row.run_id === "string" ? row.run_id : null,
+      role: row.role,
+      content: structured ? "" : messageText,
+      createdAt: Date.parse(String(row.created_at)) || Date.now(),
+      structuredResponse: structured,
+    };
+  });
+
+  return {
+    messages,
+    hasMore,
+    nextCursor: hasMore && oldest
+      ? { createdAt: new Date(String(oldest.created_at)).toISOString(), id: String(oldest.id) }
+      : null,
+  };
+}
+
 async function updateRun(
   db: ReturnType<typeof createSupabaseAdminClient>,
   runId: string,
