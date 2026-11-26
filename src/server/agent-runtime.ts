@@ -2455,6 +2455,7 @@ export async function processNextAgentBuildStep(args: {
   // Only clean up the file staged by this attempt. Earlier completed files
   // are durable and are still referenced by completedPaths in buildJob. 
   let stagedPaths: string[] = [];
+  let buildStateCommitted = false;
   try {
     const generated = await readAgentBuildFileStream({
       model: serverConfig.openaiBuildModelId,
@@ -2505,6 +2506,7 @@ export async function processNextAgentBuildStep(args: {
         buildJob: nextJob,
       },
     });
+    buildStateCommitted = true;
     await insertEvent(args.db, args.runId, args.userId, "build_file_completed", {
       label: `Created ${file.path}`,
       path: file.path,
@@ -2538,16 +2540,18 @@ export async function processNextAgentBuildStep(args: {
       });
     }
   } catch (error) {
-    try {
-      await discardStagedAgentBuildFiles({
-        db: args.db,
-        userId: args.userId,
-        threadId: args.threadId,
-        runId: args.runId,
-        paths: stagedPaths,
-      });
-    } catch {
-      // Cleanup is best-effort when an individual file build fails.
+    if (!buildStateCommitted) {
+      try {
+        await discardStagedAgentBuildFiles({
+          db: args.db,
+          userId: args.userId,
+          threadId: args.threadId,
+          runId: args.runId,
+          paths: stagedPaths,
+        });
+      } catch {
+        // Cleanup is best-effort when an individual file build fails.
+      }
     }
     throw error;
   }
