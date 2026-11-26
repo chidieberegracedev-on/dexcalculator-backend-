@@ -3883,10 +3883,6 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               },
               "downloadExpiresInSeconds": {
                 "type": "integer"
-              },
-              "encoding": {
-                "type": "string",
-                "enum": ["utf8", "base64"]
               }
             },
             "required": [
@@ -3905,8 +3901,7 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "downloadUrl",
               "fileCount",
               "byteSize",
-              "downloadExpiresInSeconds",
-              "encoding"
+              "downloadExpiresInSeconds"
             ],
             "additionalProperties": false
           },
@@ -3989,6 +3984,10 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               },
               "downloadExpiresInSeconds": {
                 "type": "integer"
+              },
+              "encoding": {
+                "type": "string",
+                "enum": ["utf8", "base64"]
               }
             },
             "required": [
@@ -4004,7 +4003,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "artifactId",
               "downloadUrl",
               "byteSize",
-              "downloadExpiresInSeconds"
+              "downloadExpiresInSeconds",
+              "encoding"
             ],
             "additionalProperties": false
           },
