@@ -6,6 +6,7 @@ import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "../../src/server/agent-respons
 
 type SchemaNode = {
   type?: string;
+  description?: string;
   properties?: Record<string, SchemaNode>;
   required?: string[];
   additionalProperties?: boolean;
@@ -59,4 +60,13 @@ test("runtime response schema matches the documented v1 JSON contract", () => {
     ),
   );
   assert.deepEqual(AGENT_STRUCTURED_RESPONSE_SCHEMA, documentedSchema);
+});
+
+
+test("summaryText is documented as a one-line notification and preview fallback", () => {
+  const summaryText = (AGENT_STRUCTURED_RESPONSE_SCHEMA as unknown as SchemaNode).properties?.summaryText;
+  assert.equal(
+    summaryText?.description,
+    "One-line plain-text fallback for notifications and previews only. It must not shorten, replace, or repeat the full conversational answer in blocks.",
+  );
 });
