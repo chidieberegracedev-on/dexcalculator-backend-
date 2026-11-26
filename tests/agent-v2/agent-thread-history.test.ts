@@ -114,7 +114,14 @@ test("thread history page returns the newest messages chronologically and a stab
       return this;
     },
     async limit(take: number) {
-      const sorted = [...rows].sort((left, right) => {
+      let eligible = [...rows];
+      if (cursorFilter) {
+        const match = cursorFilter.match(/created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)/);
+        assert.ok(match);
+        eligible = eligible.filter((row) => row.created_at < match[1]!
+          || (row.created_at === match[2] && row.id < match[3]!));
+      }
+      const sorted = eligible.sort((left, right) => {
         for (const order of orderCalls) {
           const a = String(left[order.column as keyof Row] ?? "");
           const b = String(right[order.column as keyof Row] ?? "");
