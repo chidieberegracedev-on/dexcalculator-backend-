@@ -2186,7 +2186,7 @@ async function readAgentBuildFileStream(args: {
   const httpResponse = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: openAIHeaders(),
-    signal: AbortSignal.timeout(55_000),
+    signal: AbortSignal.timeout(45_000),
     body: JSON.stringify({
       model: args.model,
       instructions: [
