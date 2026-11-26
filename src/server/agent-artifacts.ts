@@ -556,6 +556,7 @@ export async function materializeAgentResponseArtifacts(args: {
             description: typeof raw.description === "string" ? raw.description : "",
             fileName: String(raw.name ?? "download.txt"),
             contentType: String(raw.mime ?? "text/plain"),
+            encoding: raw.encoding === "base64" ? "base64" : "utf8",
             content: raw.content,
           },
         });
