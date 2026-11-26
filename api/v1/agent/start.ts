@@ -114,10 +114,62 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   const context = await handleAgentAuth(req, res);
   if (!context) return;
+  const body = getBody(req);
+
+  // Message actions share this existing route to stay within the Vercel Hobby
+  // 12-function deployment cap. Copy, share and TTS remain Android-only.
+  if (body.action === "feedback") {
+    if (!validUuid(body.messageId)) {
+      sendError(res, 400, "MESSAGE_ID_INVALID", "A valid assistant messageId is required.");
+      return;
+    }
+    const rating = body.rating;
+    const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : null;
+    if (rating !== "up" && rating !== "down" && rating !== null) {
+      sendError(res, 400, "FEEDBACK_RATING_INVALID", "rating must be up, down or null.");
+      return;
+    }
+    const messageDb = context.db as any;
+    const { data: assistant, error: messageError } = await messageDb.from("agent_messages")
+      .select("id,role,is_hidden").eq("id", body.messageId)
+      .eq("user_id", context.user.id).maybeSingle();
+    if (messageError) {
+      sendError(res, 502, "FEEDBACK_MESSAGE_LOOKUP_FAILED", "DexCalc could not verify this response.");
+      return;
+    }
+    if (!assistant || assistant.role !== "assistant" || assistant.is_hidden === true) {
+      sendError(res, 404, "MESSAGE_NOT_FOUND", "This response is no longer available.");
+      return;
+    }
+    if (rating === null) {
+      const { error } = await messageDb.from("agent_message_feedback").delete()
+        .eq("message_id", body.messageId).eq("user_id", context.user.id);
+      if (error) {
+        sendError(res, 502, "FEEDBACK_CLEAR_FAILED", "DexCalc could not clear this feedback.");
+        return;
+      }
+    } else {
+      const { error } = await messageDb.from("agent_message_feedback").upsert({
+        message_id: body.messageId, user_id: context.user.id, rating, reason,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "message_id,user_id" });
+      if (error) {
+        sendError(res, 502, "FEEDBACK_SAVE_FAILED", "DexCalc could not save this feedback.");
+        return;
+      }
+    }
+    res.setHeader("Cache-Control", "private, no-store");
+    res.status(200).json({ ok: true, messageId: body.messageId, rating });
+    return;
+  }
+
+  if (body.action === "regenerate" && body.regenerateMessageId === undefined) {
+    body.regenerateMessageId = body.messageId;
+  }
+
   const agentV2Enabled = isAgentV2EnabledForUser(context.user.id);
   if (!requireOpenAIConfig(res)) return;
 
-  const body = getBody(req);
   const rawMessage = typeof body.prompt === "string" ? body.prompt : body.message;
   let message = typeof rawMessage === "string" ? rawMessage.trim() : "";
   let rawAttachmentIds: unknown = body.attachmentIds === undefined ? [] : body.attachmentIds;

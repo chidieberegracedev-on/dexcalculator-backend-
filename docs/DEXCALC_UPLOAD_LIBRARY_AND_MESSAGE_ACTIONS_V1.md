@@ -4,6 +4,8 @@ This contract extends the existing Agent API. It does not replace the current ch
 
 Base URL: https://dexcalculator-backend.vercel.app/api/v1
 
+The Vercel Hobby plan has a hard limit of twelve Serverless Functions per deployment. To preserve the existing plan and the existing route count, the new library operations are multiplexed through the existing /agent/status function using the resource query parameter. Feedback and regeneration are multiplexed through the existing /agent/start function using the action field. Android must use the exact paths and request bodies in this contract; do not call standalone /uploads or /messages paths.
+
 All routes require the authenticated Supabase access token in the Authorization: Bearer header. Never send a Supabase secret key, OpenAI key, storage path, signed URL, or raw file bytes in a chat request.
 
 ## 1. Upload flow
@@ -12,9 +14,9 @@ The handoff suggests multipart upload through the backend. The implementation de
 
 ### 1.1 Reserve an upload
 
-POST /uploads
+POST /agent/status?resource=uploads
 
-Request JSON:
+Request JSON (POST /agent/status?resource=uploads):
     {
       "name": "monthly-budget.pdf",
       "mime": "application/pdf",
@@ -49,9 +51,9 @@ For a new upload, PUT bytes directly to uploadUrl using the exact method and hea
 
 ### 1.2 Verify and finalize
 
-POST /uploads/complete
+POST /agent/status?resource=upload-complete
 
-Request:
+Request (POST /agent/status?resource=upload-complete):
     { "uploadId": "3f8a1b7a-1e19-4c5d-8a25-2f6e9c74e520", "sha256": "optional-64-char-hex" }
 
 Response:
@@ -75,7 +77,7 @@ The backend reads the stored object, checks size and MIME metadata, calculates S
 
 ## 2. Library
 
-GET /uploads?kind=all&q=budget&cursor=<opaque-cursor>&limit=50
+GET /agent/status?resource=uploads&kind=all&q=budget&cursor=<opaque-cursor>&limit=50
 
 - kind: all, photo or file (default all).
 - q: optional filename search.
@@ -102,13 +104,13 @@ Response:
 
 Newest items are first. Preview and thumbnail URLs last 15 minutes. thumbUrl can be null; show a file tile or resolve the item again instead of a broken image.
 
-GET /uploads/{uploadId}
+GET /agent/status?resource=upload&uploadId={uploadId}
 
-Returns {ok:true, upload:{uploadId,kind,name,mime,sizeBytes,sha256,createdAt,status,url,thumbUrl,urlExpiresInSeconds:900}}. The url is short-lived and must not be stored in chat history.
+Returns {ok:true, upload:{uploadId,kind,name,mime,sizeBytes,sha256,createdAt,status,url,thumbUrl,urlExpiresInSeconds:900}}. Call GET /agent/status?resource=upload&uploadId={uploadId}. The url is short-lived and must not be stored in chat history.
 
-DELETE /uploads/{uploadId}
+DELETE /agent/status?resource=upload&uploadId={uploadId}
 
-Returns {ok:true,uploadId,deleted:true}. This soft-deletes the library entry; it does not remove copies already attached to existing conversations.
+Returns {ok:true,uploadId,deleted:true}. Call DELETE /agent/status?resource=upload&uploadId={uploadId}. This soft-deletes the library entry; it does not remove copies already attached to existing conversations.
 
 ## 3. Send attachments
 
@@ -130,19 +132,20 @@ Successful start responses include the structuredResponse plus a stable top-leve
 
 ## 4. Feedback and regenerate
 
-POST /messages/{messageId}/feedback
+POST /agent/start
 
-Good: { "rating": "up" }
-Bad: { "rating": "down", "reason": "It missed an important detail." }
-Clear: { "rating": null }
+Use POST /agent/start with action=feedback in the JSON body:
+    { "action": "feedback", "messageId": "<assistant-message-uuid>", "rating": "up" }
+    { "action": "feedback", "messageId": "<assistant-message-uuid>", "rating": "down", "reason": "It missed an important detail." }
+    { "action": "feedback", "messageId": "<assistant-message-uuid>", "rating": null }
 
 Response: { "ok": true, "messageId": "<assistant-message-uuid>", "rating": "up" }
 
 One row is stored per user/message. Up replaces down, down replaces up, and null clears. The history DTO returns feedback as up, down or null and feedbackReason if present.
 
-POST /messages/{messageId}/regenerate
+POST /agent/start
 
-Optional body: { "clientContext": {} }
+Request body: { "action": "regenerate", "messageId": "<assistant-message-uuid>" }
 
 This uses the existing run envelope and returns runId/status/structuredResponse and the replacement messageId when ready. For background work, wait for the completed event, which carries messageId. The server recovers the original user prompt and attachment references, creates a hidden internal regeneration request, links the replacement to the old message, and hides the old visible version only after the new answer is saved. The previous version is retained.
 
@@ -173,6 +176,8 @@ Important error codes:
 - 400 FEEDBACK_RATING_INVALID: rating is not up, down or null.
 - 409 IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST: clientMessageId was reused for a different submission.
 - 502 UPLOAD_COMPLETE_SAVE_FAILED: verified upload could not be finalized.
+
+The new library actions are query-multiplexed under GET/POST/DELETE /agent/status; feedback uses POST /agent/start with action=feedback; regeneration uses POST /agent/start with action=regenerate. The API deliberately does not expose additional serverless route files on this Vercel Hobby deployment.
 
 All errors use the existing envelope: {ok:false,error:{code,message}}. Show the plain-language message and offer Retry where appropriate. Never show storage paths, signed tokens or raw Supabase errors.
 

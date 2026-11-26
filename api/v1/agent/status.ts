@@ -1,5 +1,13 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
+import {
+  createLibraryUpload,
+  completeLibraryUpload,
+  getLibraryUpload,
+  listLibraryUploads,
+  normalizeUploadHash,
+  softDeleteLibraryUpload,
+} from "../../../src/server/agent-uploads.js";
 import { randomUUID } from "node:crypto";
 import {
   getOpenAIResponse,
@@ -20,19 +28,162 @@ import {
   claimAgentRunProcessing,
   releaseAgentRunProcessing,
   failRunSafely,
+  getBody,
   sendError,
   validUuid,
 } from "../../../src/server/agent-runtime.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
-  if (req.method !== "GET") {
-    res.setHeader("Allow", "GET");
-    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET.");
+  if (!["GET", "POST", "DELETE"].includes(req.method ?? "")) {
+    res.setHeader("Allow", "GET, POST, DELETE");
+    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET, POST or DELETE.");
     return;
   }
 
   const context = await handleAgentAuth(req, res);
   if (!context) return;
+
+  // The Hobby deployment permits twelve Serverless Functions. Keep the
+  // account upload-library handlers multiplexed through this existing route
+  // rather than adding extra function files.
+  const rawResource = req.query.resource;
+  const resource = Array.isArray(rawResource) ? rawResource[0] : rawResource;
+  const rawUploadId = req.query.uploadId;
+  const uploadId = Array.isArray(rawUploadId) ? rawUploadId[0] : rawUploadId;
+
+  if (resource === "uploads") {
+    if (req.method === "GET") {
+      try {
+        const rawLimit = req.query.limit;
+        const limitText = Array.isArray(rawLimit) ? rawLimit[0] : rawLimit;
+        const limit = limitText === undefined ? 50 : Number(limitText);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+          sendError(res, 400, "UPLOAD_LIMIT_INVALID", "limit must be between 1 and 100.");
+          return;
+        }
+        const rawKind = req.query.kind;
+        const rawQuery = req.query.q;
+        const rawCursor = req.query.cursor;
+        const result = await listLibraryUploads(context.db, {
+          userId: context.user.id,
+          kind: Array.isArray(rawKind) ? rawKind[0] : rawKind,
+          query: Array.isArray(rawQuery) ? rawQuery[0] : rawQuery,
+          cursor: Array.isArray(rawCursor) ? rawCursor[0] : rawCursor,
+          limit,
+        });
+        res.setHeader("Cache-Control", "private, no-store");
+        res.status(200).json({ ok: true, ...result });
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "UPLOAD_LIBRARY_READ_FAILED";
+        sendError(res, code === "UPLOAD_CURSOR_INVALID" || code === "UPLOAD_KIND_INVALID" ? 400 : 502,
+          code, "DexCalc could not load your upload library. Please retry.");
+      }
+      return;
+    }
+    if (req.method === "POST") {
+      const body = getBody(req);
+      if (typeof body.name !== "string" || typeof body.mime !== "string"
+        || typeof body.sizeBytes !== "number"
+        || (body.sha256 !== undefined && body.sha256 !== null && !normalizeUploadHash(body.sha256))) {
+        sendError(res, 400, "UPLOAD_METADATA_INVALID", "Provide a file name, MIME type and byte size. SHA-256 is optional.");
+        return;
+      }
+      try {
+        const result = await createLibraryUpload(context.db, {
+          userId: context.user.id,
+          name: body.name,
+          mime: body.mime,
+          sizeBytes: body.sizeBytes,
+          sha256: normalizeUploadHash(body.sha256),
+        });
+        res.setHeader("Cache-Control", "private, no-store");
+        res.status(result.deduplicated ? 200 : 201).json({ ok: true, ...result });
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "UPLOAD_CREATE_FAILED";
+        const status = code === "UPLOAD_TYPE_NOT_ALLOWED" || code === "UPLOAD_SIZE_INVALID" ? 400
+          : code === "UPLOAD_QUOTA_EXCEEDED" ? 429 : 502;
+        sendError(res, status, code, status === 400
+          ? "This file type or size is not supported."
+          : status === 429
+            ? "Your upload library is full. Delete an item before adding another."
+            : "DexCalc could not prepare this upload. Please retry.");
+      }
+      return;
+    }
+    res.setHeader("Allow", "GET, POST");
+    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET or POST for the upload collection.");
+    return;
+  }
+
+  if (resource === "upload-complete") {
+    if (req.method !== "POST") {
+      res.setHeader("Allow", "POST");
+      sendError(res, 405, "METHOD_NOT_ALLOWED", "Use POST to complete an upload.");
+      return;
+    }
+    const body = getBody(req);
+    if (!validUuid(body.uploadId) || (body.sha256 !== undefined && !normalizeUploadHash(body.sha256))) {
+      sendError(res, 400, "UPLOAD_COMPLETE_REQUEST_INVALID", "Provide an uploadId and an optional SHA-256 hash.");
+      return;
+    }
+    try {
+      const result = await completeLibraryUpload(context.db, {
+        userId: context.user.id,
+        uploadId: body.uploadId,
+        sha256: normalizeUploadHash(body.sha256),
+      });
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({ ok: true, ...result });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "UPLOAD_COMPLETE_FAILED";
+      const status = code === "UPLOAD_NOT_FOUND" ? 404
+        : code === "UPLOAD_EXPIRED" ? 410
+        : ["UPLOAD_NOT_PENDING", "UPLOAD_OBJECT_MISSING"].includes(code) ? 409
+        : code.startsWith("UPLOAD_") ? 400 : 502;
+      sendError(res, status, code, "DexCalc could not verify this upload. Check the file and try again.");
+    }
+    return;
+  }
+
+  if (resource === "upload") {
+    if (!validUuid(uploadId)) {
+      sendError(res, 400, "UPLOAD_ID_INVALID", "A valid uploadId is required.");
+      return;
+    }
+    try {
+      if (req.method === "GET") {
+        const upload = await getLibraryUpload(context.db, { userId: context.user.id, uploadId });
+        if (!upload) {
+          sendError(res, 404, "UPLOAD_NOT_FOUND", "This item is no longer in your library.");
+          return;
+        }
+        res.setHeader("Cache-Control", "private, no-store");
+        res.status(200).json({ ok: true, upload });
+        return;
+      }
+      if (req.method === "DELETE") {
+        const deleted = await softDeleteLibraryUpload(context.db, { userId: context.user.id, uploadId });
+        if (!deleted) {
+          sendError(res, 404, "UPLOAD_NOT_FOUND", "This item is no longer in your library.");
+          return;
+        }
+        res.status(200).json({ ok: true, uploadId, deleted: true });
+        return;
+      }
+      res.setHeader("Allow", "GET, DELETE");
+      sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET or DELETE for an upload item.");
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "UPLOAD_REQUEST_FAILED";
+      sendError(res, 502, code, "DexCalc could not complete this library request.");
+    }
+    return;
+  }
+
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
+    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET for agent status.");
+    return;
+  }
 
   const rawMode = req.query.mode;
   const mode = Array.isArray(rawMode) ? rawMode[0] : rawMode;
