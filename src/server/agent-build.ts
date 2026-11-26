@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { renderMarkdownToPdf } from "./agent-pdf.js";
 
-export type AgentBuildOutputType = "website" | "bundle" | "download";
+export type AgentBuildOutputType = "website" | "bundle" | "download" | "pdf";
 
 export interface AgentBuildPlannedFile {
   path: string;
@@ -42,7 +43,7 @@ export function normalizeBuildPath(value: string): string {
 
 export function validateAgentBuildPlan(value: unknown): AgentBuildPlan {
   if (!isRecord(value)
-    || !["website", "bundle", "download"].includes(String(value.outputType))
+    || !["website", "bundle", "download", "pdf"].includes(String(value.outputType))
     || typeof value.title !== "string"
     || typeof value.description !== "string"
     || typeof value.entryFile !== "string"
@@ -79,6 +80,11 @@ export function validateAgentBuildPlan(value: unknown): AgentBuildPlan {
   if (!entry) throw new Error("AGENT_BUILD_ENTRY_FILE_MISSING");
   if (outputType === "download") {
     if (files.length !== 1) throw new Error("AGENT_BUILD_DOWNLOAD_MUST_HAVE_ONE_FILE");
+  } else if (outputType === "pdf") {
+    if (files.length !== 1 || !["text/markdown", "text/plain"].includes(entry.contentType)
+      || !/\.(?:md|markdown|txt)$/i.test(entryFile)) {
+      throw new Error("AGENT_BUILD_PDF_SOURCE_REQUIRED");
+    }
   } else if (!/\.html?$/i.test(entryFile) || entry.contentType !== "text/html") {
     throw new Error("AGENT_BUILD_ENTRY_HTML_REQUIRED");
   }
@@ -116,6 +122,7 @@ export function parseAgentBuildFileOutput(
 export function createAgentBuildStructuredResponse(
   plan: AgentBuildPlan,
   generatedFiles: Array<AgentBuildPlannedFile & { content: string }>,
+  stableBlockId?: string,
 ): Record<string, unknown> {
   if (generatedFiles.length !== plan.files.length) throw new Error("AGENT_BUILD_FILE_SET_MISMATCH");
   const expected = new Map(plan.files.map((file) => [file.path, file.contentType]));
@@ -139,7 +146,35 @@ export function createAgentBuildStructuredResponse(
   const entry = generatedFiles.find((file) => file.path === plan.entryFile);
   if (!entry) throw new Error("AGENT_BUILD_ENTRY_FILE_MISSING");
 
-  const blockId = randomUUID();
+  const blockId = stableBlockId ?? randomUUID();
+  if (plan.outputType === "pdf") {
+    const pdf = renderMarkdownToPdf(entry.content, { title: plan.title });
+    const baseName = plan.title.toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 64) || "dexcalc-document";
+    const fileName = baseName + ".pdf";
+    return {
+      summaryText: "Your PDF, " + plan.title + ", has been created and is ready to download.",
+      blocks: [{
+        id: blockId,
+        type: "download",
+        title: plan.title,
+        fallbackText: null,
+        name: fileName,
+        mime: "application/pdf",
+        size: "",
+        content: pdf.toString("base64"),
+        encoding: "base64",
+        url: null,
+        artifactId: null,
+        downloadUrl: null,
+        byteSize: 0,
+        downloadExpiresInSeconds: 0,
+      }],
+    };
+  }
+
   if (plan.outputType === "download") {
     return {
       summaryText: `Your file, ${plan.title}, is ready for download.`,
