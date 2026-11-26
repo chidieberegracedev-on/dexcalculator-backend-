@@ -991,7 +991,7 @@ export async function getThreadHistoryPage(
       : typeof rowContent.message === "string" ? rowContent.message
       : row.role === "assistant" && Array.isArray(rowContent.blocks)
         ? rowContent.blocks.filter(isRecord).map((block) => typeof block.text === "string"
-          ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\\n")
+          ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\n")
         : JSON.stringify(row.content ?? {});
     return {
       id: String(row.id),
