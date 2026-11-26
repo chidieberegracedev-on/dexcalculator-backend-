@@ -217,7 +217,92 @@ function previewAssetPath(entryFile: string, reference: string): string | null {
 }
 
 function htmlAttribute(tag: string, name: string): string | null {
-  const escaped = name.replace(/[.*+?^{}()|[\]\\]/g, "\\async function persistWebsiteArtifact(args: {");
+  const match = tag.match(new RegExp("\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i"));
+  return match ? (match[1] ?? match[2] ?? match[3] ?? null) : null;
+}
+
+function escapeHtmlAttribute(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function svgDataUrl(file: GeneratedFile): string {
+  return "data:image/svg+xml;base64," + Buffer.from(file.content, "utf8").toString("base64");
+}
+
+/**
+ * Build a standalone HTML preview. The source ZIP retains the original files;
+ * the in-app preview inlines local CSS/JS and supported SVG assets so the
+ * restrictive preview CSP does not need to allow arbitrary network requests.
+ */
+export function buildSelfContainedPreviewHtml(
+  entryFile: string,
+  files: GeneratedFile[],
+): string {
+  const byPath = new Map<string, GeneratedFile>();
+  for (const file of files) byPath.set(file.path, file);
+  const entry = byPath.get(entryFile);
+  if (!entry || entry.contentType !== "text/html") throw new Error("ARTIFACT_ENTRY_HTML_REQUIRED");
+
+  const rewriteCss = (css: string, fromFile: string): string => css.replace(
+    /url\(\s*(?:(["'])(.*?)\1|([^)]*))\s*\)/gi,
+    (whole, _quote: string | undefined, quoted: string | undefined, unquoted: string | undefined) => {
+      const reference = String(quoted ?? unquoted ?? "").trim();
+      if (!reference || /^(?:data:|blob:|#)/i.test(reference)) return whole;
+      const path = previewAssetPath(fromFile, reference);
+      const asset = path ? byPath.get(path) : undefined;
+      if (asset?.contentType === "image/svg+xml") return "url(\"" + svgDataUrl(asset) + "\")";
+      return 'url("")';
+    },
+  );
+
+  let html = entry.content;
+
+  html = html.replace(/<link\b[^>]*>/gi, (tag) => {
+    const rel = (htmlAttribute(tag, "rel") ?? "").toLowerCase().split(/\s+/);
+    if (!rel.includes("stylesheet")) return tag;
+    const href = htmlAttribute(tag, "href");
+    const path = href ? previewAssetPath(entryFile, href) : null;
+    const stylesheet = path ? byPath.get(path) : undefined;
+    if (!stylesheet || stylesheet.contentType !== "text/css") return "";
+    const media = htmlAttribute(tag, "media");
+    const mediaAttribute = media ? ' media="' + escapeHtmlAttribute(media) + '"' : "";
+    const css = rewriteCss(stylesheet.content, stylesheet.path).replace(/<\/style/gi, "<\\/style");
+    return "<style" + mediaAttribute + ">\n" + css + "\n</style>";
+  });
+
+  html = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, (tag) => {
+    const src = htmlAttribute(tag, "src");
+    if (!src) return tag;
+    const path = previewAssetPath(entryFile, src);
+    const script = path ? byPath.get(path) : undefined;
+    if (!script || !["application/javascript", "text/javascript"].includes(script.contentType)) return "";
+    const opening = tag.match(/^<script\b([^>]*)>/i)?.[1] ?? "";
+    const attributes = opening.replace(/\s+src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/i, "");
+    const safeScript = script.content.replace(/<\/script/gi, "<\\/script");
+    return "<script" + attributes + ">" + safeScript + "</script>";
+  });
+
+  html = html.replace(/<(?:img|source|image)\b[^>]*>/gi, (tag) => {
+    for (const attribute of ["src", "href", "xlink:href"]) {
+      const reference = htmlAttribute(tag, attribute);
+      if (!reference || /^(?:data:|blob:|https?:|#)/i.test(reference)) continue;
+      const path = previewAssetPath(entryFile, reference);
+      const asset = path ? byPath.get(path) : undefined;
+      if (asset?.contentType === "image/svg+xml") {
+        const value = svgDataUrl(asset);
+        return tag.replace(
+          new RegExp("(\\b" + attribute + "\\s*=\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)", "i"),
+          (_match, prefix: string) => prefix + "\"" + value + "\"",
+        );
+      }
+    }
+    return tag;
+  });
+
+  return html;
+}
+
+async function persistWebsiteArtifact(args: {");
   const match = tag.match(new RegExp(`\\b${escaped}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
   return match ? (match[1] ?? match[2] ?? match[3] ?? null) : null;
 }
@@ -367,7 +452,7 @@ async function persistWebsiteArtifact(args: {
     artifact_type: "website", title, description, entry_file: entryFile,
     preview_storage_path: previewPath, download_storage_path: downloadPath,
     download_file_name: (() => {
-      const fallback = `${title.replace(/[^\\p{L}\\p{N}._-]/gu, "-").slice(0, 70) || "website"}-source.zip`;
+      const fallback = `${title.replace(/[^\\p{L}\\p{N}._-]/gu, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "website"}-source.zip`;
       const requested = args.downloadFileName ? cleanDisplayName(args.downloadFileName, fallback) : fallback;
       return requested.toLowerCase().endsWith(".zip") ? requested : `${requested}.zip`;
     })(),
