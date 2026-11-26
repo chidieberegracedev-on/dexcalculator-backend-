@@ -40,10 +40,10 @@ function parseLines(markdown: string): PdfLine[] {
   const lines: PdfLine[] = [];
   for (const raw of markdown.replace(/\r\n/g, "\n").split("\n")) {
     const value = raw.trim();
-     if (value) {
-       lines.push({ text: "", size: 9, bold: false });
-       continue;
-     }
+    if (!value) {
+      lines.push({ text: "", size: 9, bold: false });
+      continue;
+    }
     if (value.startsWith("```")) continue;
     const heading = /^#{1,3}\s+/.test(value);
     const bullet = /^[-*+]\s+/.test(value);
