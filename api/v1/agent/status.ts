@@ -33,6 +33,77 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   const context = await handleAgentAuth(req, res);
   if (!context) return;
 
+  const rawMode = req.query.mode;
+  const mode = Array.isArray(rawMode) ? rawMode[0] : rawMode;
+  const rawThreads = req.query.threads;
+  const threadsFlag = Array.isArray(rawThreads) ? rawThreads[0] : rawThreads;
+
+  // Account-scoped thread discovery is required on every signed-in device.
+  // Incognito threads are intentionally excluded from cross-device sync.
+  if (mode === "threads" || threadsFlag === "1") {
+    const rawLimit = req.query.limit;
+    const limitText = Array.isArray(rawLimit) ? rawLimit[0] : rawLimit;
+    const limit = limitText === undefined ? 50 : Number(limitText);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      sendError(res, 400, "INVALID_THREAD_LIMIT", "limit must be an integer between 1 and 100.");
+      return;
+    }
+
+    const rawBeforeUpdatedAt = req.query.beforeUpdatedAt;
+    const beforeUpdatedAt = Array.isArray(rawBeforeUpdatedAt) ? rawBeforeUpdatedAt[0] : rawBeforeUpdatedAt;
+    const rawBeforeId = req.query.beforeId;
+    const beforeId = Array.isArray(rawBeforeId) ? rawBeforeId[0] : rawBeforeId;
+    if ((beforeUpdatedAt === undefined) !== (beforeId === undefined)
+      || (beforeUpdatedAt !== undefined && (typeof beforeUpdatedAt !== "string"
+        || !Number.isFinite(Date.parse(beforeUpdatedAt)) || !validUuid(beforeId)))) {
+      sendError(res, 400, "INVALID_THREAD_CURSOR", "Provide both beforeUpdatedAt and beforeId for older pages.");
+      return;
+    }
+
+    try {
+      let query = context.db.from("agent_threads")
+        .select("id,title,created_at,updated_at")
+        .eq("user_id", context.user.id)
+        .eq("incognito", false);
+      if (beforeUpdatedAt && beforeId) {
+        const normalized = new Date(beforeUpdatedAt).toISOString();
+        query = query.or(
+          `updated_at.lt.${normalized},and(updated_at.eq.${normalized},id.lt.${beforeId})`,
+        );
+      }
+      const { data, error } = await query
+        .order("updated_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(limit + 1);
+      if (error) throw new Error("THREAD_LIST_READ_FAILED");
+
+      const fetched = data ?? [];
+      const hasMore = fetched.length > limit;
+      const page = fetched.slice(0, limit);
+      const last = page.at(-1);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({
+        ok: true,
+        mode: "thread_list",
+        threads: page.map((thread) => ({
+          id: String(thread.id),
+          title: typeof thread.title === "string" && thread.title.trim() ? thread.title : "Conversation",
+          createdAt: thread.created_at,
+          updatedAt: thread.updated_at,
+        })),
+        hasMore,
+        nextCursor: hasMore && last ? {
+          updatedAt: new Date(String(last.updated_at)).toISOString(),
+          id: String(last.id),
+        } : null,
+        serverTime: new Date().toISOString(),
+      });
+    } catch {
+      sendError(res, 502, "THREAD_LIST_FAILED", "DexCalc could not load your conversations. Your local list has been kept.");
+    }
+    return;
+  }
+
   const rawRunId = req.query.runId;
   const runId = Array.isArray(rawRunId) ? rawRunId[0] : rawRunId;
 
