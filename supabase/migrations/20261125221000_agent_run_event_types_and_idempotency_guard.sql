@@ -26,6 +26,7 @@ alter table public.agent_run_events
     'build_plan_completed',
     'build_file_started',
     'build_file_completed',
+    'build_retry_scheduled',
     'block.completed'
   ));
 
