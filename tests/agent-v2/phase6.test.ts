@@ -51,6 +51,9 @@ test("router: conceptual website explanations stay in chat while creation reques
   assert.equal(inferAgentRoute({ message: "How do websites work?" }).route, "chat");
   assert.equal(inferAgentRoute({ message: "Create a responsive website for my business" }).route, "build");
   assert.equal(inferAgentRoute({ message: "Generate a downloadable HTML file" }).route, "build");
+  assert.equal(inferAgentRoute({ message: "Create a 3 page PDF guide on how to save money for my dream house" }).route, "build");
+  assert.equal(inferAgentRoute({ message: "Summarize the attached PDF report" }).route, "document");
+  assert.equal(inferAgentRoute({ message: "Explain what a PDF is" }).route, "chat");
 });
 
 test("Phase 6 build plan: accepts a complete 12-file website plan", () => {
@@ -97,6 +100,26 @@ test("Phase 6 build plan: website and bundle require a declared HTML entry file"
     ...twelveFilePlan,
     entryFile: "README.md",
   }), /AGENT_BUILD_ENTRY_HTML_REQUIRED/);
+});
+
+test("Phase 6 build plan: PDF output uses exactly one Markdown or text source", () => {
+  const plan = validateAgentBuildPlan({
+    outputType: "pdf",
+    title: "Dream House Savings Guide",
+    description: "A practical three-page guide.",
+    entryFile: "dream-house-savings-guide.md",
+    files: [{
+      path: "dream-house-savings-guide.md",
+      contentType: "text/markdown",
+      purpose: "Content source for server-side PDF rendering.",
+    }],
+  });
+  assert.equal(plan.outputType, "pdf");
+  assert.equal(plan.files.length, 1);
+  assert.throws(() => validateAgentBuildPlan({
+    ...plan,
+    files: [...plan.files, { path: "appendix.md", contentType: "text/markdown", purpose: "Extra file." }],
+  }), /AGENT_BUILD_PDF_SOURCE_REQUIRED/);
 });
 
 test("Phase 6 build plan: download plans contain exactly one permitted file", () => {
