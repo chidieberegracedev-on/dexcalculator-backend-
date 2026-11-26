@@ -28,7 +28,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
       ]
     },
     "summaryText": {
-      "type": "string"
+      "type": "string",
+      "description": "One-line plain-text fallback for notifications and previews only. It must not shorten, replace, or repeat the full conversational answer in blocks."
     },
     "blocks": {
       "type": "array",
