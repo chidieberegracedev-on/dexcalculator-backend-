@@ -2813,25 +2813,44 @@ export async function handleAgentAuth(
   return requireAgentContext(req, res);
 }
 
+export function generateAgentThreadTitle(firstMessage: string): string {
+  const normalized = firstMessage
+    .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
+    .replace(/\\s+/g, " ")
+    .trim();
+  if (!normalized) return "New conversation";
+  if (normalized.length <= 64) return normalized;
+  const sample = normalized.slice(0, 61);
+  const lastSpace = sample.lastIndexOf(" ");
+  const shortened = lastSpace >= 36 ? sample.slice(0, lastSpace) : sample;
+  return shortened.trimEnd() + "...";
+}
+
 export async function ensureThread(
   db: SupabaseClient,
   userId: string,
   threadId: unknown,
   firstMessage: string,
-): Promise<{ id: string } | null> {
+): Promise<{ id: string; title: string } | null> {
   if (typeof threadId === "string" && threadId.length > 0) {
-    const { data, error } = await db.from("agent_threads").select("id")
+    const { data, error } = await db.from("agent_threads").select("id,title")
       .eq("id", threadId).eq("user_id", userId).maybeSingle();
     if (error) throw new Error(`THREAD_READ_FAILED: ${error.message}`);
-    return data ? { id: String(data.id) } : null;
+    return data ? {
+      id: String(data.id),
+      title: typeof data.title === "string" && data.title.trim() ? data.title : "Conversation",
+    } : null;
   }
-  const title = firstMessage.replace(/\s+/g, " ").slice(0, 72) || "New conversation";
+  const title = generateAgentThreadTitle(firstMessage);
   const { data, error } = await db.from("agent_threads").insert({
     user_id: userId,
     title,
-  }).select("id").single();
+  }).select("id,title").single();
   if (error || !data) throw new Error(`THREAD_CREATE_FAILED: ${error?.message ?? "No thread returned"}`);
-  return { id: String(data.id) };
+  return {
+    id: String(data.id),
+    title: typeof data.title === "string" && data.title.trim() ? data.title : title,
+  };
 }
 
 export async function beginRun(args: {
