@@ -284,7 +284,7 @@ const canonicalWebsite = {
 const canonicalDownload = {
   id: "download-1", type: "download", title: "HTML source", fallbackText: "Download the HTML file.",
   name: "landing-page.html", mime: "text/html", size: "0 B",
-  content: "<!doctype html><html><body><h1>Hello</h1></body></html>",
+  content: "<!doctype html><html><body><h1>Hello</h1></body></html>", encoding: "utf8",
   url: null, artifactId: null, downloadUrl: null, byteSize: 0, downloadExpiresInSeconds: 0
 };
 const canonicalBundle = {
