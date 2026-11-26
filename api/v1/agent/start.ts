@@ -44,6 +44,15 @@ async function respondWithExistingRun(
   if (!context) return false;
   const run = await getOwnedRun(context.db, runId, context.user.id);
   if (!run) return false;
+  const { data: threadRow } = await context.db.from("agent_threads")
+    .select("id,title")
+    .eq("id", String(run.thread_id))
+    .eq("user_id", context.user.id)
+    .maybeSingle();
+  const thread = {
+    id: String(run.thread_id),
+    title: typeof threadRow?.title === "string" && threadRow.title.trim() ? threadRow.title : "Conversation",
+  };
   const state = await getInteractionState(context.db, runId);
   const pendingCalls = Array.isArray(state?.pending_tool_calls)
     ? state.pending_tool_calls.filter(isRecord) as unknown as PendingAndroidTool[]
@@ -67,6 +76,8 @@ async function respondWithExistingRun(
     idempotentReplay: true,
     threadId: run.thread_id,
     conversationId: run.thread_id,
+    thread,
+    threadTitle: thread.title,
     runId,
     interactionId: typeof state?.provider_interaction_id === "string" ? state.provider_interaction_id : null,
     status: toAndroidRunStatus(String(run.status)),
@@ -190,6 +201,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         toolRequests: [],
         approval: null,
       });
+      envelope.thread = { id: thread.id, title: thread.title };
+      envelope.threadTitle = thread.title;
       envelope.activeSkills = getActiveSkillsFromState(await getInteractionState(context.db, begun.runId));
       envelope.events = await getRunEvents(context.db, begun.runId, context.user.id);
       envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id, begun.runId);
@@ -290,6 +303,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     res.setHeader("Cache-Control", "private, no-store");
     const envelope = successEnvelope(thread.id, runId, result);
+    envelope.thread = { id: thread.id, title: thread.title };
+    envelope.threadTitle = thread.title;
     const routeState = await getInteractionState(context.db, runId);
     envelope.activeSkills = getActiveSkillsFromState(routeState);
     envelope.events = await getRunEvents(context.db, runId, context.user.id);
