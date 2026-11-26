@@ -904,6 +904,9 @@ export async function getThreadMessages(
     .select("id,run_id,client_message_id,role,content,created_at")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
+    // UUID order is not chronological. Use creation time, with the UUID as a
+    // deterministic tie-breaker for messages written in the same millisecond.
+    .order("created_at", { ascending: true })
     .order("id", { ascending: true })
     .limit(100);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
