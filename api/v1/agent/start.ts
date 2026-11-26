@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
@@ -11,6 +12,7 @@ import {
 import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
 import { inferAgentRoute } from "../../../src/server/agent-routing.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
+import { linkLibraryUploadsToThread } from "../../../src/server/agent-uploads.js";
 import {
   failRunSafely,
   getBody,
@@ -70,6 +72,11 @@ async function respondWithExistingRun(
     };
   }
   const response = isRecord(run.response) ? run.response : null;
+  const messageDb = context.db as any;
+  const { data: assistantMessage } = await messageDb.from("agent_messages")
+    .select("id").eq("run_id", runId).eq("user_id", context.user.id)
+    .eq("role", "assistant").eq("is_hidden", false)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
   res.setHeader("Cache-Control", "private, no-store");
   res.status(200).json({
     ok: true,
@@ -87,6 +94,7 @@ async function respondWithExistingRun(
     pendingApprovals: approval ? [toApprovalRequest(approval, runId)] : [],
     messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId),
     structuredResponse: response,
+    messageId: typeof assistantMessage?.id === "string" ? assistantMessage.id : null,
     assistant: response,
     toolRequests: pendingCalls.map((call) => toToolRequest(call)),
     approval,
@@ -111,27 +119,83 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
   const body = getBody(req);
   const rawMessage = typeof body.prompt === "string" ? body.prompt : body.message;
-  const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
-  const rawAttachmentIds = body.attachmentIds === undefined ? [] : body.attachmentIds;
+  let message = typeof rawMessage === "string" ? rawMessage.trim() : "";
+  let rawAttachmentIds: unknown = body.attachmentIds === undefined ? [] : body.attachmentIds;
+  let libraryUploadIds: string[] = [];
+  let regenerationParentMessageId: string | null = null;
+  let threadIdInputOverride: string | null = null;
+
+  if (body.regenerateMessageId !== undefined) {
+    if (!validUuid(body.regenerateMessageId)) {
+      sendError(res, 400, "REGENERATE_MESSAGE_ID_INVALID", "A valid assistant messageId is required.");
+      return;
+    }
+    const messageDb = context.db as any;
+    const { data: previousAssistant, error: previousError } = await messageDb.from("agent_messages")
+      .select("id,run_id,thread_id").eq("id", body.regenerateMessageId)
+      .eq("user_id", context.user.id).eq("role", "assistant")
+      .eq("is_hidden", false).maybeSingle();
+    if (previousError) {
+      sendError(res, 502, "REGENERATE_LOOKUP_FAILED", "DexCalc could not load the response to retry.");
+      return;
+    }
+    if (!previousAssistant) {
+      sendError(res, 404, "MESSAGE_NOT_FOUND", "This response is no longer available to retry.");
+      return;
+    }
+    const { data: originalUser, error: originalError } = await messageDb.from("agent_messages")
+      .select("content").eq("run_id", previousAssistant.run_id)
+      .eq("thread_id", previousAssistant.thread_id).eq("user_id", context.user.id)
+      .eq("role", "user").eq("is_hidden", false)
+      .order("created_at", { ascending: true }).limit(1).maybeSingle();
+    if (originalError || !originalUser || !isRecord(originalUser.content)) {
+      sendError(res, 409, "REGENERATE_SOURCE_UNAVAILABLE", "The original question is no longer available to retry.");
+      return;
+    }
+    const originalContent = originalUser.content;
+    message = typeof originalContent.text === "string" ? originalContent.text : "";
+    const originalAttachments = Array.isArray(originalContent.attachments) ? originalContent.attachments : [];
+    rawAttachmentIds = originalAttachments.map((item) =>
+      isRecord(item) && typeof item.id === "string" ? item.id : null,
+    ).filter((id): id is string => id !== null);
+    regenerationParentMessageId = String(previousAssistant.id);
+    threadIdInputOverride = String(previousAssistant.thread_id);
+  }
+
   if (!Array.isArray(rawAttachmentIds)
     || rawAttachmentIds.length > MAX_ATTACHMENT_COUNT
     || rawAttachmentIds.some((id) => !validUuid(id))) {
     sendError(res, 400, "INVALID_ATTACHMENT_IDS", "attachmentIds must contain up to 8 valid attachment UUIDs.");
     return;
   }
-  const attachmentIds = [...new Set(rawAttachmentIds as string[])];
-  if ((!message && attachmentIds.length === 0) || message.length > 8000) {
+  const legacyAttachmentIds = [...new Set(rawAttachmentIds as string[])];
+
+  if (regenerationParentMessageId === null && body.attachments !== undefined) {
+    if (!Array.isArray(body.attachments)
+      || body.attachments.length > MAX_ATTACHMENT_COUNT
+      || body.attachments.some((item) => !isRecord(item) || !validUuid(item.uploadId))) {
+      sendError(res, 400, "INVALID_UPLOAD_REFERENCES", "attachments must contain up to 8 { uploadId } references.");
+      return;
+    }
+    libraryUploadIds = [...new Set(body.attachments.map((item) => String((item as Record<string, unknown>).uploadId)))];
+  }
+  const requestedCount = new Set([...legacyAttachmentIds, ...libraryUploadIds]).size;
+  if (requestedCount > MAX_ATTACHMENT_COUNT) {
+    sendError(res, 400, "TOO_MANY_ATTACHMENTS", "A message can include up to 8 attachments.");
+    return;
+  }
+  if ((!message && requestedCount === 0) || message.length > 8000) {
     sendError(res, 400, "INVALID_MESSAGE", "A message or at least one uploaded attachment is required.");
     return;
   }
-
   if (body.incognito !== undefined && typeof body.incognito !== "boolean") {
     sendError(res, 400, "INVALID_INCOGNITO_REQUEST", "incognito must be a boolean.");
     return;
   }
 
   const rawClientMessageId = body.clientMessageId
-    ?? (typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"] : null);
+    ?? (regenerationParentMessageId ? randomUUID()
+      : typeof req.headers["idempotency-key"] === "string" ? req.headers["idempotency-key"] : null);
   const clientMessageId = typeof rawClientMessageId === "string" ? rawClientMessageId.trim() : null;
   if (rawClientMessageId !== null && (!clientMessageId || !validUuid(clientMessageId))) {
     sendError(res, 400, "INVALID_CLIENT_MESSAGE_ID", "clientMessageId must be a UUID generated once for this user submission.");
@@ -142,7 +206,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   try {
     // Atomic beginRun validates that an idempotency key is bound to this exact
     // thread, message and attachment set before replaying an existing run.
-    const threadIdInput = body.conversationId ?? body.threadId ?? null;
+    const threadIdInput = threadIdInputOverride ?? body.conversationId ?? body.threadId ?? null;
     const thread = await ensureThread(context.db, context.user.id, threadIdInput, message);
     if (!thread) {
       sendError(res, 404, "THREAD_NOT_FOUND", "The requested conversation was not found.");
@@ -158,6 +222,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       });
     }
 
+    const libraryLinks = libraryUploadIds.length
+      ? await linkLibraryUploadsToThread(context.db, {
+          userId: context.user.id,
+          threadId: thread.id,
+          uploadIds: libraryUploadIds,
+        })
+      : [];
+    const attachmentIds = [...new Set([...legacyAttachmentIds, ...libraryLinks.map((link) => link.id)])];
+    if (attachmentIds.length > MAX_ATTACHMENT_COUNT) {
+      sendError(res, 400, "TOO_MANY_ATTACHMENTS", "A message can include up to 8 attachments.");
+      return;
+    }
+    const uploadIdByAttachmentId = new Map(libraryLinks.map((link) => [link.id, link.uploadId]));
     const attachments = await resolveAgentAttachments(context.db, {
       userId: context.user.id,
       threadId: thread.id,
@@ -172,7 +249,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       clientMessageId: clientMessageId ?? undefined,
       attachments: attachments.map(({ id, fileName, contentType, byteSize }) => ({
         id, fileName, contentType, byteSize,
+        uploadId: uploadIdByAttachmentId.get(id) ?? null,
       })),
+      hiddenUserMessage: regenerationParentMessageId !== null,
+      parentMessageId: regenerationParentMessageId,
     });
     runId = begun.runId;
     if (!begun.created) {
@@ -311,19 +391,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     // The current run's structured assistant answer is carried once in
     // structuredResponse/assistant; do not include the same assistant row again.
     envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id, runId);
+    const messageDb = context.db as any;
+    const { data: assistantMessage } = await messageDb.from("agent_messages")
+      .select("id").eq("run_id", runId).eq("user_id", context.user.id)
+      .eq("role", "assistant").eq("is_hidden", false)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    envelope.messageId = typeof assistantMessage?.id === "string" ? assistantMessage.id : null;
     res.status(200).json(envelope);
   } catch (error) {
     if (runId) await failRunSafely(context.db, runId, context.user.id, error);
     const code = error instanceof Error ? error.message : "AGENT_START_FAILED";
     const idempotencyConflict = code === "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST";
-    const status = idempotencyConflict
-      || code === "ATTACHMENT_NOT_READY_OR_NOT_OWNED"
+    const attachmentConflict = code === "ATTACHMENT_NOT_READY_OR_NOT_OWNED"
       || code === "ATTACHMENT_NOT_FOUND"
-      ? 409 : code.startsWith("ATTACHMENT_") ? 400 : 502;
+      || code === "UPLOAD_NOT_FOUND_OR_NOT_OWNED";
+    const status = idempotencyConflict || attachmentConflict
+      ? 409
+      : code === "TOO_MANY_ATTACHMENTS" || code === "UPLOAD_TYPE_NOT_ALLOWED" || code === "UPLOAD_SIZE_INVALID"
+        ? 400
+        : 502;
     sendError(res, status, code, idempotencyConflict
       ? "This clientMessageId was already used for a different submission. Generate a new UUID for every new message, and reuse an ID only when retrying that same submission."
-      : status === 409
-        ? "One or more attachments are not uploaded, ready, or owned by this conversation."
-        : "DexCalc Agent could not start this request. Please try again.");
+      : attachmentConflict
+        ? "One or more attachments are not available to this account or conversation."
+        : status === 400
+          ? "This message contains an unsupported attachment or too many files."
+          : "DexCalc Agent could not start this request. Please try again.");
   }
 }

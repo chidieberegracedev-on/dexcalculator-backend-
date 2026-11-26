@@ -28,6 +28,7 @@ import {
 import { verifyRequestUser, sendAuthError } from "./auth.js";
 import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
 import { toOpenAIFileInput, type AgentAttachmentInput } from "./agent-attachments.js";
+import { hydrateMessageAttachmentPreviews } from "./agent-uploads.js";
 import { validateAndroidToolArguments } from "./agent-tool-arguments.js";
 import { getAgentFileToolDeclarations, parseAgentFileToolCalls, executeAgentFileToolCall } from "./agent-file-tools.js";
 import { getAgentLibraryToolDeclarations, parseAgentLibraryToolCalls, executeAgentLibraryToolCall } from "./agent-library-tools.js";
@@ -873,6 +874,11 @@ export async function getRunEvents(
     .order("id", { ascending: true })
     .limit(50);
   if (error) throw new Error(`AGENT_EVENT_READ_FAILED: ${error.message}`);
+  const messageDb = db as any;
+  const { data: assistantMessage } = await messageDb.from("agent_messages")
+    .select("id").eq("run_id", runId).eq("user_id", userId)
+    .eq("role", "assistant").eq("is_hidden", false)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
   return (data ?? []).map((row) => {
     const payload = isRecord(row.payload) ? row.payload : {};
     return {
@@ -888,8 +894,43 @@ export async function getRunEvents(
       toolRequestId: typeof payload.toolRequestId === "string" ? payload.toolRequestId
         : typeof payload.toolCallId === "string" ? payload.toolCallId : undefined,
       deltaText: typeof payload.deltaText === "string" ? payload.deltaText : undefined,
+      messageId: row.event_type === "completed" && typeof assistantMessage?.id === "string" ? assistantMessage.id : undefined,
       errorCode: typeof payload.errorCode === "string" ? payload.errorCode : undefined,
       createdAt: row.created_at,
+    };
+  });
+}
+
+async function hydrateMessageFeedback(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  userId: string,
+  messages: JsonObject[],
+): Promise<JsonObject[]> {
+  const ids = messages.filter((message) => message.role === "assistant")
+    .map((message) => typeof message.messageId === "string" ? message.messageId
+      : typeof message.id === "string" ? message.id : null)
+    .filter((id): id is string => id !== null);
+  if (!ids.length) return messages;
+  const { data, error } = await (db as any).from("agent_message_feedback")
+    .select("message_id,rating,reason")
+    .eq("user_id", userId)
+    .in("message_id", ids);
+  if (error) throw new Error("AGENT_MESSAGE_FEEDBACK_READ_FAILED");
+  const feedbackByMessageId = new Map<string, { rating: string; reason: string | null }>();
+  for (const item of data ?? []) {
+    feedbackByMessageId.set(String(item.message_id), {
+      rating: String(item.rating),
+      reason: typeof item.reason === "string" ? item.reason : null,
+    });
+  }
+  return messages.map((message) => {
+    const id = typeof message.messageId === "string" ? message.messageId
+      : typeof message.id === "string" ? message.id : null;
+    const feedback = id ? feedbackByMessageId.get(id) : undefined;
+    return {
+      ...message,
+      feedback: feedback?.rating ?? null,
+      feedbackReason: feedback?.reason ?? null,
     };
   });
 }
@@ -900,43 +941,44 @@ export async function getThreadMessages(
   userId: string,
   excludeCurrentAssistantRunId?: string,
 ): Promise<JsonObject[]> {
-  const { data, error } = await db.from("agent_messages")
-    .select("id,run_id,client_message_id,role,content,created_at")
+  const messageDb = db as any;
+  const { data, error } = await messageDb.from("agent_messages")
+    .select("id,run_id,client_message_id,role,content,created_at,is_hidden")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
-    // UUID order is not chronological. Use creation time, with the UUID as a
-    // deterministic tie-breaker for messages written in the same millisecond.
+    .eq("is_hidden", false)
     .order("created_at", { ascending: true })
     .order("id", { ascending: true })
     .limit(100);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
-  return (data ?? [])
-    .filter((row) => !(row.role === "assistant" && excludeCurrentAssistantRunId
+  const messages = (data ?? [])
+    .filter((row: any) => !(row.role === "assistant" && excludeCurrentAssistantRunId
       && row.run_id === excludeCurrentAssistantRunId))
-    .map((row) => {
+    .map((row: any) => {
       const content = isRecord(row.content) ? row.content : {};
       const structured = row.role === "assistant" && Array.isArray(content.blocks) ? content : null;
       const messageText = typeof content.text === "string" ? content.text
         : typeof content.summaryText === "string" ? content.summaryText
         : typeof content.message === "string" ? content.message
         : row.role === "assistant" && Array.isArray(content.blocks)
-          ? content.blocks.filter(isRecord).map((block) => typeof block.text === "string"
+          ? content.blocks.filter(isRecord).map((block: JsonObject) => typeof block.text === "string"
             ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\n")
           : JSON.stringify(row.content ?? {});
       return {
         id: String(row.id),
+        messageId: String(row.id),
         clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
         runId: typeof row.run_id === "string" ? row.run_id : null,
         role: row.role,
-        // Structured responses are rendered from structuredResponse only.
-        // Keeping content empty prevents summaryText + blocks from appearing twice.
         content: structured ? "" : messageText,
+        attachments: Array.isArray(content.attachments) ? content.attachments : [],
         createdAt: Date.parse(String(row.created_at)) || Date.now(),
         structuredResponse: structured,
       };
     });
+  const previewed = await hydrateMessageAttachmentPreviews(db, userId, messages);
+  return hydrateMessageFeedback(db, userId, previewed);
 }
-
 
 export interface AgentThreadHistoryCursor {
   createdAt: string;
@@ -957,10 +999,12 @@ export async function getThreadHistoryPage(
   nextCursor: AgentThreadHistoryCursor | null;
 }> {
   const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
-  let query = db.from("agent_messages")
-    .select("id,run_id,client_message_id,role,content,created_at")
+  const messageDb = db as any;
+  let query = messageDb.from("agent_messages")
+    .select("id,run_id,client_message_id,role,content,created_at,is_hidden")
     .eq("thread_id", threadId)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .eq("is_hidden", false);
 
   if (options.before) {
     const timestamp = new Date(options.before.createdAt);
@@ -978,40 +1022,43 @@ export async function getThreadHistoryPage(
     .order("id", { ascending: false })
     .limit(limit + 1);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
-
   const descendingRows = data ?? [];
   const hasMore = descendingRows.length > limit;
   const pageRows = descendingRows.slice(0, limit);
   const oldest = pageRows.at(-1);
-  const messages = pageRows.reverse().map((row) => {
+  const messages = pageRows.reverse().map((row: any) => {
     const rowContent = isRecord(row.content) ? row.content : {};
     const structured = row.role === "assistant" && Array.isArray(rowContent.blocks) ? rowContent : null;
     const messageText = typeof rowContent.text === "string" ? rowContent.text
       : typeof rowContent.summaryText === "string" ? rowContent.summaryText
       : typeof rowContent.message === "string" ? rowContent.message
       : row.role === "assistant" && Array.isArray(rowContent.blocks)
-        ? rowContent.blocks.filter(isRecord).map((block) => typeof block.text === "string"
+        ? rowContent.blocks.filter(isRecord).map((block: JsonObject) => typeof block.text === "string"
           ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\n")
         : JSON.stringify(row.content ?? {});
     return {
       id: String(row.id),
+      messageId: String(row.id),
       clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
       runId: typeof row.run_id === "string" ? row.run_id : null,
       role: row.role,
       content: structured ? "" : messageText,
+      attachments: Array.isArray(rowContent.attachments) ? rowContent.attachments : [],
       createdAt: Date.parse(String(row.created_at)) || Date.now(),
       structuredResponse: structured,
     };
   });
-
+  const previewedMessages = await hydrateMessageAttachmentPreviews(db, userId, messages);
+  const hydratedMessages = await hydrateMessageFeedback(db, userId, previewedMessages);
   return {
-    messages,
+    messages: hydratedMessages,
     hasMore,
     nextCursor: hasMore && oldest
       ? { createdAt: new Date(String(oldest.created_at)).toISOString(), id: String(oldest.id) }
       : null,
   };
 }
+
 
 
 export interface AgentThreadListCursor {
@@ -1242,18 +1289,40 @@ async function saveAssistantMessage(
   providerResponseId: string,
   response: JsonObject,
 ): Promise<void> {
-  const { error } = await db.from("agent_messages").insert({
+  const tables = db as any;
+  const { data: initiatingMessage, error: initiatingError } = await tables.from("agent_messages")
+    .select("is_hidden,parent_id")
+    .eq("run_id", runId).eq("user_id", userId).eq("role", "user")
+    .order("created_at", { ascending: true }).limit(1).maybeSingle();
+  if (initiatingError) throw new Error("AGENT_REGENERATION_PARENT_LOOKUP_FAILED");
+  const parentMessageId = initiatingMessage?.is_hidden === true
+    && typeof initiatingMessage.parent_id === "string" ? initiatingMessage.parent_id : null;
+
+  const { data: inserted, error } = await tables.from("agent_messages").insert({
     thread_id: threadId,
     user_id: userId,
     run_id: runId,
     provider_response_id: providerResponseId,
     role: "assistant",
     content: response,
-  });
-  // A concurrent status poll may reach the same completed response. The
-  // unique (run_id, provider_response_id) index makes this a safe no-op.
+    parent_id: parentMessageId,
+  }).select("id").maybeSingle();
   if (error && error.code !== "23505") {
     throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
+  }
+  let savedId = typeof inserted?.id === "string" ? inserted.id : null;
+  if (!savedId) {
+    const { data: existing } = await tables.from("agent_messages").select("id")
+      .eq("run_id", runId).eq("user_id", userId).eq("role", "assistant")
+      .eq("provider_response_id", providerResponseId).maybeSingle();
+    savedId = typeof existing?.id === "string" ? existing.id : null;
+  }
+  if (parentMessageId && savedId) {
+    const { error: hideError } = await tables.from("agent_messages").update({
+      is_hidden: true,
+      edited_at: new Date().toISOString(),
+    }).eq("id", parentMessageId).eq("user_id", userId).eq("role", "assistant");
+    if (hideError) throw new Error("AGENT_REGENERATED_MESSAGE_REPLACEMENT_FAILED");
   }
 }
 
@@ -2941,14 +3010,18 @@ export async function beginRun(args: {
   threadId: string;
   message: string;
   clientMessageId?: string;
-  attachments?: Array<{ id: string; fileName: string; contentType: string; byteSize: number }>;
+  attachments?: Array<{ id: string; fileName: string; contentType: string; byteSize: number; uploadId?: string | null }>;
+  hiddenUserMessage?: boolean;
+  parentMessageId?: string | null;
 }): Promise<{ runId: string; created: boolean }> {
-  const { data, error } = await args.db.rpc("begin_agent_run", {
+  const { data, error } = await (args.db as any).rpc("begin_agent_run", {
     p_user_id: args.userId,
     p_thread_id: args.threadId,
     p_message: args.message,
     p_client_message_id: args.clientMessageId ?? null,
     p_attachments: args.attachments ?? [],
+    p_hidden_user_message: args.hiddenUserMessage === true,
+    p_parent_message_id: args.parentMessageId ?? null,
   });
   if (error) throw new Error(`AGENT_RUN_CREATE_FAILED: ${error.message}`);
   const row = Array.isArray(data) ? data[0] : data;
