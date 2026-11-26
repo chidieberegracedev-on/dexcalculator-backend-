@@ -2819,8 +2819,8 @@ export async function handleAgentAuth(
 
 export function generateAgentThreadTitle(firstMessage: string): string {
   const normalized = firstMessage
-    .replace(/[\\u0000-\\u001f\\u007f]/g, " ")
-    .replace(/\\s+/g, " ")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
   if (!normalized) return "New conversation";
   if (normalized.length <= 64) return normalized;
