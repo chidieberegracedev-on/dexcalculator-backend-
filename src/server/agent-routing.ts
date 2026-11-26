@@ -114,8 +114,10 @@ export function inferAgentRoute(args: {
   // an artifact. Keep explanatory questions on chat; route explicit creation
   // and generation requests to the dedicated builder.
   const conceptualQuestion = /\b(explain|describe|define|difference between|what is|what are|how does|how do|teach me about)\b/.test(text);
+  const explicitPdfCreation = /\b(create|generate|make|produce|prepare|export|build|write)\b.{0,70}\b(pdf|pdf file|pdf guide|pdf report)\b/.test(text)
+    || /\b(pdf|pdf file|pdf guide|pdf report)\b.{0,45}\b(create|generate|make|produce|prepare|export)\b/.test(text);
   const buildAssetMention = /\b(website|landing page|web page|html|downloadable|download|file generation|bundle|zip file|build an app)\b/.test(text);
-  if (buildAssetMention && !conceptualQuestion) return { route: "build", confidence: "high" };
+  if ((buildAssetMention || explicitPdfCreation) && !conceptualQuestion) return { route: "build", confidence: "high" };
   if (/\b(chart|diagram|graph|visuali[sz]e|plot|flowchart)\b/.test(text)) return { route: "visual", confidence: "high" };
   if (/\b(remind|reminder|schedule|calendar|event|appointment|due date)\b/.test(text)) return { route: "schedule", confidence: "high" };
   if (/\b(plan|financial plans?|financial goals?|savings goals?|milestones?|checklists?|action plan|budget plan|budgeting)\b|\bbudget\b/.test(text)) return { route: "plan", confidence: "high" };
