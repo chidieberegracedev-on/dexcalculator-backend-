@@ -27,7 +27,7 @@ const ALLOWED_PROJECT_TYPES = new Set([
   "application/json", "text/plain", "text/markdown", "text/csv", "image/svg+xml",
 ]);
 const ALLOWED_DOWNLOAD_TYPES = new Set([
-  ...ALLOWED_PROJECT_TYPES, "application/xml",
+  ...ALLOWED_PROJECT_TYPES, "application/xml", "application/pdf",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -415,7 +415,8 @@ async function persistFileArtifact(args: {
   const fileName = cleanDisplayName(args.file.fileName, "download.txt");
   const contentType = args.file.contentType.toLowerCase().trim();
   if (!ALLOWED_DOWNLOAD_TYPES.has(contentType)) throw new Error("ARTIFACT_CONTENT_TYPE_NOT_ALLOWED");
-  const bytes = Buffer.from(args.file.content, "utf8");
+  const encoding = args.file.encoding === "base64" ? "base64" : "utf8";
+  const bytes = Buffer.from(args.file.content, encoding);
   if (!bytes.length || bytes.length > MAX_SINGLE_FILE_BYTES) throw new Error("ARTIFACT_SIZE_LIMIT_EXCEEDED");
   const id = randomUUID();
   const storagePath = `${args.userId}/${args.threadId}/${id}/${fileName}`;
