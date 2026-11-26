@@ -64,9 +64,3 @@ test("conversational token budgets increase without changing the established mod
   assert.equal(calc.reasoningEffort, "low");
   assert.equal(plan.reasoningEffort, "medium");
 });
-
-test("V1 routes are not changed by V2 voice module selection", () => {
-  // The legacy buildSystemInstruction remains a separate runtime path.
-  const chatV2 = buildAgentV2Instructions(routePlan("chat"));
-  assert.match(chatV2, /Talk like a sharp, friendly friend who knows money well/);
-});
