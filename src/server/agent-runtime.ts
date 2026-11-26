@@ -2155,6 +2155,10 @@ export async function startAgentBuild(args: {
     nextFileIndex: 0,
     completedPaths: [] as string[],
     lastResponseId: null as string | null,
+    attemptCount: 0,
+    nextRetryAt: null as string | null,
+    lastError: null as string | null,
+    finalBlockId: randomUUID(),
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
@@ -2182,7 +2186,7 @@ async function readAgentBuildFileStream(args: {
   const httpResponse = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: openAIHeaders(),
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(55_000),
     body: JSON.stringify({
       model: args.model,
       instructions: [
@@ -2295,6 +2299,7 @@ async function completeAgentBuild(args: {
   prompt: string;
   responseId: string;
   clientContext?: unknown;
+  blockId?: string;
 }): Promise<void> {
   const loaded = await loadStagedAgentBuildFiles({
     db: args.db,
@@ -2309,7 +2314,7 @@ async function completeAgentBuild(args: {
     if (typeof content !== "string") throw new Error("AGENT_BUILD_FILE_MISSING");
     return { ...file, content };
   });
-  const structuredResponse = createAgentBuildStructuredResponse(args.plan, generatedFiles);
+  const structuredResponse = createAgentBuildStructuredResponse(args.plan, generatedFiles, args.blockId);
   const interaction: OpenAIResponse = {
     id: args.responseId,
     status: "completed",
@@ -2350,6 +2355,53 @@ async function completeAgentBuild(args: {
   }
 }
 
+
+export async function scheduleAgentBuildRetry(args: {
+  db: ReturnType<typeof createSupabaseAdminClient>;
+  userId: string;
+  runId: string;
+  error: unknown;
+  maxRetries?: number;
+}): Promise<boolean> {
+  const state = await getInteractionState(args.db, args.runId);
+  const providerState = isRecord(state?.provider_state) ? state.provider_state : {};
+  const job = isRecord(providerState.buildJob) ? providerState.buildJob : null;
+  if (!job || job.phase !== "building") return false;
+
+  const attemptCount = typeof job.attemptCount === "number" && Number.isInteger(job.attemptCount)
+    ? job.attemptCount : 0;
+  const maxRetries = Math.max(0, Math.min(5, Math.floor(args.maxRetries ?? 3)));
+  const nextAttempt = attemptCount + 1;
+  const message = (args.error instanceof Error ? args.error.message : "Unknown build error").slice(0, 300);
+  const permanent = /AGENT_BUILD_(?:PLAN_INVALID|PLAN_LIMIT_INVALID|PLAN_FILE_INVALID|PATH_INVALID|ENTRY_FILE_MISSING|ENTRY_HTML_REQUIRED|DOWNLOAD_MUST_HAVE_ONE_FILE|FILE_COUNT_INVALID|DUPLICATE_PATH|CONTENT_TYPE_NOT_ALLOWED|FILE_SET_MISMATCH)/.test(message);
+  if (permanent || nextAttempt > maxRetries) return false;
+
+  const delayMs = Math.min(15_000, 2_000 * (2 ** (nextAttempt - 1)));
+  const nextRetryAt = new Date(Date.now() + delayMs).toISOString();
+  const nextJob = {
+    ...job,
+    attemptCount: nextAttempt,
+    nextRetryAt,
+    lastError: message,
+    updatedAt: new Date().toISOString(),
+  };
+  await saveInteractionState(args.db, args.runId, {
+    providerState: {
+      ...providerState,
+      buildJob: nextJob,
+    },
+  });
+  await updateRun(args.db, args.runId, { status: "running", error: null, completed_at: null });
+  await insertEvent(args.db, args.runId, args.userId, "build_retry_scheduled", {
+    label: "A build step needs another attempt",
+    attempt: nextAttempt,
+    maxRetries,
+    retryAt: nextRetryAt,
+    errorCode: message.split(":")[0] ?? "AGENT_BUILD_STEP_FAILED",
+  });
+  return true;
+}
+
 export async function processNextAgentBuildStep(args: {
   db: ReturnType<typeof createSupabaseAdminClient>;
   userId: string;
@@ -2370,8 +2422,26 @@ export async function processNextAgentBuildStep(args: {
   const routePlan = isAgentRoutePlan(providerState.agentPlan) ? providerState.agentPlan : null;
   const skillInstructions = buildActiveSkillInstructions(routePlan?.skillIds ?? []);
 
-  if (!prompt || index < 0 || index >= plan.files.length || completedPaths.length !== index) {
+  if (!prompt || index < 0 || index > plan.files.length || completedPaths.length !== index) {
     throw new Error("AGENT_BUILD_JOB_STATE_INVALID");
+  }
+
+  // A final materialization failure must not force the app to regenerate files.
+  if (index === plan.files.length) {
+    const responseId = typeof job.lastResponseId === "string" ? job.lastResponseId : "";
+    if (!responseId) throw new Error("AGENT_BUILD_FINAL_RESPONSE_ID_MISSING");
+    await completeAgentBuild({
+      db: args.db,
+      userId: args.userId,
+      threadId: args.threadId,
+      runId: args.runId,
+      plan,
+      prompt,
+      responseId,
+      clientContext,
+      blockId: typeof job.finalBlockId === "string" ? job.finalBlockId : args.runId,
+    });
+    return;
   }
 
   const file = plan.files[index];
@@ -2382,7 +2452,9 @@ export async function processNextAgentBuildStep(args: {
     totalFiles: plan.files.length,
   });
 
-  let stagedPaths = [...completedPaths];
+  // Only clean up the file staged by this attempt. Earlier completed files
+  // are durable and are still referenced by completedPaths in buildJob. 
+  let stagedPaths: string[] = [];
   try {
     const generated = await readAgentBuildFileStream({
       model: serverConfig.openaiBuildModelId,
@@ -2421,6 +2493,9 @@ export async function processNextAgentBuildStep(args: {
       nextFileIndex: nextIndex,
       completedPaths: nextCompleted,
       lastResponseId: generated.response.id,
+      attemptCount: 0,
+      nextRetryAt: null,
+      lastError: null,
       updatedAt: new Date().toISOString(),
     };
     await saveInteractionState(args.db, args.runId, {
@@ -2459,6 +2534,7 @@ export async function processNextAgentBuildStep(args: {
         prompt,
         responseId: generated.response.id,
         clientContext,
+        blockId: typeof job.finalBlockId === "string" ? job.finalBlockId : args.runId,
       });
     }
   } catch (error) {
