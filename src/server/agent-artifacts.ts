@@ -452,7 +452,7 @@ async function persistWebsiteArtifact(args: {
     artifact_type: "website", title, description, entry_file: entryFile,
     preview_storage_path: previewPath, download_storage_path: downloadPath,
     download_file_name: (() => {
-      const fallback = `${title.replace(/[^\\p{L}\\p{N}._-]/gu, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "website"}-source.zip`;
+      const fallback = `${title.replace(/[^\p{L}\p{N}._-]/gu, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "website"}-source.zip`;
       const requested = args.downloadFileName ? cleanDisplayName(args.downloadFileName, fallback) : fallback;
       return requested.toLowerCase().endsWith(".zip") ? requested : `${requested}.zip`;
     })(),
