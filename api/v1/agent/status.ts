@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { randomUUID } from "node:crypto";
 import {
   getOpenAIResponse,
@@ -14,6 +15,7 @@ import {
   isRecord,
   processInteraction,
   processNextAgentBuildStep,
+  scheduleAgentBuildRetry,
   claimAgentRunProcessing,
   releaseAgentRunProcessing,
   failRunSafely,
@@ -153,34 +155,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       const buildJob = isRecord(providerState.buildJob) ? providerState.buildJob : null;
 
       if (buildJob && ["planning", "building", "finalizing"].includes(String(buildJob.phase))) {
+        // Build-file generation is durable work, not part of this HTTP poll.
+        // The app can continue polling without holding one long request open.
         if (buildJob.phase === "building") {
-          const leaseToken = randomUUID();
-          const claimed = await claimAgentRunProcessing(context.db, runId, leaseToken, 45);
-          if (claimed) {
-            processingLeaseToken = leaseToken;
-            try {
-              await processNextAgentBuildStep({
-                db: context.db,
-                runId,
-                threadId: String(run.thread_id),
-                userId: context.user.id,
-              });
-              await releaseAgentRunProcessing(context.db, runId, leaseToken);
-              processingLeaseToken = null;
-            } catch (error) {
-              processingFailed = true;
-              await releaseAgentRunProcessing(context.db, runId, leaseToken);
-              processingLeaseToken = null;
-              throw error;
+          const nextRetryAt = typeof buildJob.nextRetryAt === "string"
+            ? Date.parse(buildJob.nextRetryAt) : 0;
+          const retryReady = !nextRetryAt || !Number.isFinite(nextRetryAt) || nextRetryAt <= Date.now();
+          if (retryReady) {
+            const leaseToken = randomUUID();
+            const claimed = await claimAgentRunProcessing(context.db, runId, leaseToken, 75);
+            if (claimed) {
+              const backgroundWork = (async (): Promise<void> => {
+                try {
+                  await processNextAgentBuildStep({
+                    db: context.db,
+                    runId,
+                    threadId: String(run.thread_id),
+                    userId: context.user.id,
+                  });
+                } catch (error) {
+                  try {
+                    const scheduled = await scheduleAgentBuildRetry({
+                      db: context.db,
+                      runId,
+                      userId: context.user.id,
+                      error,
+                      maxRetries: 3,
+                    });
+                    if (!scheduled) await failRunSafely(context.db, runId, context.user.id, error);
+                  } catch (retryError) {
+                    await failRunSafely(context.db, runId, context.user.id, retryError);
+                  }
+                } finally {
+                  try {
+                    await releaseAgentRunProcessing(context.db, runId, leaseToken);
+                  } catch {
+                    // The lease has a 75-second expiry and can be reclaimed.
+                  }
+                }
+              })();
+              waitUntil(backgroundWork);
             }
           }
         }
-        const refreshedRun = await getOwnedRun(context.db, runId, context.user.id);
         envelope = {
-          status: toAndroidRunStatus(String(refreshedRun?.status ?? run.status)),
+          status: "running",
           interactionId: null,
           events: [],
-          assistant: isRecord(refreshedRun?.response) ? refreshedRun.response : null,
+          assistant: null,
           toolRequests: [],
           approval: null,
         };
@@ -334,6 +356,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       // assistant/structuredResponse. Do not include the same assistant row twice.
       messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId),
       structuredResponse: envelope.assistant,
+      buildProgress: (() => {
+        const state = isRecord(routeState?.provider_state) && isRecord(routeState.provider_state.buildJob)
+          ? routeState.provider_state.buildJob : null;
+        const plan = isRecord(state?.plan) ? state.plan : null;
+        const files = Array.isArray(plan?.files) ? plan.files : [];
+        const completedFiles = Array.isArray(state?.completedPaths) ? state.completedPaths.length : 0;
+        const index = typeof state?.nextFileIndex === "number" ? state.nextFileIndex : completedFiles;
+        const currentFile = isRecord(files[index]) && typeof files[index].path === "string"
+          ? files[index].path : null;
+        return state ? {
+          phase: typeof state.phase === "string" ? state.phase : "building",
+          title: typeof plan?.title === "string" ? plan.title : null,
+          completedFiles,
+          totalFiles: files.length,
+          currentFile,
+          attemptCount: typeof state.attemptCount === "number" ? state.attemptCount : 0,
+          nextRetryAt: typeof state.nextRetryAt === "string" ? state.nextRetryAt : null,
+        } : null;
+      })(),
       errorCode: isRecord(run.error) && typeof run.error.code === "string" ? run.error.code : null,
       errorMessage: isRecord(run.error) && typeof run.error.message === "string" ? run.error.message : null,
       updatedAt: Date.parse(String(run.updated_at)) || Date.now(),
