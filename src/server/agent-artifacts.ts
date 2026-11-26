@@ -197,6 +197,113 @@ async function existingArtifact(db: AdminDb, userId: string, runId: string, bloc
   return isRecord(data) ? data : null;
 }
 
+function previewAssetPath(entryFile: string, reference: string): string | null {
+  const raw = reference.trim();
+  if (!raw || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(raw)) return null;
+  let pathname = raw.split(/[?#]/, 1)[0] ?? "";
+  try { pathname = decodeURIComponent(pathname); } catch { return null; }
+  pathname = pathname.replace(/\\/g, "/");
+  const parts = pathname.startsWith("/") ? [] : entryFile.split("/").slice(0, -1);
+  for (const part of pathname.replace(/^\/+/, "").split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (parts.length === 0) return null;
+      parts.pop();
+    } else {
+      parts.push(part);
+    }
+  }
+  return parts.length ? parts.join("/") : null;
+}
+
+function htmlAttribute(tag: string, name: string): string | null {
+  const escaped = name.replace(/[.*+?^{}()|[\]\\]/g, "\\async function persistWebsiteArtifact(args: {");
+  const match = tag.match(new RegExp(`\\b${escaped}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
+  return match ? (match[1] ?? match[2] ?? match[3] ?? null) : null;
+}
+
+function escapeHtmlAttribute(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function svgDataUrl(file: GeneratedFile): string {
+  return `data:image/svg+xml;base64,${Buffer.from(file.content, "utf8").toString("base64")}`;
+}
+
+/**
+ * Build a standalone HTML preview. The source ZIP retains the original files;
+ * the in-app preview inlines local CSS/JS and supported SVG assets so the
+ * restrictive preview CSP does not need to allow arbitrary network requests.
+ */
+export function buildSelfContainedPreviewHtml(
+  entryFile: string,
+  files: GeneratedFile[],
+): string {
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const entry = byPath.get(entryFile);
+  if (!entry || entry.contentType !== "text/html") throw new Error("ARTIFACT_ENTRY_HTML_REQUIRED");
+
+  const rewriteCss = (css: string, fromFile: string): string => css.replace(
+    /url\\(\\s*(?:(["'])(.*?)\\1|([^)]*))\\s*\\)/gi,
+    (whole, _quote: string | undefined, quoted: string | undefined, unquoted: string | undefined) => {
+      const reference = String(quoted ?? unquoted ?? "").trim();
+      if (!reference || /^(?:data:|blob:|#)/i.test(reference)) return whole;
+      const path = previewAssetPath(fromFile, reference);
+      const asset = path ? byPath.get(path) : undefined;
+      if (asset?.contentType === "image/svg+xml") return `url("${svgDataUrl(asset)}")`;
+      // The preview deliberately does not make external or unresolved requests.
+      return 'url("")';
+    },
+  );
+
+  let html = entry.content;
+
+  html = html.replace(/<link\\b[^>]*>/gi, (tag) => {
+    const rel = (htmlAttribute(tag, "rel") ?? "").toLowerCase().split(/\\s+/);
+    if (!rel.includes("stylesheet")) return tag;
+    const href = htmlAttribute(tag, "href");
+    const path = href ? previewAssetPath(entryFile, href) : null;
+    const stylesheet = path ? byPath.get(path) : undefined;
+    if (!stylesheet || stylesheet.contentType !== "text/css") return "";
+    const media = htmlAttribute(tag, "media");
+    const mediaAttribute = media ? ` media="${escapeHtmlAttribute(media)}"` : "";
+    const css = rewriteCss(stylesheet.content, stylesheet.path).replace(/<\\/style/gi, "<\\\\/style");
+    return `<style${mediaAttribute}>\\n${css}\\n</style>`;
+  });
+
+  html = html.replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script\\s*>/gi, (tag) => {
+    const src = htmlAttribute(tag, "src");
+    if (!src) return tag;
+    const path = previewAssetPath(entryFile, src);
+    const script = path ? byPath.get(path) : undefined;
+    if (!script || !["application/javascript", "text/javascript"].includes(script.contentType)) return "";
+    const opening = tag.match(/^<script\\b([^>]*)>/i)?.[1] ?? "";
+    const attributes = opening.replace(/\\s+src\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s>]+)/i, "");
+    const safeScript = script.content.replace(/<\\/script/gi, "<\\\\/script");
+    return `<script${attributes}>${safeScript}</script>`;
+  });
+
+  html = html.replace(/<(?:img|source|image)\\b[^>]*>/gi, (tag) => {
+    for (const attribute of ["src", "href", "xlink:href"]) {
+      const reference = htmlAttribute(tag, attribute);
+      if (!reference || /^(?:data:|blob:|https?:|#)/i.test(reference)) continue;
+      const path = previewAssetPath(entryFile, reference);
+      const asset = path ? byPath.get(path) : undefined;
+      if (asset?.contentType === "image/svg+xml") {
+        const value = svgDataUrl(asset);
+        const escaped = attribute.replace(/[.*+?^{}()|[\]\\]/g, "\\async function persistWebsiteArtifact(args: {");
+        return tag.replace(
+          new RegExp(`(\\b${escaped}\\s*=\\s*)(?:"[^"]*"|'[^']*'|[^\\s>]+)`, "i"),
+          (_match, prefix: string) => `${prefix}"${value}"`,
+        );
+      }
+    }
+    return tag;
+  });
+
+  return html;
+}
+
 async function persistWebsiteArtifact(args: {
   db: AdminDb; userId: string; threadId: string; runId: string; blockId: string; website: Record<string, unknown>;
   mode?: "website" | "bundle";
@@ -244,8 +351,10 @@ async function persistWebsiteArtifact(args: {
   const previewPath = `${prefix}/preview.html`;
   const downloadPath = `${prefix}/source.zip`;
   const zipBytes = createStoredZip(files.map(({ path, bytes }) => ({ path, bytes })));
+  const previewHtml = buildSelfContainedPreviewHtml(entryFile, files);
+  const previewBytes = Buffer.from(previewHtml, "utf8");
   const { error: previewError } = await args.db.storage.from(AGENT_ARTIFACT_BUCKET)
-    .upload(previewPath, entry.bytes, { contentType: "text/html", upsert: false, cacheControl: "3600" });
+    .upload(previewPath, previewBytes, { contentType: "text/html", upsert: false, cacheControl: "3600" });
   if (previewError) throw new Error("ARTIFACT_PREVIEW_STORE_FAILED");
   const { error: zipError } = await args.db.storage.from(AGENT_ARTIFACT_BUCKET)
     .upload(downloadPath, zipBytes, { contentType: "application/zip", upsert: false, cacheControl: "3600" });
