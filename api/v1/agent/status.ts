@@ -9,6 +9,7 @@ import {
   getRunEvents,
   getThreadMessages,
   getThreadHistoryPage,
+  getAgentThreadListPage,
   handleAgentAuth,
   toAndroidRunStatus,
   toApprovalRequest,
@@ -61,41 +62,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     try {
-      let query = context.db.from("agent_threads")
-        .select("id,title,created_at,updated_at")
-        .eq("user_id", context.user.id)
-        .eq("incognito", false);
-      if (beforeUpdatedAt && beforeId) {
-        const normalized = new Date(beforeUpdatedAt).toISOString();
-        query = query.or(
-          `updated_at.lt.${normalized},and(updated_at.eq.${normalized},id.lt.${beforeId})`,
-        );
-      }
-      const { data, error } = await query
-        .order("updated_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(limit + 1);
-      if (error) throw new Error("THREAD_LIST_READ_FAILED");
-
-      const fetched = data ?? [];
-      const hasMore = fetched.length > limit;
-      const page = fetched.slice(0, limit);
-      const last = page.at(-1);
+      const page = await getAgentThreadListPage(context.db, context.user.id, {
+        limit,
+        before: beforeUpdatedAt && beforeId
+          ? { updatedAt: new Date(beforeUpdatedAt).toISOString(), id: beforeId }
+          : null,
+      });
       res.setHeader("Cache-Control", "private, no-store");
       res.status(200).json({
         ok: true,
         mode: "thread_list",
-        threads: page.map((thread) => ({
-          id: String(thread.id),
-          title: typeof thread.title === "string" && thread.title.trim() ? thread.title : "Conversation",
-          createdAt: thread.created_at,
-          updatedAt: thread.updated_at,
-        })),
-        hasMore,
-        nextCursor: hasMore && last ? {
-          updatedAt: new Date(String(last.updated_at)).toISOString(),
-          id: String(last.id),
-        } : null,
+        threads: page.threads,
+        hasMore: page.hasMore,
+        nextCursor: page.nextCursor,
         serverTime: new Date().toISOString(),
       });
     } catch {
