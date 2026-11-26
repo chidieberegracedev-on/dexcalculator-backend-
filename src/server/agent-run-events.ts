@@ -18,6 +18,7 @@ export const AGENT_RUN_EVENT_TYPES = [
   "build_plan_completed",
   "build_file_started",
   "build_file_completed",
+  "build_retry_scheduled",
   "block.completed",
 ] as const;
 
