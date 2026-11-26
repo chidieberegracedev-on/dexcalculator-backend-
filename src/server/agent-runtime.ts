@@ -2840,10 +2840,28 @@ export async function ensureThread(
     const { data, error } = await db.from("agent_threads").select("id,title")
       .eq("id", threadId).eq("user_id", userId).maybeSingle();
     if (error) throw new Error(`THREAD_READ_FAILED: ${error.message}`);
-    return data ? {
-      id: String(data.id),
-      title: typeof data.title === "string" && data.title.trim() ? data.title : "Conversation",
-    } : null;
+    if (!data) return null;
+    let title = typeof data.title === "string" && data.title.trim() ? data.title : "New conversation";
+    // Attachment upload can create a thread before the first text message is
+    // submitted. Replace only that placeholder once the first real message arrives.
+    if (title === "New conversation" && firstMessage.trim()) {
+      const proposedTitle = generateAgentThreadTitle(firstMessage);
+      const { data: updated, error: updateError } = await db.from("agent_threads")
+        .update({ title: proposedTitle })
+        .eq("id", threadId)
+        .eq("user_id", userId)
+        .eq("title", "New conversation")
+        .select("title")
+        .maybeSingle();
+      if (updateError) throw new Error(`THREAD_TITLE_UPDATE_FAILED: ${updateError.message}`);
+      if (typeof updated?.title === "string" && updated.title.trim()) title = updated.title;
+      else {
+        const { data: refreshed } = await db.from("agent_threads").select("title")
+          .eq("id", threadId).eq("user_id", userId).maybeSingle();
+        if (typeof refreshed?.title === "string" && refreshed.title.trim()) title = refreshed.title;
+      }
+    }
+    return { id: String(data.id), title };
   }
   const title = generateAgentThreadTitle(firstMessage);
   const { data, error } = await db.from("agent_threads").insert({
