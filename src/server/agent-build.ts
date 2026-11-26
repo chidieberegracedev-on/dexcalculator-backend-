@@ -187,6 +187,7 @@ export function createAgentBuildStructuredResponse(
         mime: entry.contentType,
         size: "",
         content: entry.content,
+        encoding: "utf8",
         url: null,
         artifactId: null,
         downloadUrl: null,
