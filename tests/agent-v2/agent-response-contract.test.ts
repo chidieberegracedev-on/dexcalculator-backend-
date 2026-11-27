@@ -6,6 +6,7 @@ import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "../../src/server/agent-respons
 
 type SchemaNode = {
   type?: string;
+  enum?: string[];
   description?: string;
   properties?: Record<string, SchemaNode>;
   required?: string[];
