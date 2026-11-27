@@ -126,9 +126,9 @@ Request:
       ]
     }
 
-Maximum eight attachments per message. Existing attachmentIds remains accepted for compatibility with the current Android build; new library selections use attachments: [{uploadId}]. The backend checks ownership, links the existing stored object to the conversation, and reuses the current extraction pipeline without uploading file bytes again.
+Maximum eight attachments per message. New library selections should use attachments: [{uploadId}]. For compatibility, the backend also detects account-owned ready Library upload IDs that older Android builds may have placed in attachmentIds, converts them into conversation-scoped attachment records, and reuses the stored object. Existing conversation attachment IDs remain supported. The backend checks account ownership and conversation ownership before linking, then reuses the current extraction pipeline without uploading file bytes again.
 
-Successful start responses include the structuredResponse plus a stable top-level messageId when the assistant message has been persisted. History messages include id, messageId, attachments, and for each attachment uploadId, attachmentId, name, mime, sizeBytes, kind, thumbUrl and previewUrl. Signed preview URLs are regenerated from IDs; do not persist the URLs.
+Successful start responses and every completed status-poll response include the structuredResponse plus a stable top-level messageId when the assistant message has been persisted. Android must upsert/update a message by messageId (and associate in-flight placeholders with runId); it must never append the same completed assistant payload again on each poll. Do not insert the same reply separately from both start response and status response. History messages include id, messageId, attachments, and for each attachment uploadId, attachmentId, name, mime, sizeBytes, kind, thumbUrl and previewUrl. Signed preview URLs are regenerated from IDs; do not persist the URLs.
 
 ## 4. Feedback and regenerate
 

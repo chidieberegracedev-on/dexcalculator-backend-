@@ -12,7 +12,7 @@ import {
 import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
 import { inferAgentRoute } from "../../../src/server/agent-routing.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
-import { linkLibraryUploadsToThread } from "../../../src/server/agent-uploads.js";
+import { linkLibraryUploadsToThread, resolveAttachmentReferences } from "../../../src/server/agent-uploads.js";
 import {
   failRunSafely,
   getBody,
@@ -221,16 +221,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     sendError(res, 400, "INVALID_ATTACHMENT_IDS", "attachmentIds must contain up to 8 valid attachment UUIDs.");
     return;
   }
-  const legacyAttachmentIds = [...new Set(rawAttachmentIds as string[])];
+  let legacyAttachmentIds = [...new Set(rawAttachmentIds as string[])];
 
   if (regenerationParentMessageId === null && body.attachments !== undefined) {
-    if (!Array.isArray(body.attachments)
-      || body.attachments.length > MAX_ATTACHMENT_COUNT
-      || body.attachments.some((item) => !isRecord(item) || !validUuid(item.uploadId))) {
-      sendError(res, 400, "INVALID_UPLOAD_REFERENCES", "attachments must contain up to 8 { uploadId } references.");
+    if (!Array.isArray(body.attachments) || body.attachments.length > MAX_ATTACHMENT_COUNT) {
+      sendError(res, 400, "INVALID_UPLOAD_REFERENCES", "attachments must contain up to 8 upload references.");
       return;
     }
-    libraryUploadIds = [...new Set(body.attachments.map((item) => String((item as Record<string, unknown>).uploadId)))];
+    const parsedUploadIds = body.attachments.map((item: unknown) => {
+      if (typeof item === "string") return validUuid(item) ? item : null;
+      if (!isRecord(item)) return null;
+      const id = typeof item.uploadId === "string" ? item.uploadId : item.id;
+      return validUuid(id) ? id : null;
+    });
+    if (parsedUploadIds.some((id: string | null) => id === null)) {
+      sendError(res, 400, "INVALID_UPLOAD_REFERENCES", "Each attachment must contain a valid uploadId.");
+      return;
+    }
+    libraryUploadIds = [...new Set(parsedUploadIds as string[])];
   }
   const requestedCount = new Set([...legacyAttachmentIds, ...libraryUploadIds]).size;
   if (requestedCount > MAX_ATTACHMENT_COUNT) {
@@ -275,6 +283,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       });
     }
 
+    // Compatibility bridge: if an Android client still puts a Library
+    // uploadId in attachmentIds, resolve it to the owning account's ready
+    // uploads row and link it to this conversation. Real attachment IDs stay
+    // conversation-scoped and continue down the existing resolver path.
+    if (legacyAttachmentIds.length > 0) {
+      const normalizedRefs = await resolveAttachmentReferences(context.db, {
+        userId: context.user.id,
+        threadId: thread.id,
+        ids: legacyAttachmentIds,
+      });
+      legacyAttachmentIds = normalizedRefs.attachmentIds;
+      libraryUploadIds = [...new Set([...libraryUploadIds, ...normalizedRefs.uploadIds])];
+    }
     const libraryLinks = libraryUploadIds.length
       ? await linkLibraryUploadsToThread(context.db, {
           userId: context.user.id,

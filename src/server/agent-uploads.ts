@@ -429,6 +429,41 @@ export async function softDeleteLibraryUpload(
   return Boolean(data);
 }
 
+export async function resolveAttachmentReferences(
+  db: SupabaseClient,
+  args: { userId: string; threadId: string; ids: string[] },
+): Promise<{ attachmentIds: string[]; uploadIds: string[] }> {
+  const ids = [...new Set(args.ids)];
+  if (!ids.length) return { attachmentIds: [], uploadIds: [] };
+
+  const tables = dbTables(db);
+  // First preserve IDs that are already conversation-scoped attachments.
+  const { data: existingAttachments, error: attachmentError } = await tables.from("agent_attachments")
+    .select("id")
+    .eq("user_id", args.userId)
+    .eq("thread_id", args.threadId)
+    .in("id", ids);
+  if (attachmentError) throw new Error("ATTACHMENT_REFERENCE_LOOKUP_FAILED");
+  const attachmentSet = new Set((existingAttachments ?? []).map((row: { id: string }) => String(row.id)));
+  const candidates = ids.filter((id) => !attachmentSet.has(id));
+  if (!candidates.length) return { attachmentIds: ids, uploadIds: [] };
+
+  // Older Android builds sometimes put a Library uploadId into the legacy
+  // attachmentIds field. Resolve only ready items owned by this account.
+  const { data: libraryUploads, error: uploadError } = await tables.from("uploads")
+    .select("id")
+    .eq("user_id", args.userId)
+    .eq("status", "ready")
+    .is("deleted_at", null)
+    .in("id", candidates);
+  if (uploadError) throw new Error("UPLOAD_REFERENCE_LOOKUP_FAILED");
+  const uploadSet = new Set((libraryUploads ?? []).map((row: { id: string }) => String(row.id)));
+  return {
+    attachmentIds: ids.filter((id) => !uploadSet.has(id)),
+    uploadIds: candidates.filter((id) => uploadSet.has(id)),
+  };
+}
+
 export async function linkLibraryUploadsToThread(
   db: SupabaseClient,
   args: { userId: string; threadId: string; uploadIds: string[] },

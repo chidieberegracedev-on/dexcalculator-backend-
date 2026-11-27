@@ -537,6 +537,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     const events = await getRunEvents(context.db, runId, context.user.id);
+    const completedEvent = [...events].reverse().find((event) =>
+      event.type === "completed" && typeof event.messageId === "string");
+    const messageId = completedEvent && typeof completedEvent.messageId === "string"
+      ? completedEvent.messageId : null;
     const routeState = await getInteractionState(context.db, runId);
     const activeSkills = getActiveSkillsFromState(routeState);
     res.setHeader("Cache-Control", "private, no-store");
@@ -545,6 +549,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       threadId: run.thread_id,
       conversationId: run.thread_id,
       runId,
+      messageId,
       interactionId: envelope.interactionId,
       status: envelope.status,
       events,
