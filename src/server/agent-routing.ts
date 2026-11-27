@@ -38,7 +38,7 @@ const VALID_ROUTES: readonly AgentRoute[] = [
 // Only lightweight native renderers are enabled on the first model call.
 // Specialist renderer families are added only after the matching skill is loaded.
 const BASE_RENDER_BLOCK_TYPES = [
-  "heading", "paragraph", "list", "table", "code", "citation", "copy_card",
+  "heading", "paragraph", "list", "table", "code", "citation", "copy_card", "document_reference",
 ] as const;
 
 export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
