@@ -355,3 +355,91 @@ The current response schema already includes:
 - Diagram groups, node categories/status/description, directed edges, semantic relations, layout direction/spacing, pan/zoom and minimap.
 
 Use the examples and acceptance criteria in `docs/DEXCALC_AI_STUDIO_VISUALS_AND_PREVIEW_V2.md`. Statistics such as High, Low, Average and Change are derived by Android from the visible numeric series, not invented by the model.
+
+
+## 9. Current account-wide conversation sync (canonical server source)
+
+The signed-in account's non-incognito conversations are discoverable on every device. Android must call the existing status endpoint after session restoration/sign-in, when opening History, when opening a thread, on foreground resume, and after network reconnection. Local storage is a cache, not the only source of truth.
+
+### List conversations
+
+`GET /api/v1/agent/status?threads=1&limit=50`
+
+Older pages use both cursor values returned by the previous page:
+
+`GET /api/v1/agent/status?threads=1&limit=50&beforeUpdatedAt=<nextCursor.updatedAt>&beforeId=<nextCursor.id>`
+
+Success shape:
+
+```json
+{
+  "ok": true,
+  "mode": "thread_list",
+  "threads": [
+    { "id": "thread-uuid", "title": "Savings plan", "createdAt": "2026-11-27T10:00:00Z", "updatedAt": "2026-11-27T10:05:00Z" }
+  ],
+  "hasMore": false,
+  "nextCursor": null,
+  "serverTime": "2026-11-27T10:05:00Z"
+}
+```
+
+### Load a conversation's message history
+
+`GET /api/v1/agent/status?threadId=<thread-uuid>&limit=50`
+
+Older pages use both cursor values:
+
+`GET /api/v1/agent/status?threadId=<thread-uuid>&limit=50&beforeCreatedAt=<nextCursor.createdAt>&beforeId=<nextCursor.id>`
+
+Success shape:
+
+```json
+{
+  "ok": true,
+  "mode": "thread_history",
+  "thread": { "id": "thread-uuid", "title": "Savings plan", "createdAt": "2026-11-27T10:00:00Z", "updatedAt": "2026-11-27T10:05:00Z" },
+  "threadId": "thread-uuid",
+  "messages": [
+    {
+      "id": "message-uuid",
+      "messageId": "message-uuid",
+      "clientMessageId": "client-message-uuid",
+      "runId": "run-uuid",
+      "role": "assistant",
+      "content": "",
+      "attachments": [],
+      "createdAt": 1795779600000,
+      "structuredResponse": { "version": "1.0", "schemaVersion": "1.0", "summaryText": "Saved response", "blocks": [] },
+      "feedback": null,
+      "feedbackReason": null
+    }
+  ],
+  "hasMore": false,
+  "nextCursor": null,
+  "activeRuns": [],
+  "serverTime": "2026-11-27T10:05:00Z"
+}
+```
+
+Implementation invariants:
+
+- Send the current Supabase **user access token** on both requests. The server scopes rows to that account and excludes incognito threads from cross-device discovery.
+- Key cached threads and messages by authenticated account ID. Never reuse another account's cached conversations after an account switch.
+- Upsert messages by `messageId`; reconcile optimistic user messages by `clientMessageId`. Never deduplicate by message text.
+- Render each history message's `structuredResponse` once. The current live run response is supplied separately in the run envelope; do not append it again from the history array.
+- Keep ordering chronological inside a thread (createdAt ascending, then stable ID). The thread list is most recently updated first.
+- Load older messages through `nextCursor`. Do not fetch the entire history on every scroll.
+- Recover each `activeRuns[]` item by its `runId` and owning `threadId`. A late poll must update only that thread's cache, never the conversation currently visible if it has changed.
+- Incognito threads remain local to their current session and must not be pushed into account-wide history.
+
+## 10. Rich prose, copy cards and existing Library document references
+
+The updated base response schema adds `document_reference`. Its `document` object contains only metadata and an exact Library resource identity. It never contains a signed URL or source file contents.
+
+When opening a reference:
+
+- Uploaded files: `GET /api/v1/agent/status?resource=upload&uploadId=<resourceId>`; use the fresh `upload.url` / `upload.thumbUrl` returned by the server.
+- Generated artifacts: `POST /api/v1/agent/artifacts/resolve` with `{ "artifactId": "<resourceId>" }`; use its fresh private links.
+
+Do not persist signed URLs in messages or Room. Resolve again when a link expires. The app may show a compact reference card in the message and open a preview sheet on tap.
