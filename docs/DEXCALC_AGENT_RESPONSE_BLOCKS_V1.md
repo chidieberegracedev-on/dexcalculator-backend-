@@ -1078,3 +1078,40 @@ The existing API surface is:
 - The website's `downloadUrl` — time-limited source ZIP link returned by artifact materialization/resolve.
 
 Signed URLs are ephemeral. Persist `artifactId`, not signed URL strings. The HTML preview must remain isolated from app credentials and local device files.
+
+
+---
+
+## Document Reference — Existing DexCalc Library Item
+
+Use `document_reference` only when the user asks to revisit, open, show, cite, or reuse an existing uploaded file or generated artifact found through the private Library tools. This block is a **reference**, not a new artifact build. It must never contain file bytes, a storage path, or a signed URL.
+
+The `document.resourceType` is either `uploaded_file` or `generated_artifact`. `document.resourceId` is the exact UUID returned by `agent_library_search` / `agent_library_get`. Metadata such as title, filename, MIME type, size, page count, source thread title, and summary must come from those tool results. Unknown optional metadata is sent as JSON `null`; do not guess.
+
+```json
+{
+  "id": "docref_1",
+  "type": "document_reference",
+  "title": null,
+  "fallbackText": "Saved document",
+  "document": {
+    "resourceType": "uploaded_file",
+    "resourceId": "7d13a7bd-26c4-4c95-9d80-938fb8581ca1",
+    "title": "Home Savings Plan",
+    "description": "The PDF guide saved in your Library",
+    "fileName": "home-savings-plan.pdf",
+    "contentType": "application/pdf",
+    "byteSize": 248120,
+    "pageCount": 3,
+    "sourceThreadTitle": "Saving for a home",
+    "summary": "A three-page guide covering a savings target, monthly contributions, and a timeline."
+  }
+}
+```
+
+For a generated artifact, set `resourceType` to `generated_artifact` and use its exact artifact resource ID. Do not create a new file or materialize this block. Android resolves a fresh, private preview/download URL only when the user taps the card:
+
+- Uploaded file: `GET /api/v1/agent/status?resource=upload&uploadId=<resourceId>`
+- Generated artifact: `POST /api/v1/agent/artifacts/resolve` with `{ "artifactId": "<resourceId>" }`
+
+The client owns presentation and URL refresh. The response contains metadata only. If the user asks to inspect or summarize the document, call `agent_library_read` and use its returned content before making claims about the file.
