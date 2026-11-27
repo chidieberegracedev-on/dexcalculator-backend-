@@ -70,3 +70,21 @@ test("summaryText is documented as a one-line notification and preview fallback"
     "One-line plain-text fallback for notifications and previews only. It must not shorten, replace, or repeat the full conversational answer in blocks.",
   );
 });
+
+
+test("document_reference is a strict metadata-only block for existing Library resources", () => {
+  const schema = AGENT_STRUCTURED_RESPONSE_SCHEMA as unknown as SchemaNode;
+  const blocks = schema.properties?.blocks?.items?.anyOf ?? [];
+  const reference = blocks.find((block) =>
+    block.properties?.type?.enum?.includes("document_reference"),
+  );
+  assert.ok(reference, "document_reference block must be part of the response schema");
+  assert.deepEqual(reference.properties?.document?.properties?.resourceType?.enum, [
+    "uploaded_file", "generated_artifact",
+  ]);
+  assert.deepEqual(reference.properties?.document?.required, [
+    "resourceType", "resourceId", "title", "description", "fileName", "contentType",
+    "byteSize", "pageCount", "sourceThreadTitle", "summary",
+  ]);
+  assert.equal(reference.properties?.document?.additionalProperties, false);
+});
