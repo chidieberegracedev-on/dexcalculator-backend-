@@ -31,7 +31,7 @@ test("V2 core starts with the new DexCalc voice prompt and stays before per-rout
 test("base communication guidance teaches readable Markdown without overusing structured cards", () => {
   const instructions = buildAgentV2Instructions(routePlan("chat"));
 
-  assert.match(instructions, /Markdown inside the `text` field of a `paragraph` block/);
+  assert.match(instructions, /Markdown inside the text field of a paragraph block/);
   assert.match(instructions, /Put a blank line between separate paragraphs and ideas/);
   assert.match(instructions, /ordinary Markdown bullets/);
   assert.match(instructions, /Do not emit a list card for an ordinary explanatory list/);
