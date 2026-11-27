@@ -64,3 +64,15 @@ test("conversational token budgets increase without changing the established mod
   assert.equal(calc.reasoningEffort, "low");
   assert.equal(plan.reasoningEffort, "medium");
 });
+
+
+test("rich prose guidance and metadata-only document references are available on every route", () => {
+  for (const route of ["chat", "calc", "plan", "schedule", "document", "visual", "build", "app"] as const) {
+    const instructions = buildAgentV2Instructions(routePlan(route));
+    assert.match(instructions, /ordinary conversational bullets and numbered steps inside paragraph text/);
+    assert.match(instructions, /copy_card with contentType markdown or plain_text/);
+    assert.match(instructions, /document_reference block/);
+    assert.match(instructions, /Android resolves a fresh private URL only after the user taps/);
+    assert.match(instructions, /Reserve the list card for structured\/actionable collections/);
+  }
+});
