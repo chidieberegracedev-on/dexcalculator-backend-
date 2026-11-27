@@ -28,6 +28,18 @@ test("V2 core starts with the new DexCalc voice prompt and stays before per-rout
   assert.match(instructions, /Specialist skills are loadable on demand/);
 });
 
+test("base communication guidance teaches readable Markdown without overusing structured cards", () => {
+  const instructions = buildAgentV2Instructions(routePlan("chat"));
+
+  assert.match(instructions, /Markdown inside the `text` field of a `paragraph` block/);
+  assert.match(instructions, /Put a blank line between separate paragraphs and ideas/);
+  assert.match(instructions, /ordinary Markdown bullets/);
+  assert.match(instructions, /Do not emit a list card for an ordinary explanatory list/);
+  assert.match(instructions, /Reserve list blocks for special structured collections/);
+  assert.match(instructions, /Use copy_card only for a standalone or reusable text deliverable/);
+  assert.match(instructions, /Set codeBlock\.language accurately/);
+});
+
 test("style examples and continuation guidance are limited to chat, calc and plan", () => {
   for (const route of ["chat", "calc", "plan"] as const) {
     const instructions = buildAgentV2Instructions(routePlan(route));
