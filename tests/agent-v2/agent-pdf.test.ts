@@ -41,7 +41,7 @@ test("PDF renderer produces a valid exactly three-page PDF", () => {
   assert.ok(source.endsWith("%%EOF\n"));
 });
 
-test("PDF build creates a base64 PDF download artifact rather than a Markdown download", () => {
+test("PDF build returns UTF-8 Markdown source for backend conversion, not model-generated binary", () => {
   const plan = validateAgentBuildPlan({
     outputType: "pdf",
     title: "Saving for Your Dream Home",
@@ -61,11 +61,12 @@ test("PDF build creates a base64 PDF download artifact rather than a Markdown do
   assert.equal(block.type, "download");
   assert.equal(block.mime, "application/pdf");
   assert.equal(block.name, "saving-for-your-dream-home.pdf");
-  assert.equal(block.encoding, "base64");
-  const pdf = Buffer.from(String(block.content), "base64").toString("ascii");
-  assert.ok(pdf.startsWith("%PDF-1.4"));
-  assert.match(pdf, /\/Count 3/);
-  assert.equal((pdf.match(/\/Type \/Page\b/g) ?? []).length, 3);
+  assert.equal(block.format, "pdf");
+  assert.equal(block.sourceFormat, "markdown");
+  assert.equal(block.encoding, "utf8");
+  assert.equal(block.content, guide);
+  assert.equal(block.artifactId, null);
+  assert.equal(block.downloadUrl, null);
 });
 
 test("PDF plans require one Markdown or text source file", () => {
