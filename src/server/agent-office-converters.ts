@@ -104,7 +104,7 @@ function zipStore(files: Array<{ path: string; bytes: Buffer }>): Buffer {
   end.writeUInt32LE(directoryBytes,12);
   end.writeUInt32LE(offset,16);
   end.writeUInt16LE(0,20);
-  return Buffer.concat([...local,...central,end]);
+  return Buffer.concat([...local,...central,end].map((part) => Uint8Array.from(part)));
 }
 
 function paragraphRuns(value: string): string {
