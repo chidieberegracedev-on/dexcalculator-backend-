@@ -5,6 +5,7 @@ export type AgentSkillReadiness = "enabled" | "disabled" | "unknown";
 
 export interface AgentSkillRegistryEntry {
   id: string;
+  kind: "capability" | "knowledge";
   name: string;
   description: string;
   version: string;
@@ -68,6 +69,7 @@ export function collectAvailableSkillContextIds(args: {
 
 export interface AgentSkillSearchResult {
   id: string;
+  kind: "capability" | "knowledge";
   name: string;
   description: string;
   version: string;
@@ -110,6 +112,7 @@ export function searchAgentSkills(query: string, limit = 3): AgentSkillSearchRes
 
   return scored.map(({ skill }) => ({
     id: skill.id,
+    kind: skill.kind,
     name: skill.name,
     description: skill.description,
     version: skill.version,
