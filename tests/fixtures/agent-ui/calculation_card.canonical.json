@@ -16,7 +16,7 @@
         "primaryValue": "₦2,000",
         "currencyCode": "NGN",
         "inputsSummary": "Principal ₦1,000; 10 years",
-        "savedCalculationId": "will-be-cleared",
+        "savedCalculationId": null,
         "supportingMetrics": [
           {
             "id": "support_1",
