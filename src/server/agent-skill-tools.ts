@@ -90,10 +90,11 @@ export async function loadEnabledKnowledgeSkills(db: SupabaseClient): Promise<Ag
     .order("id", { ascending: true })
     .limit(100);
   if (error) throw new Error("AGENT_KNOWLEDGE_SKILLS_READ_FAILED");
-  cachedKnowledgeSkills = (data ?? []).map(cleanKnowledgeSkillRow)
+  const loadedSkills = (data ?? []).map(cleanKnowledgeSkillRow)
     .filter((skill: AgentKnowledgeSkill | null): skill is AgentKnowledgeSkill => skill !== null);
+  cachedKnowledgeSkills = loadedSkills;
   cachedKnowledgeSkillsAt = Date.now();
-  return cachedKnowledgeSkills.map((skill) => ({ ...skill, triggers: [...skill.triggers] }));
+  return loadedSkills.map((skill) => ({ ...skill, triggers: [...skill.triggers] }));
 }
 
 function relevance(query: string, fields: string[]): number {
