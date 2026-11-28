@@ -1095,3 +1095,22 @@ The canonical `calculator.fixedInputs` array contains `{key,value}` entries with
 ## 5.1 Continuation suggestion icon types
 
 The `iconType` enum is `sparkle`, `calendar`, `document`, `trend`, `target`, `calculator`, `plan`, `chart`, `check`, `copy`, `file`, `refresh`, `alert`, or `null`.
+
+
+### Download block format/sourceFormat
+
+The v1.2 canonical `download` block retains its existing source fields and adds required `format` and `sourceFormat` enums:
+
+| `format` | `sourceFormat` |
+| --- | --- |
+| `pdf` | `markdown` |
+| `md` | `markdown` |
+| `txt` | `plain` |
+| `csv` | `csv` |
+| `json` | `json` |
+| `html` | `html` |
+| `docx` | `markdown` |
+| `xlsx` | `sheets_json` |
+| `pptx` | `slides_json` (Phase 2b; not enabled by the current converter) |
+
+The model places full UTF-8 source text in `content`; it must not generate or attach binary file bytes. The backend chooses the final MIME type from `format`, validates the source pairing, converts DOCX/XLSX, stores the binary file privately, retains `source_content` and returns the materialized file fields in the Android wire DTO. Any conversion failure becomes an `error_card`.

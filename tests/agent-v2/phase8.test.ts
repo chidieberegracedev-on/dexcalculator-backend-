@@ -36,13 +36,14 @@ test("Android renderer adapter creates nested website/download/bundle payloads",
     summaryText: "",
     blocks: [
       { id: "w", type: "website", title: "Preview", description: "Local preview", html: "<h1>Hi</h1>", entryFile: "index.html", files: [] },
-      { id: "d", type: "download", name: "report.csv", mime: "text/csv", size: "10", content: "a,b", url: null },
+      { id: "d", type: "download", name: "report.csv", format: "csv", sourceFormat: "csv", mime: "text/csv", size: "10", content: "a,b", url: null },
       { id: "b", type: "bundle", name: "Site", entry: "index.html", files: [{ path: "index.html", mime: "text/html", size: 10, content: "<h1>Site</h1>" }] },
     ],
   });
   const blocks = response.blocks as Array<Record<string, unknown>>;
   assert.equal((blocks[0]?.website as Record<string, unknown>).html, "<h1>Hi</h1>");
   assert.equal((blocks[1]?.download as Record<string, unknown>).fileName, "report.csv");
+  assert.equal((blocks[1]?.download as Record<string, unknown>).format, "csv");
   assert.equal((blocks[2]?.bundle as Record<string, unknown>).projectName, "Site");
 });
 

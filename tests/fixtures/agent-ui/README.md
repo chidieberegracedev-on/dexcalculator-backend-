@@ -1,4 +1,4 @@
-# DexCalc Agent ↔ Android v1.1 golden fixtures
+# DexCalc Agent ↔ Android golden fixtures (Sync Contract v1.1 + AI Chat Spec v1.2)
 
 This directory is the shared golden-fixture source of truth for the backend adapter and Android renderer.
 
@@ -20,6 +20,12 @@ Block types:
 3. Preserve nullable and unknown-field tolerant behaviour from Sync Contract v1.1.
 4. Do not rename canonical backend fields to match Android. The adapter owns the conversion.
 5. Report any parser/render mismatch with the fixture filename and JSON path.
+
+## v1.2 download fixture fields
+
+Every canonical `download` block includes required `format` and `sourceFormat`. The adapter maps the materialized file into the Android-facing `download` object with `fileName`, `mimeType`, `format`, `byteSize`, `artifactId` and `downloadUrl`. The canonical-only `sourceFormat` is not a wire field.
+
+Typed previews use `POST /api/v1/agent/artifacts/typed-preview` with an `artifactId`; see `docs/agent-api-v1.md` for each preview kind and response shape.
 
 ## Verification
 

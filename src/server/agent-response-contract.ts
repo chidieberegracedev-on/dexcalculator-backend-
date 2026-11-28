@@ -4001,6 +4001,14 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "name": {
                 "type": "string"
               },
+              "format": {
+                "type": "string",
+                "enum": ["pdf","md","txt","csv","json","html","docx","xlsx","pptx"]
+              },
+              "sourceFormat": {
+                "type": "string",
+                "enum": ["markdown","plain","csv","json","html","sheets_json","slides_json","files"]
+              },
               "mime": {
                 "type": "string"
               },
@@ -4060,6 +4068,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "title",
               "fallbackText",
               "name",
+              "format",
+              "sourceFormat",
               "mime",
               "size",
               "content",

@@ -16,7 +16,7 @@
         "artifactId": "artifact_pdf_001",
         "fileName": "guide.pdf",
         "mimeType": "application/pdf",
-        "encoding": "base64",
+        "encoding": "utf8",
         "content": null,
         "format": "pdf",
         "byteSize": 1200,

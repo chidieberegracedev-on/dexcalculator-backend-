@@ -4,6 +4,7 @@ import {
   newArtifactAdminClient,
   resolveAgentArtifactFileLink,
   resolveAgentArtifactLinks,
+  resolveAgentArtifactTypedPreview,
   setArtifactPreviewSecurityHeaders,
 } from "./agent-artifacts.js";
 import {
@@ -74,6 +75,34 @@ export async function handleArtifactResolve(
     const code = error instanceof Error ? error.message : "ARTIFACT_RESOLVE_FAILED";
     sendError(res, code === "ARTIFACT_NOT_FOUND" ? 404 : 502, code,
       "The artifact could not be resolved for this account.");
+  }
+}
+
+export async function handleArtifactTypedPreview(
+  req: VercelRequest,
+  res: VercelResponse,
+): Promise<void> {
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use POST.");
+    return;
+  }
+  const context = await handleAgentAuth(req, res);
+  if (!context) return;
+  const body = getBody(req);
+  if (!validUuid(body.artifactId)) {
+    sendError(res, 400, "INVALID_ARTIFACT_ID", "A valid artifactId is required.");
+    return;
+  }
+  try {
+    const preview = await resolveAgentArtifactTypedPreview(context.db, context.user.id, body.artifactId);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.status(200).json({ ok: true, preview });
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "ARTIFACT_TYPED_PREVIEW_FAILED";
+    const status = code === "ARTIFACT_NOT_FOUND" ? 404
+      : code === "ARTIFACT_PREVIEW_SOURCE_INVALID" ? 422 : 502;
+    sendError(res, status, code, "DexCalc could not prepare the typed preview for this artifact.");
   }
 }
 

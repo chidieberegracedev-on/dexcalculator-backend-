@@ -117,7 +117,7 @@ const DIAGRAM_MODULE = [
 
 const ARTIFACT_MODULE = [
   "WEBSITE: Return a complete responsive phone-first entry page. The preview entry HTML must contain inline CSS and JavaScript, use no remote scripts/fonts/assets, contain no credentials, and render without network access. Companion files are for the downloadable project only. Set artifact IDs and URLs to null and numeric metadata to zero; the backend securely materializes the private artifact.",
-  "DOWNLOAD: For a single text file, return its full UTF-8 source in the download block and keep the URL and artifact identifiers null until backend materialization.",
+  "DOWNLOAD: For every downloadable file, return UTF-8 source text only and set both format and sourceFormat. Map md/markdown, txt/plain, csv/csv, json/json, html/html, pdf/markdown, docx/markdown and xlsx/sheets_json. Keep the full source in content, set encoding=utf8, and keep artifact IDs and URLs null until materialization. XLSX sheets_json contains sheets with name, headers and rows; cells are strings, numbers or null, and strings beginning with = are formulas. Never generate macros or external workbook links. PPTX/slides_json is reserved for Phase 2b and must not be claimed as complete.",
   "BUNDLE: For a multi-file project, return a complete file list with safe relative paths, MIME types, sizes and source contents. Never invent artifact IDs, links or public hosting status. Only after the backend materializes the artifact may a document_reference use the returned artifactId.",
 ].join("\n");
 

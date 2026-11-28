@@ -448,9 +448,13 @@ function normalizeConnector(connectorValue: unknown): Record<string, any> {
 function normalizedDownload(block: Record<string, any>): Record<string, any> {
   const name = typeof block.name === "string" ? block.name : "download";
   const mime = typeof block.mime === "string" ? block.mime : "application/octet-stream";
-  const isPdf = mime.toLowerCase() === "application/pdf" || /\.pdf$/i.test(name);
+  const extension = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+  const allowedFormats = new Set(["pdf","md","txt","csv","json","html","docx","xlsx","pptx"]);
+  const explicitFormat = typeof block.format === "string" && allowedFormats.has(block.format)
+    ? block.format : null;
+  const format = explicitFormat ?? (mime.toLowerCase() === "application/pdf" ? "pdf" : extension || null);
+  const isPdf = format === "pdf";
   const fileName = isPdf && !/\.pdf$/i.test(name) ? name.replace(/\.[^.]+$/, "") + ".pdf" : name;
-  const extension = fileName.includes(".") ? fileName.split(".").pop()!.toLowerCase() : "";
   const artifactId = block.artifactId ?? null;
   return {
     title: block.title ?? name,
@@ -458,9 +462,9 @@ function normalizedDownload(block: Record<string, any>): Record<string, any> {
     artifactId,
     fileName,
     mimeType: isPdf ? "application/pdf" : mime,
-    encoding: block.encoding === "base64" ? "base64" : "utf8",
-    content: isPdf || artifactId ? null : (typeof block.content === "string" && block.content ? block.content : null),
-    format: isPdf ? "pdf" : extension || null,
+    encoding: "utf8",
+    content: artifactId ? null : (typeof block.content === "string" && block.content ? block.content : null),
+    format,
     byteSize: typeof block.byteSize === "number" ? block.byteSize : 0,
     downloadUrl: block.downloadUrl ?? null,
     downloadExpiresInSeconds: typeof block.downloadExpiresInSeconds === "number" ? block.downloadExpiresInSeconds : 0,
@@ -628,7 +632,7 @@ function normalizeBlock(block: Record<string, any>, context: AndroidRendererAdap
     for (const key of ["description", "html", "entryFile", "files", "devices", "height", "artifactId", "previewUrl", "downloadUrl", "fileCount", "byteSize", "downloadExpiresInSeconds"]) delete next[key];
   } else if (type === "download") {
     next.download = normalizedDownload(next);
-    for (const key of ["name", "mime", "size", "content", "url", "artifactId", "downloadUrl", "byteSize", "downloadExpiresInSeconds", "encoding", "description"]) delete next[key];
+    for (const key of ["name", "mime", "size", "content", "url", "artifactId", "downloadUrl", "byteSize", "downloadExpiresInSeconds", "encoding", "description", "format", "sourceFormat"]) delete next[key];
   } else if (type === "bundle") {
     next.bundle = normalizedBundle(next);
     for (const key of ["name", "entry", "files", "artifactId", "previewUrl", "downloadUrl", "fileCount", "byteSize", "downloadExpiresInSeconds", "description"]) delete next[key];

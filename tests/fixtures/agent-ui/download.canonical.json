@@ -11,15 +11,17 @@
       "title": "Guide PDF",
       "fallbackText": null,
       "name": "guide.pdf",
+      "format": "pdf",
+      "sourceFormat": "markdown",
       "mime": "application/pdf",
-      "size": "1200 B",
-      "content": "cGRm",
+      "size": "1.2 KB",
+      "content": "",
       "url": null,
       "artifactId": "artifact_pdf_001",
       "downloadUrl": "https://example.com/guide.pdf",
       "byteSize": 1200,
       "downloadExpiresInSeconds": 3600,
-      "encoding": "base64"
+      "encoding": "utf8"
     }
   ],
   "continuationSuggestions": [
