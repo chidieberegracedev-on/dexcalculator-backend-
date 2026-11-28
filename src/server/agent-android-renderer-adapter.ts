@@ -501,7 +501,7 @@ function normalizedBundle(block: Record<string, any>): Record<string, any> {
     mimeType: file.mime ?? file.mimeType ?? "text/plain",
     isEntry: file.path === entryFile,
     byteSize: typeof file.byteSize === "number" ? file.byteSize
-      : typeof file.size === "string" && /^\\d+(?:\\.\\d+)?\\s*B$/i.test(file.size)
+      : typeof file.size === "string" && /^\d+(?:\.\d+)?\s*B$/i.test(file.size)
         ? Math.round(Number.parseFloat(file.size)) : typeof file.content === "string" ? new TextEncoder().encode(file.content).length : 0,
   }));
   return {
