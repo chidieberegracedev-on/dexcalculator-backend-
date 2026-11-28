@@ -97,7 +97,7 @@ export async function handleArtifactLibraryRename(
   if (!context) return;
   const body = getBody(req);
   const title = typeof body.title === "string"
-    ? body.title.replace(/[\\u0000-\\u001f\\u007f]/g, "").trim().slice(0, 120) : "";
+    ? body.title.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120) : "";
   if (!validUuid(body.artifactId) || !title) {
     sendError(res, 400, "ARTIFACT_RENAME_REQUEST_INVALID", "Provide artifactId and a non-empty title.");
     return;
