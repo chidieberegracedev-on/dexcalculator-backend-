@@ -54,6 +54,7 @@ function parseSkill(filePath) {
   if (!instructions) throw new Error(`Empty skill instructions in ${filePath}`);
   return {
     id: fields.id,
+    kind: "capability",
     name: fields.name,
     version: fields.version,
     description: fields.description,
@@ -81,7 +82,7 @@ if (packages.length < 7) throw new Error("The Agent Skill Manager requires at le
 const generated = [
   "// Generated from skills/{skill-id}/skill.md by scripts/generate-agent-skills.mjs. Do not edit by hand.",
   "export interface AgentSkillPackage {",
-  "  id: string; name: string; version: string; description: string;",
+  "  id: string; kind: \"capability\" | \"knowledge\"; name: string; version: string; description: string;",
   "  routes: string[]; triggers: string[]; requiresTools: string[]; requiresContext: string[];",
   "  allowedTools: string[]; allowedBlocks: string[]; promptModules: string[];",
   "  tokenBudget: number; instructions: string;",
