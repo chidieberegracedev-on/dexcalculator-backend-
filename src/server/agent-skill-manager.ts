@@ -202,6 +202,7 @@ export function getAgentSkillRegistry(args: {
     const ready = knownDevice && missingTools.length === 0 && missingContext.length === 0;
     return {
       id: skill.id,
+      kind: skill.kind,
       name: skill.name,
       description: skill.description,
       version: skill.version,
