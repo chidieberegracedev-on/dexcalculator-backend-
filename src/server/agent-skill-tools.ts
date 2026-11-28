@@ -82,7 +82,8 @@ const KNOWLEDGE_SKILLS_CACHE_MS = 60_000;
 
 export async function loadEnabledKnowledgeSkills(db: SupabaseClient): Promise<AgentKnowledgeSkill[]> {
   if (cachedKnowledgeSkills && Date.now() - cachedKnowledgeSkillsAt < KNOWLEDGE_SKILLS_CACHE_MS) {
-    return cachedKnowledgeSkills.map((skill) => ({ ...skill, triggers: [...skill.triggers] }));
+    const cached: AgentKnowledgeSkill[] = cachedKnowledgeSkills;
+    return cached.map((skill: AgentKnowledgeSkill) => ({ ...skill, triggers: [...skill.triggers] }));
   }
   const { data, error } = await (db as any).from("agent_knowledge_skills")
     .select("id,kind,name,description,version,triggers,instructions,token_budget,enabled")
@@ -94,7 +95,7 @@ export async function loadEnabledKnowledgeSkills(db: SupabaseClient): Promise<Ag
     .filter((skill: AgentKnowledgeSkill | null): skill is AgentKnowledgeSkill => skill !== null);
   cachedKnowledgeSkills = loadedSkills;
   cachedKnowledgeSkillsAt = Date.now();
-  return loadedSkills.map((skill) => ({ ...skill, triggers: [...skill.triggers] }));
+  return loadedSkills.map((skill: AgentKnowledgeSkill) => ({ ...skill, triggers: [...skill.triggers] }));
 }
 
 function relevance(query: string, fields: string[]): number {
