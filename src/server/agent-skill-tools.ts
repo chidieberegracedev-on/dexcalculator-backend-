@@ -76,15 +76,24 @@ function cleanKnowledgeSkillRow(value: unknown): AgentKnowledgeSkill | null {
 }
 
 /** Reads only enabled knowledge rows. Capability skills never come from the database. */
+let cachedKnowledgeSkills: AgentKnowledgeSkill[] | null = null;
+let cachedKnowledgeSkillsAt = 0;
+const KNOWLEDGE_SKILLS_CACHE_MS = 60_000;
+
 export async function loadEnabledKnowledgeSkills(db: SupabaseClient): Promise<AgentKnowledgeSkill[]> {
+  if (cachedKnowledgeSkills && Date.now() - cachedKnowledgeSkillsAt < KNOWLEDGE_SKILLS_CACHE_MS) {
+    return cachedKnowledgeSkills.map((skill) => ({ ...skill, triggers: [...skill.triggers] }));
+  }
   const { data, error } = await (db as any).from("agent_knowledge_skills")
     .select("id,kind,name,description,version,triggers,instructions,token_budget,enabled")
     .eq("enabled", true)
     .order("id", { ascending: true })
     .limit(100);
   if (error) throw new Error("AGENT_KNOWLEDGE_SKILLS_READ_FAILED");
-  return (data ?? []).map(cleanKnowledgeSkillRow)
+  cachedKnowledgeSkills = (data ?? []).map(cleanKnowledgeSkillRow)
     .filter((skill: AgentKnowledgeSkill | null): skill is AgentKnowledgeSkill => skill !== null);
+  cachedKnowledgeSkillsAt = Date.now();
+  return cachedKnowledgeSkills.map((skill) => ({ ...skill, triggers: [...skill.triggers] }));
 }
 
 function relevance(query: string, fields: string[]): number {
