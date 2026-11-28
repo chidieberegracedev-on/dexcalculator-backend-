@@ -11,10 +11,12 @@
       "title": "Compound interest",
       "fallbackText": null,
       "interactiveCalculator": {
-        "calculatorId": "compound",
-        "calculatorTitle": "Compound Interest",
+        "calculatorId": "COMPOUND",
+        "title": "Compound Interest",
         "description": "Explore growth.",
+        "currency": "₦",
         "currencyCode": "NGN",
+        "currencySymbol": "₦",
         "inputs": [
           {
             "key": "principal",
@@ -73,14 +75,6 @@
             "precision": 0
           }
         ],
-        "result": {
-          "id": "future_value",
-          "label": "Future value",
-          "unit": null,
-          "valuePrefix": "₦",
-          "valueSuffix": null,
-          "precision": 0
-        },
         "fixedInputs": [
           {
             "key": "compoundingFrequency",
@@ -91,9 +85,6 @@
             "value": "₦"
           }
         ],
-        "title": "Compound Interest",
-        "currency": "₦",
-        "currencySymbol": "₦",
         "primaryLabel": "Future value",
         "supportingMetrics": []
       }
