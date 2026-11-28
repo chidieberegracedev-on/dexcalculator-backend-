@@ -1,7 +1,9 @@
 /**
- * Server-side specialist skill discovery. Search is metadata-only; load returns
- * only the exact requested skill after checking device prerequisites.
+ * Server-side specialist skill discovery.
+ * Capability skills are code-reviewed packages; knowledge skills are fetched
+ * from the admin-managed Supabase catalogue and can never add tools or blocks.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAgentSkillAvailability, searchAgentSkills } from "./agent-skill-manager.js";
 
 export type AgentSkillToolName = "agent_skill_search" | "agent_skill_load";
@@ -11,11 +13,22 @@ export interface AgentSkillToolCall {
   arguments: Record<string, unknown>;
 }
 
+export interface AgentKnowledgeSkill {
+  id: string;
+  kind: "knowledge";
+  name: string;
+  description: string;
+  version: string;
+  triggers: string[];
+  tokenBudget: number;
+  instructions: string;
+}
+
 const TOOL_DECLARATIONS = [
   {
     type: "function",
     name: "agent_skill_search",
-    description: "Search DexCalc's specialist skills by a focused capability query. Returns at most three metadata-only matches; it does not load instructions or enable tools.",
+    description: "Search DexCalc capability and knowledge skills by a focused query. Returns at most three metadata-only matches; it does not load instructions or enable tools.",
     strict: true,
     parameters: {
       type: "object",
@@ -27,7 +40,7 @@ const TOOL_DECLARATIONS = [
   {
     type: "function",
     name: "agent_skill_load",
-    description: "Load one exact specialist skill by ID. The server checks current device tools and context before returning its instructions.",
+    description: "Load one exact skill ID returned by agent_skill_search. Up to three skills may be loaded per run. A run may load at most one additional capability skill; knowledge skills grant no tools or blocks.",
     strict: true,
     parameters: {
       type: "object",
@@ -40,6 +53,64 @@ const TOOL_DECLARATIONS = [
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function cleanKnowledgeSkillRow(value: unknown): AgentKnowledgeSkill | null {
+  if (!isRecord(value) || value.kind !== "knowledge" || value.enabled !== true) return null;
+  const id = typeof value.id === "string" ? value.id.trim() : "";
+  const name = typeof value.name === "string" ? value.name.trim() : "";
+  const description = typeof value.description === "string" ? value.description.trim() : "";
+  const version = typeof value.version === "string" ? value.version.trim() : "";
+  const instructions = typeof value.instructions === "string" ? value.instructions.trim() : "";
+  const triggers = Array.isArray(value.triggers)
+    ? value.triggers.filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim()).filter((item) => item.length >= 1 && item.length <= 80).slice(0, 32)
+    : [];
+  const tokenBudget = Number(value.token_budget);
+  if (!/^[a-z0-9][a-z0-9_-]{1,79}$/.test(id)
+    || !name || name.length > 120 || !description || description.length > 280
+    || !version || version.length > 32 || !triggers.length
+    || !instructions || instructions.length > 12000
+    || !Number.isInteger(tokenBudget) || tokenBudget < 100 || tokenBudget > 1500) return null;
+  return { id, kind: "knowledge", name, description, version, triggers, tokenBudget, instructions };
+}
+
+/** Reads only enabled knowledge rows. Capability skills never come from the database. */
+export async function loadEnabledKnowledgeSkills(db: SupabaseClient): Promise<AgentKnowledgeSkill[]> {
+  const { data, error } = await (db as any).from("agent_knowledge_skills")
+    .select("id,kind,name,description,version,triggers,instructions,token_budget,enabled")
+    .eq("enabled", true)
+    .order("id", { ascending: true })
+    .limit(100);
+  if (error) throw new Error("AGENT_KNOWLEDGE_SKILLS_READ_FAILED");
+  return (data ?? []).map(cleanKnowledgeSkillRow)
+    .filter((skill: AgentKnowledgeSkill | null): skill is AgentKnowledgeSkill => skill !== null);
+}
+
+function relevance(query: string, fields: string[]): number {
+  const terms = [...new Set(query.toLowerCase().split(/[^a-z0-9_.-]+/).filter((term) => term.length > 1))];
+  let score = 0;
+  const normalized = fields.map((field) => field.toLowerCase());
+  for (const term of terms) {
+    if (normalized.some((field) => field === term)) score += 10;
+    if (normalized.some((field) => field.includes(term))) score += 2;
+  }
+  return score;
+}
+
+export function validateAgentSkillLoadLimit(args: {
+  skillId: string;
+  kind: "capability" | "knowledge";
+  loadedSkillIds: readonly string[];
+  onDemandCapabilitySkillIds: readonly string[];
+}): { ok: true; duplicate: boolean } | { ok: false; code: string } {
+  const loaded = new Set(args.loadedSkillIds);
+  if (loaded.has(args.skillId)) return { ok: true, duplicate: true };
+  if (loaded.size >= 3) return { ok: false, code: "SKILL_LOAD_LIMIT_REACHED" };
+  if (args.kind === "capability" && args.onDemandCapabilitySkillIds.length >= 1) {
+    return { ok: false, code: "CAPABILITY_SKILL_LIMIT_REACHED" };
+  }
+  return { ok: true, duplicate: false };
 }
 
 export function getAgentSkillToolDeclarations(): Array<Record<string, unknown>> {
@@ -66,25 +137,72 @@ export function executeAgentSkillToolCall(args: {
   call: AgentSkillToolCall;
   availableToolIds: readonly string[];
   availableContextIds: readonly string[];
+  knowledgeSkills?: readonly AgentKnowledgeSkill[];
 }): Record<string, unknown> {
   if (args.call.name === "agent_skill_search") {
     const query = typeof args.call.arguments.query === "string" ? args.call.arguments.query.trim() : "";
     if (Object.keys(args.call.arguments).some((key) => key !== "query") || query.length < 2 || query.length > 120) {
       return { ok: false, code: "INVALID_SKILL_SEARCH_ARGUMENTS", message: "Provide one focused query between 2 and 120 characters." };
     }
-    return { ok: true, query, results: searchAgentSkills(query, 3), notice: "Search results contain metadata only. Load one exact skill ID for its instructions." };
+    const staticResults = searchAgentSkills(query, 5);
+    const knowledgeResults = (args.knowledgeSkills ?? []).map((skill) => ({
+      id: skill.id,
+      kind: "knowledge" as const,
+      name: skill.name,
+      description: skill.description,
+      version: skill.version,
+      routes: [] as string[],
+      triggers: [...skill.triggers],
+      requiresTools: [] as string[],
+      requiresContext: [] as string[],
+      allowedBlocks: [] as string[],
+    }));
+    const combined = [...staticResults, ...knowledgeResults]
+      .map((skill) => ({
+        skill,
+        score: relevance(query, [skill.id, skill.name, skill.description, ...skill.triggers]),
+      }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id))
+      .slice(0, 3)
+      .map((item) => item.skill);
+    return {
+      ok: true,
+      query,
+      results: combined,
+      notice: "Search results contain metadata only. Load an exact skill ID to receive its instructions. Knowledge skills never grant tools or response blocks.",
+    };
   }
 
   const skillId = typeof args.call.arguments.skill_id === "string" ? args.call.arguments.skill_id.trim() : "";
   if (Object.keys(args.call.arguments).some((key) => key !== "skill_id") || !skillId) {
     return { ok: false, code: "INVALID_SKILL_LOAD_ARGUMENTS", message: "Provide one exact skill_id." };
   }
+  const knowledge = (args.knowledgeSkills ?? []).find((skill) => skill.id === skillId);
+  if (knowledge) {
+    return {
+      ok: true,
+      skill: {
+        id: knowledge.id,
+        kind: "knowledge",
+        name: knowledge.name,
+        version: knowledge.version,
+        allowedTools: [],
+        allowedBlocks: [],
+        promptModules: [],
+        tokenBudget: knowledge.tokenBudget,
+        instructions: knowledge.instructions,
+      },
+      notice: "Knowledge-only instructions loaded. This skill cannot enable Android tools, permissions or response blocks.",
+    };
+  }
+
   const availability = getAgentSkillAvailability({
     skillId,
     availableToolIds: args.availableToolIds,
     availableContextIds: args.availableContextIds,
   });
-  if (!availability.skill) return { ok: false, code: "SKILL_NOT_FOUND", skillId, message: "No skill matches that exact ID. Search the catalogue first." };
+  if (!availability.skill) return { ok: false, code: "SKILL_NOT_FOUND", skillId, message: "No enabled skill matches that exact ID. Search the catalogue first." };
   if (!availability.ready) {
     return {
       ok: false,
@@ -99,11 +217,11 @@ export function executeAgentSkillToolCall(args: {
   return {
     ok: true,
     skill: {
-      id: skill.id, name: skill.name, version: skill.version,
+      id: skill.id, kind: "capability", name: skill.name, version: skill.version,
       allowedTools: [...skill.allowedTools], allowedBlocks: [...skill.allowedBlocks],
       promptModules: [...skill.promptModules], tokenBudget: skill.tokenBudget,
       instructions: skill.instructions,
     },
-    notice: "Only this requested skill was loaded. Tool access remains restricted by original user intent and device allowlist.",
+    notice: "Capability skill loaded. Tool access remains restricted by original user intent and the device allowlist.",
   };
 }
