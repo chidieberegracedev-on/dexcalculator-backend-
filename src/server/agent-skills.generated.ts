@@ -127,7 +127,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
       "render.calculator"
     ],
     "tokenBudget": 500,
-    "instructions": "Choose a calculator only from the IDs advertised by the device. Inspect the calculator schema before running it when the required inputs are not already known. Use calc.run for every authoritative result; never substitute mental arithmetic or JavaScript. Explain the supplied inputs, assumptions, currency and units. Never save or attach a result unless the user explicitly asks. If no compatible calculator is registered on this device, explain that limitation and ask for the required inputs or a supported alternative."
+    "instructions": "Choose a calculator only from the IDs advertised by the device. Inspect the calculator schema before running it when the required inputs are not already known. Use calc.run for every authoritative result; never substitute mental arithmetic or JavaScript. Explain the supplied inputs, assumptions, currency and units. Never save or attach a result unless the user explicitly asks. If no compatible calculator is registered on this device, explain that limitation and ask for the required inputs or a supported alternative.\n\nTAX interactive widgets are permitted only when fixedInputs contains an explicit non-empty country. Without a fixed country, use a calculation_card or explain the missing jurisdiction in prose."
   },
   {
     "id": "document-analysis",
