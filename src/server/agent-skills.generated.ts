@@ -1,6 +1,6 @@
 // Generated from skills/{skill-id}/skill.md by scripts/generate-agent-skills.mjs. Do not edit by hand.
 export interface AgentSkillPackage {
-  id: string; name: string; version: string; description: string;
+  id: string; kind: "capability" | "knowledge"; name: string; version: string; description: string;
   routes: string[]; triggers: string[]; requiresTools: string[]; requiresContext: string[];
   allowedTools: string[]; allowedBlocks: string[]; promptModules: string[];
   tokenBudget: number; instructions: string;
@@ -9,6 +9,7 @@ export interface AgentSkillPackage {
 export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   {
     "id": "app-control",
+    "kind": "capability",
     "name": "App Control",
     "version": "0.2.0",
     "description": "Navigate DexCalc, open supported calculators, search app data and change advertised settings.",
@@ -49,6 +50,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "artifact-builder",
+    "kind": "capability",
     "name": "Artifact Builder",
     "version": "0.4.0",
     "description": "Create private websites, downloadable files, multi-file bundles and PDF documents for preview and download.",
@@ -95,6 +97,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "calculator-workflows",
+    "kind": "capability",
     "name": "Calculator Workflows",
     "version": "0.3.0",
     "description": "Select and run registered DexCalc calculators, explain verified results, and prepare explicitly requested saves.",
@@ -141,6 +144,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "document-analysis",
+    "kind": "capability",
     "name": "Document Analysis",
     "version": "0.2.0",
     "description": "Summarize uploaded documents, extract figures and dates, and compare supplied files accurately.",
@@ -174,6 +178,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "financial-planning",
+    "kind": "capability",
     "name": "Financial Planning",
     "version": "0.3.0",
     "description": "Build practical financial plans from user-stated goals, constraints, calculations and app data.",
@@ -226,6 +231,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "native-content",
+    "kind": "capability",
     "name": "Native Content Cards",
     "version": "0.1.0",
     "description": "Compose editable drafts, recipes, maps, image galleries and honest native data cards using only verified context.",
@@ -276,6 +282,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "plans-and-scheduling",
+    "kind": "capability",
     "name": "Plans and Scheduling",
     "version": "0.3.0",
     "description": "Inspect and manage reminders, tasks, events and financial dates using the device calendar tools.",
@@ -319,6 +326,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "visual-output",
+    "kind": "capability",
     "name": "Visual Output",
     "version": "0.2.0",
     "description": "Choose accurate charts, diagrams and tables to explain supplied data and relationships.",
