@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { Buffer } from "node:buffer";
+import { parseAgentImageDimensions } from "./agent-image-metadata.js";
 import { randomUUID } from "node:crypto";
 import { createSupabaseAdminClient } from "./supabase-admin.js";
 
@@ -30,6 +32,8 @@ export interface AgentAttachmentInput {
   byteSize: number;
   signedUrl: string;
   extractionStatus: string;
+  width: number | null;
+  height: number | null;
 }
 
 function cleanFilename(value: string): string {
@@ -113,7 +117,7 @@ export async function completeAgentAttachmentUpload(
   },
 ): Promise<Record<string, unknown>> {
   const { data: attachment, error } = await db.from("agent_attachments")
-    .select("id,user_id,thread_id,storage_path,original_filename,content_type,byte_size,status,expires_at")
+    .select("id,user_id,thread_id,storage_path,original_filename,content_type,byte_size,status,expires_at,width,height")
     .eq("id", args.attachmentId)
     .eq("user_id", args.userId)
     .maybeSingle();
@@ -124,6 +128,8 @@ export async function completeAgentAttachmentUpload(
     fileName: attachment.original_filename,
     contentType: attachment.content_type,
     byteSize: attachment.byte_size,
+    width: attachment.width ?? null,
+    height: attachment.height ?? null,
     status: "ready",
   };
   if (attachment.status !== "pending_upload") throw new Error("ATTACHMENT_NOT_PENDING");
@@ -156,7 +162,18 @@ export async function completeAgentAttachmentUpload(
     throw new Error("ATTACHMENT_CONTENT_TYPE_MISMATCH");
   }
 
+  let dimensions: { width: number; height: number } | null = null;
+  if (String(attachment.content_type).toLowerCase().startsWith("image/")) {
+    const { data: original, error: imageReadError } = await db.storage.from(AGENT_ATTACHMENT_BUCKET)
+      .download(String(attachment.storage_path));
+    if (imageReadError || !original) throw new Error("ATTACHMENT_IMAGE_READ_FAILED");
+    const parsed = parseAgentImageDimensions(Buffer.from(await original.arrayBuffer()), String(attachment.content_type));
+    dimensions = { width: parsed.width, height: parsed.height };
+  }
+
   const { error: updateError } = await db.from("agent_attachments").update({
+    width: dimensions?.width ?? null,
+    height: dimensions?.height ?? null,
     status: "ready",
     sha256: args.sha256 ?? null,
     updated_at: new Date().toISOString(),
@@ -169,6 +186,8 @@ export async function completeAgentAttachmentUpload(
     fileName: attachment.original_filename,
     contentType: attachment.content_type,
     byteSize: attachment.byte_size,
+    width: dimensions?.width ?? null,
+    height: dimensions?.height ?? null,
     status: "ready",
   };
 }
@@ -182,7 +201,7 @@ export async function resolveAgentAttachments(
   if (ids.length === 0) return [];
 
   const { data, error } = await db.from("agent_attachments")
-    .select("id,user_id,thread_id,storage_path,original_filename,content_type,byte_size,status,extraction_status")
+    .select("id,user_id,thread_id,storage_path,original_filename,content_type,byte_size,status,extraction_status,width,height")
     .eq("user_id", args.userId)
     .eq("thread_id", args.threadId)
     .eq("status", "ready")
@@ -195,6 +214,28 @@ export async function resolveAgentAttachments(
 
   const resolved: AgentAttachmentInput[] = [];
   for (const item of data) {
+    let width = Number.isInteger(Number(item.width)) && Number(item.width) > 0 ? Number(item.width) : null;
+    let height = Number.isInteger(Number(item.height)) && Number(item.height) > 0 ? Number(item.height) : null;
+    const contentType = String(item.content_type);
+    if (contentType.toLowerCase().startsWith("image/")) {
+      // The model URL is always the original storage object, never a thumbnail or transform.
+      const { data: original, error: imageReadError } = await db.storage.from(AGENT_ATTACHMENT_BUCKET)
+        .download(String(item.storage_path));
+      if (imageReadError || !original) throw new Error("ATTACHMENT_IMAGE_READ_FAILED");
+      const actual = parseAgentImageDimensions(Buffer.from(await original.arrayBuffer()), contentType);
+      if (width !== null && height !== null && (width !== actual.width || height !== actual.height)) {
+        console.warn("[DexCalc] Image dimensions sent to model differ from stored dimensions", {
+          attachmentId: item.id, storedWidth: width, storedHeight: height,
+          actualWidth: actual.width, actualHeight: actual.height,
+        });
+      }
+      if (width !== actual.width || height !== actual.height) {
+        width = actual.width; height = actual.height;
+        await (db as any).from("agent_attachments").update({
+          width, height, updated_at: new Date().toISOString(),
+        }).eq("id", item.id).eq("user_id", args.userId);
+      }
+    }
     const { data: signed, error: signedError } = await db.storage
       .from(AGENT_ATTACHMENT_BUCKET)
       .createSignedUrl(String(item.storage_path), 15 * 60);
@@ -202,10 +243,12 @@ export async function resolveAgentAttachments(
     resolved.push({
       id: String(item.id),
       fileName: String(item.original_filename),
-      contentType: String(item.content_type),
+      contentType,
       byteSize: Number(item.byte_size),
       signedUrl: signed.signedUrl,
       extractionStatus: String(item.extraction_status ?? "pending"),
+      width,
+      height,
     });
   }
   return resolved;

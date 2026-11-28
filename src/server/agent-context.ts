@@ -132,10 +132,11 @@ export async function loadThreadContext(
 ): Promise<AssembledThreadContext> {
   const [{ data: messages, error: messageError }, { data: summary, error: summaryError }] = await Promise.all([
     db.from("agent_messages")
-      .select("id,role,content,created_at,run_id")
+      .select("id,role,content,created_at,run_id,seq,status,is_hidden")
       .eq("thread_id", threadId)
       .eq("user_id", userId)
-      .order("created_at", { ascending: true })
+      .eq("is_hidden", false)
+      .order("seq", { ascending: true })
       .limit(200),
     db.from("agent_summaries")
       .select("id,version,content,covers_to_message,token_count")

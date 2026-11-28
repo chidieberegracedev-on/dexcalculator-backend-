@@ -16,8 +16,12 @@ import {
   getOwnedRun,
   getRunEvents,
   getThreadMessages,
+  getThreadMessagesAfterSeq,
   getThreadHistoryPage,
   getAgentThreadListPage,
+  renameAgentThread,
+  softDeleteAgentThread,
+  searchAgentThreads,
   handleAgentAuth,
   toAndroidRunStatus,
   toApprovalRequest,
@@ -179,9 +183,63 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  // Thread lifecycle actions share this endpoint to stay inside the Vercel
+  // Hobby function limit while preserving account-scoped server-side auth.
+  if (req.method === "POST") {
+    const body = getBody(req);
+    const action = typeof body.action === "string" ? body.action : "";
+    if (action === "rename_thread") {
+      if (!validUuid(body.threadId) || typeof body.title !== "string") {
+        sendError(res, 400, "INVALID_THREAD_RENAME", "Provide a threadId and title.");
+        return;
+      }
+      try {
+        const thread = await renameAgentThread(context.db, context.user.id, body.threadId, body.title);
+        if (!thread) { sendError(res, 404, "THREAD_NOT_FOUND", "The conversation was not found."); return; }
+        res.status(200).json({ ok: true, thread });
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "THREAD_RENAME_FAILED";
+        sendError(res, code === "THREAD_TITLE_INVALID" ? 400 : 502, code,
+          "DexCalc could not rename this conversation.");
+      }
+      return;
+    }
+    if (action === "delete_thread") {
+      if (!validUuid(body.threadId) || body.confirm !== true) {
+        sendError(res, 400, "THREAD_DELETE_CONFIRMATION_REQUIRED", "Provide a threadId and confirm:true.");
+        return;
+      }
+      try {
+        const deleted = await softDeleteAgentThread(context.db, context.user.id, body.threadId);
+        if (!deleted) { sendError(res, 404, "THREAD_NOT_FOUND", "The conversation was not found."); return; }
+        res.status(200).json({ ok: true, threadId: body.threadId, deleted: true, softDeleted: true });
+      } catch {
+        sendError(res, 502, "THREAD_DELETE_FAILED", "DexCalc could not delete this conversation.");
+      }
+      return;
+    }
+  }
+
+  if (req.method === "DELETE") {
+    const rawThreadId = req.query.threadId;
+    const threadId = Array.isArray(rawThreadId) ? rawThreadId[0] : rawThreadId;
+    if (!validUuid(threadId)) {
+      sendError(res, 400, "INVALID_THREAD_ID", "Provide a valid threadId.");
+      return;
+    }
+    try {
+      const deleted = await softDeleteAgentThread(context.db, context.user.id, threadId);
+      if (!deleted) { sendError(res, 404, "THREAD_NOT_FOUND", "The conversation was not found."); return; }
+      res.status(200).json({ ok: true, threadId, deleted: true, softDeleted: true });
+    } catch {
+      sendError(res, 502, "THREAD_DELETE_FAILED", "DexCalc could not delete this conversation.");
+    }
+    return;
+  }
+
   if (req.method !== "GET") {
-    res.setHeader("Allow", "GET");
-    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET for agent status.");
+    res.setHeader("Allow", "GET, POST, DELETE");
+    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET, POST or DELETE.");
     return;
   }
 
@@ -190,14 +248,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   const rawThreads = req.query.threads;
   const threadsFlag = Array.isArray(rawThreads) ? rawThreads[0] : rawThreads;
 
+  if (mode === "search") {
+    const rawQuery = req.query.q;
+    const query = Array.isArray(rawQuery) ? rawQuery[0] : rawQuery;
+    try {
+      const threads = await searchAgentThreads(context.db, context.user.id, query, 30);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({ ok: true, mode: "thread_search", query, threads });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "THREAD_SEARCH_FAILED";
+      sendError(res, code === "THREAD_SEARCH_QUERY_INVALID" ? 400 : 502, code,
+        "DexCalc could not search your conversations.");
+    }
+    return;
+  }
+
   // Account-scoped thread discovery is required on every signed-in device.
-  // Incognito threads are intentionally excluded from cross-device sync.
+  // Incognito and soft-deleted threads are intentionally excluded from sync.
   if (mode === "threads" || threadsFlag === "1") {
     const rawLimit = req.query.limit;
     const limitText = Array.isArray(rawLimit) ? rawLimit[0] : rawLimit;
-    const limit = limitText === undefined ? 50 : Number(limitText);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-      sendError(res, 400, "INVALID_THREAD_LIMIT", "limit must be an integer between 1 and 100.");
+    const limit = limitText === undefined ? 30 : Number(limitText);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 30) {
+      sendError(res, 400, "INVALID_THREAD_LIMIT", "limit must be between 1 and 30.");
       return;
     }
 
@@ -230,6 +303,40 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       });
     } catch {
       sendError(res, 502, "THREAD_LIST_FAILED", "DexCalc could not load your conversations. Your local list has been kept.");
+    }
+    return;
+  }
+
+  if (mode === "messages") {
+    const rawThreadId = req.query.threadId;
+    const threadId = Array.isArray(rawThreadId) ? rawThreadId[0] : rawThreadId;
+    const rawAfterSeq = req.query.afterSeq;
+    const afterSeqText = Array.isArray(rawAfterSeq) ? rawAfterSeq[0] : rawAfterSeq;
+    const afterSeq = afterSeqText === undefined ? 0 : Number(afterSeqText);
+    const rawLimit = req.query.limit;
+    const limitText = Array.isArray(rawLimit) ? rawLimit[0] : rawLimit;
+    const limit = limitText === undefined ? 100 : Number(limitText);
+    if (!validUuid(threadId) || !Number.isSafeInteger(afterSeq) || afterSeq < 0
+      || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+      sendError(res, 400, "INVALID_THREAD_MESSAGES_REQUEST",
+        "Provide threadId, a non-negative afterSeq and limit between 1 and 100.");
+      return;
+    }
+    try {
+      const { data: thread, error: threadError } = await context.db.from("agent_threads")
+        .select("id,title").eq("id", threadId).eq("user_id", context.user.id)
+        .is("deleted_at", null).maybeSingle();
+      if (threadError) throw new Error("THREAD_MESSAGES_LOOKUP_FAILED");
+      if (!thread) { sendError(res, 404, "THREAD_NOT_FOUND", "The conversation was not found."); return; }
+      const page = await getThreadMessagesAfterSeq(context.db, threadId, context.user.id, afterSeq, limit);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({
+        ok: true, mode: "thread_messages", threadId, afterSeq,
+        messages: page.messages, hasMore: page.hasMore, nextAfterSeq: page.nextAfterSeq,
+        serverTime: new Date().toISOString(),
+      });
+    } catch {
+      sendError(res, 502, "THREAD_MESSAGES_FAILED", "DexCalc could not load the latest conversation messages.");
     }
     return;
   }
@@ -271,6 +378,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         .select("id,title,created_at,updated_at")
         .eq("id", threadId)
         .eq("user_id", context.user.id)
+        .is("deleted_at", null)
         .maybeSingle();
       if (threadError) throw new Error("THREAD_HISTORY_LOOKUP_FAILED");
       if (!thread) {

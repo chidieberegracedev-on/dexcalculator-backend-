@@ -99,8 +99,6 @@ create unique index if not exists agent_runs_one_active_per_thread_uidx on publi
 
 alter table public.agent_attachments add column if not exists width integer null, add column if not exists height integer null;
 alter table public.uploads add column if not exists width integer null, add column if not exists height integer null;
-alter table public.agent_threads drop constraint if exists agent_threads_title_length_check;
-alter table public.agent_threads add constraint agent_threads_title_length_check check(char_length(title) between 1 and 72);
 create index if not exists agent_threads_user_active_activity_idx on public.agent_threads(user_id,updated_at desc,id desc)
  where deleted_at is null and incognito=false;
 

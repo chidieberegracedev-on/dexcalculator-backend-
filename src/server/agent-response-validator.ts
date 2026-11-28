@@ -21,6 +21,83 @@ function getValidator(schema: AnySchema): ValidateFunction {
   return compiled;
 }
 
+function normalizedHttps(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function phraseWordCount(value: string): number {
+  return value.trim().split(/\s+/u).filter(Boolean).length;
+}
+
+function sanitizeMarkdownLinks(value: string, allowedSources: Set<string>): string {
+  return value.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+[^)]*)?\)/g, (whole, phrase: string, rawUrl: string) => {
+    const normalized = normalizedHttps(rawUrl);
+    if (!normalized || !allowedSources.has(normalized)
+      || phraseWordCount(phrase) < 3 || phraseWordCount(phrase) > 8) {
+      return phrase;
+    }
+    return whole;
+  });
+}
+
+/**
+ * Keep inline cited links consistent with the response's own citation blocks.
+ * Invalid, non-HTTPS, unlisted, or sentence-length links are rendered as plain text.
+ */
+export function sanitizeCitedMarkdownLinks<T>(value: T): T {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const response = value as Record<string, unknown>;
+  const blocks = Array.isArray(response.blocks) ? response.blocks : [];
+  const allowedSources = new Set<string>();
+  for (const block of blocks) {
+    if (!block || typeof block !== "object" || Array.isArray(block)) continue;
+    const record = block as Record<string, unknown>;
+    if (record.type !== "citation") continue;
+    const citation = record.citation && typeof record.citation === "object" && !Array.isArray(record.citation)
+      ? record.citation as Record<string, unknown> : record;
+    const sources = Array.isArray(citation.sources) ? citation.sources : [];
+    for (const source of sources) {
+      if (!source || typeof source !== "object" || Array.isArray(source)) continue;
+      const url = (source as Record<string, unknown>).url;
+      if (typeof url === "string") {
+        const normalized = normalizedHttps(url);
+        if (normalized) allowedSources.add(normalized);
+      }
+    }
+  }
+
+  const textKeys = new Set(["text", "body", "detail", "fallbackText", "caption", "subtitle", "message", "summaryText"]);
+  const walk = (node: unknown, codeContext = false, key = ""): unknown => {
+    if (typeof node === "string") {
+      return !codeContext && textKeys.has(key) ? sanitizeMarkdownLinks(node, allowedSources) : node;
+    }
+    if (Array.isArray(node)) return node.map((item) => walk(item, codeContext, key));
+    if (!node || typeof node !== "object") return node;
+    const record = node as Record<string, unknown>;
+    const isCode = codeContext || record.type === "code" || record.type === "code_block";
+    const result: Record<string, unknown> = {};
+    for (const [childKey, child] of Object.entries(record)) {
+      if (childKey === "url" || childKey === "domain" || childKey === "mime" || childKey === "fileName") {
+        result[childKey] = child;
+      } else if (!isCode && childKey === "rows" && Array.isArray(child)) {
+        result[childKey] = child.map((row) => Array.isArray(row)
+          ? row.map((cell) => typeof cell === "string" ? sanitizeMarkdownLinks(cell, allowedSources) : cell)
+          : walk(row, false, childKey));
+      } else {
+        result[childKey] = walk(child, isCode, childKey);
+      }
+    }
+    return result;
+  };
+  return walk(value) as T;
+}
+
 export function validateAgentResponse(
   value: unknown,
   schema: AnySchema = defaultSchema,

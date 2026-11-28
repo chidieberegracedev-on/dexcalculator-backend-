@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseAgentImageDimensions } from "./agent-image-metadata.js";
 
 export const AGENT_UPLOAD_BUCKET = "agent-attachments";
 export const MAX_LIBRARY_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -28,6 +29,8 @@ type UploadRow = {
   name: string;
   mime: string;
   size_bytes: number;
+  width: number | null;
+  height: number | null;
   sha256: string | null;
   storage_path: string;
   thumb_path: string | null;
@@ -69,6 +72,8 @@ function toPublicUpload(row: UploadRow): Record<string, unknown> {
     name: row.name,
     mime: row.mime,
     sizeBytes: Number(row.size_bytes),
+    width: Number.isInteger(Number(row.width)) && Number(row.width) > 0 ? Number(row.width) : null,
+    height: Number.isInteger(Number(row.height)) && Number(row.height) > 0 ? Number(row.height) : null,
     sha256: row.sha256,
     createdAt: row.created_at,
     status: row.status,
@@ -88,22 +93,14 @@ async function signPath(
   return result.error || !result.data?.signedUrl ? null : result.data.signedUrl;
 }
 
-async function getThumbnailUrl(db: SupabaseClient, row: UploadRow): Promise<string | null> {
+async async function getThumbnailUrl(db: SupabaseClient, row: UploadRow): Promise<string | null> {
   if (row.thumb_path) {
     const storedThumb = await signPath(db, row.thumb_path);
     if (storedThumb) return storedThumb;
   }
-  // Image transformations are plan-gated in Supabase. Fall back to the
-  // private original URL; Android still crops it inside a fixed thumbnail box.
-  if (row.kind === "photo") {
-    const transformed = await signPath(db, row.storage_path, {
-      width: 640, height: 640, resize: "cover",
-    });
-    if (transformed) return transformed;
-    // Storage image transformations depend on the project's plan. A signed
-    // original still provides a valid preview that Android can crop locally.
-    return await signPath(db, row.storage_path);
-  }
+  // Never transform the original into a square cover thumbnail. If no
+  // separately uploaded thumbnail exists, Android may display the original
+  // URL in an aspect-ratio-preserving container.
   return null;
 }
 
@@ -130,7 +127,7 @@ export async function createLibraryUpload(
 
   if (sha256) {
     const { data: duplicate, error } = await tables.from("uploads")
-      .select("id,user_id,kind,name,mime,size_bytes,sha256,storage_path,thumb_path,status,created_at,deleted_at")
+      .select("id,user_id,kind,name,mime,size_bytes,width,height,sha256,storage_path,thumb_path,status,created_at,deleted_at")
       .eq("user_id", args.userId)
       .eq("sha256", sha256)
       .eq("status", "ready")
@@ -200,6 +197,8 @@ export async function createLibraryUpload(
     name,
     mime,
     sizeBytes: args.sizeBytes,
+    width: null,
+    height: null,
     uploadUrl: signed.signedUrl,
     method: "PUT",
     headers: { "Content-Type": mime },
@@ -235,7 +234,7 @@ export async function completeLibraryUpload(
 ): Promise<Record<string, unknown>> {
   const tables = dbTables(db);
   const { data: rowData, error } = await tables.from("uploads")
-    .select("id,user_id,kind,name,mime,size_bytes,sha256,storage_path,thumb_path,status,created_at,deleted_at,expires_at")
+    .select("id,user_id,kind,name,mime,size_bytes,width,height,sha256,storage_path,thumb_path,status,created_at,deleted_at,expires_at")
     .eq("id", args.uploadId)
     .eq("user_id", args.userId)
     .maybeSingle();
@@ -262,9 +261,10 @@ export async function completeLibraryUpload(
   if (bytes.byteLength !== Number(row.size_bytes)) throw new Error("UPLOAD_SIZE_MISMATCH");
   const digest = createHash("sha256").update(new Uint8Array(bytes)).digest("hex");
   if (args.sha256 && args.sha256 !== digest) throw new Error("UPLOAD_HASH_MISMATCH");
+  const dimensions = row.kind === "photo" ? parseAgentImageDimensions(bytes, row.mime) : null;
 
   const { data: duplicate, error: duplicateError } = await tables.from("uploads")
-    .select("id,user_id,kind,name,mime,size_bytes,sha256,storage_path,thumb_path,status,created_at,deleted_at")
+    .select("id,user_id,kind,name,mime,size_bytes,width,height,sha256,storage_path,thumb_path,status,created_at,deleted_at")
     .eq("user_id", args.userId)
     .eq("sha256", digest)
     .eq("status", "ready")
@@ -299,18 +299,20 @@ export async function completeLibraryUpload(
 
   const { data: updated, error: updateError } = await tables.from("uploads").update({
     sha256: digest,
+    width: dimensions?.width ?? null,
+    height: dimensions?.height ?? null,
     thumb_path: verifiedThumbPath,
     status: "ready",
     expires_at: null,
     updated_at: new Date().toISOString(),
   }).eq("id", row.id).eq("user_id", args.userId)
-    .select("id,user_id,kind,name,mime,size_bytes,sha256,storage_path,thumb_path,status,created_at,deleted_at")
+    .select("id,user_id,kind,name,mime,size_bytes,width,height,sha256,storage_path,thumb_path,status,created_at,deleted_at")
     .single();
   if (updateError || !updated) {
     // A concurrent upload with the same verified digest may have won the
     // unique index. Re-read that row rather than exposing a raw constraint error.
     const { data: concurrent } = await tables.from("uploads")
-      .select("id,user_id,kind,name,mime,size_bytes,sha256,storage_path,thumb_path,status,created_at,deleted_at")
+      .select("id,user_id,kind,name,mime,size_bytes,width,height,sha256,storage_path,thumb_path,status,created_at,deleted_at")
       .eq("user_id", args.userId).eq("sha256", digest)
       .eq("status", "ready").is("deleted_at", null).maybeSingle();
     if (concurrent) {
@@ -396,7 +398,7 @@ export async function getLibraryUpload(
 ): Promise<Record<string, unknown> | null> {
   const tables = dbTables(db);
   const { data, error } = await tables.from("uploads")
-    .select("id,user_id,kind,name,mime,size_bytes,sha256,storage_path,thumb_path,status,created_at,deleted_at")
+    .select("id,user_id,kind,name,mime,size_bytes,width,height,sha256,storage_path,thumb_path,status,created_at,deleted_at")
     .eq("id", args.uploadId).eq("user_id", args.userId)
     .eq("status", "ready").is("deleted_at", null).maybeSingle();
   if (error) throw new Error("UPLOAD_LOOKUP_FAILED");
@@ -473,7 +475,7 @@ export async function linkLibraryUploadsToThread(
   if (!ids.length) return [];
   const tables = dbTables(db);
   const { data: uploads, error } = await tables.from("uploads")
-    .select("id,user_id,name,mime,size_bytes,sha256,storage_path,status,deleted_at")
+    .select("id,user_id,name,mime,size_bytes,width,height,sha256,storage_path,status,deleted_at")
     .eq("user_id", args.userId).eq("status", "ready").is("deleted_at", null)
     .in("id", ids);
   if (error) throw new Error("UPLOAD_ATTACH_LOOKUP_FAILED");
@@ -497,6 +499,8 @@ export async function linkLibraryUploadsToThread(
       original_filename: upload.name,
       content_type: upload.mime,
       byte_size: upload.size_bytes,
+      width: upload.width ?? null,
+      height: upload.height ?? null,
       sha256: upload.sha256,
       status: "ready",
       extraction_status: "pending",
@@ -533,7 +537,7 @@ export async function hydrateMessageAttachmentPreviews(
   const uploadMap = new Map<string, UploadRow>();
   if (uploadIds.length) {
     const { data, error } = await table.from("uploads")
-      .select("id,user_id,kind,name,mime,size_bytes,sha256,storage_path,thumb_path,status,created_at,deleted_at")
+      .select("id,user_id,kind,name,mime,size_bytes,width,height,sha256,storage_path,thumb_path,status,created_at,deleted_at")
       .eq("user_id", userId).in("id", uploadIds);
     if (error) throw new Error("MESSAGE_UPLOAD_PREVIEW_LOOKUP_FAILED");
     for (const row of (data ?? []) as UploadRow[]) uploadMap.set(String(row.id), row);
@@ -542,7 +546,7 @@ export async function hydrateMessageAttachmentPreviews(
   const legacyMap = new Map<string, Record<string, unknown>>();
   if (attachmentIds.length) {
     const { data, error } = await table.from("agent_attachments")
-      .select("id,user_id,storage_path,original_filename,content_type,byte_size")
+      .select("id,user_id,storage_path,original_filename,content_type,byte_size,width,height")
       .eq("user_id", userId).in("id", attachmentIds);
     if (error) throw new Error("MESSAGE_ATTACHMENT_PREVIEW_LOOKUP_FAILED");
     for (const row of data ?? []) legacyMap.set(String(row.id), row);
@@ -576,7 +580,9 @@ export async function hydrateMessageAttachmentPreviews(
           url = await signPath(db, storagePath);
           if (row) thumbUrl = await getThumbnailUrl(db, row);
           else if (mime.startsWith("image/")) {
-            thumbUrl = await signPath(db, storagePath, { width: 640, height: 640, resize: "cover" }) ?? url;
+            // Legacy attachments have no separate thumbnail; use the original
+            // only and let Android fit it without cropping.
+            thumbUrl = null;
           }
           previewCache.set(cacheKey, { url, thumbUrl });
         }
@@ -587,6 +593,8 @@ export async function hydrateMessageAttachmentPreviews(
         name,
         mime,
         sizeBytes,
+        width: row ? row.width ?? null : legacy?.width ?? null,
+        height: row ? row.height ?? null : legacy?.height ?? null,
         kind: row?.kind ?? (mime.startsWith("image/") ? "photo" : "file"),
         thumbUrl,
         previewUrl: url,

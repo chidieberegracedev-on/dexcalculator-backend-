@@ -23,6 +23,8 @@ test("V2 core starts with the new DexCalc voice prompt and stays before per-rout
   assert.ok(styleStart > coreEnd);
   assert.match(instructions, /The full conversational answer belongs in your paragraph blocks\./);
   assert.match(instructions, /summaryText is a one-line plain fallback for notifications and previews/);
+  assert.match(instructions, /link only the cited phrase \(3 to 8 words, never a whole sentence\)/);
+  assert.match(instructions, /listed in this response citation block/);
   assert.match(instructions, /Use Android tools only through run_android_action/);
   assert.match(instructions, /The backend creates approval cards/);
   assert.match(instructions, /Specialist skills are loadable on demand/);

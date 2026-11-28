@@ -39,7 +39,7 @@ import {
   canUseParallelAndroidTools,
   resolveAvailableToolIds,
 } from "./agent-v2.js";
-import { validateAgentResponse } from "./agent-response-validator.js";
+import { sanitizeCitedMarkdownLinks, validateAgentResponse } from "./agent-response-validator.js";
 import { recordAgentUsage, type AgentUsageContext } from "./agent-usage.js";
 import { enqueueAgentMemoryExtraction, processAgentMemoryExtraction } from "./agent-memory.js";
 import { buildAgentV2Instructions } from "./agent-prompts.js";
@@ -252,6 +252,7 @@ function buildSystemInstruction(clientContext: unknown, includeDynamicContext = 
   const safeContext = includeDynamicContext ? normalizeClientContext(clientContext) : {};
   return [
     "You are DexCalc, a capable, natural, warm AI assistant inside a financial calculator and planning app. Be useful beyond finance when the user asks; do not act like a narrow calculator bot.",
+    "When you use a source, link only the cited phrase (3 to 8 words, never a whole sentence) as Markdown. Every inline link must be an HTTPS URL listed in this response citation block. Never invent or infer a URL. If a response has no citation source, leave the text unlinked.",
     "Conversation comes first. For greetings and ordinary questions, reply naturally in prose. Use headings, paragraphs, concise lists, tables, metrics, charts, code or native cards only when they genuinely improve the answer. Never force every reply into a fixed block sequence or a pile of cards.",
     "Be conversational, attentive and appropriately detailed. Simple requests deserve quick answers; complex explanations, document reviews, comparisons, plans and code requests deserve enough depth to be useful. Do not impose an arbitrary short-answer limit or repeat generic introductions.",
     "You may write and explain code, including HTML, CSS, JavaScript, Kotlin, SQL and other languages when asked. Display ordinary code in a code block. For a complete website or landing page, prefer the canonical website block: provide title, description, html, entryFile, files, devices, height, fallbackText, and artifact metadata placeholders. The html field must contain a complete responsive phone-first entry page with inline CSS and JavaScript. Companion files use {path,mime,content}; they are retained in the downloadable project, while the entry page must preview without fetching them. Set artifactId, previewUrl and downloadUrl to null, fileCount, byteSize and downloadExpiresInSeconds to 0; the backend securely stores the output and fills in real artifact metadata. Do not place an entire website source inside a normal paragraph.",
@@ -846,7 +847,7 @@ function repairCanonicalAgentResponse(response: JsonObject, toolResults: AgentTo
 }
 
 function finalizeSafeAgentResponse(response: JsonObject, toolResults: AgentToolResultSnapshot[] = []): JsonObject {
-  const canonical = repairCanonicalAgentResponse(response, toolResults);
+  const canonical = sanitizeCitedMarkdownLinks(repairCanonicalAgentResponse(response, toolResults));
   return normalizeAndroidRendererResponse(canonical, { toolResults });
 }
 
@@ -865,9 +866,9 @@ async function createValidatedAssistantResponse(args: {
     : AGENT_STRUCTURED_RESPONSE_SCHEMA;
   const validateAndRepair = (candidateText: string): JsonObject | null => {
     if (!parseStructuredEnvelope(candidateText)) return null;
-    const canonical = normalizeStructuredResponse(candidateText);
+    const canonical = sanitizeCitedMarkdownLinks(normalizeStructuredResponse(candidateText));
     if (!validateAgentResponse(canonical, routeSchema).valid) return null;
-    const repaired = repairCanonicalAgentResponse(canonical, args.toolResults ?? []);
+    const repaired = sanitizeCitedMarkdownLinks(repairCanonicalAgentResponse(canonical, args.toolResults ?? []));
     return validateAgentResponse(repaired, routeSchema).valid ? repaired : null;
   };
   const initial = validateAndRepair(args.text);
@@ -944,7 +945,7 @@ export async function getRunEvents(
   const { data: assistantMessage } = await messageDb.from("agent_messages")
     .select("id").eq("run_id", runId).eq("user_id", userId)
     .eq("role", "assistant").eq("is_hidden", false)
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    .order("seq", { ascending: true }).limit(1).maybeSingle();
   return (data ?? []).map((row) => {
     const payload = isRecord(row.payload) ? row.payload : {};
     return {
@@ -1009,12 +1010,12 @@ export async function getThreadMessages(
 ): Promise<JsonObject[]> {
   const messageDb = db as any;
   const { data, error } = await messageDb.from("agent_messages")
-    .select("id,run_id,client_message_id,role,content,created_at,is_hidden")
+    .select("id,seq,run_id,client_message_id,role,content,created_at,is_hidden,status")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .eq("is_hidden", false)
-    .order("created_at", { ascending: true })
-    .order("id", { ascending: true })
+    .in("role", ["user","assistant"])
+    .order("seq", { ascending: true })
     .limit(100);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
   const messages = (data ?? [])
@@ -1031,19 +1032,58 @@ export async function getThreadMessages(
             ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\n")
           : JSON.stringify(row.content ?? {});
       return {
-        id: String(row.id),
-        messageId: String(row.id),
+        id: String(row.id), messageId: String(row.id), seq: Number(row.seq),
         clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
         runId: typeof row.run_id === "string" ? row.run_id : null,
-        role: row.role,
-        content: structured ? "" : messageText,
+        role: row.role, status: typeof row.status === "string" ? row.status : "completed",
+        content: structured ? "" : (messageText === "{}" ? "" : messageText),
         attachments: Array.isArray(content.attachments) ? content.attachments : [],
-        createdAt: Date.parse(String(row.created_at)) || Date.now(),
-        structuredResponse: structured,
+        createdAt: Date.parse(String(row.created_at)) || Date.now(), structuredResponse: structured,
       };
     });
   const previewed = await hydrateMessageAttachmentPreviews(db, userId, messages);
   return hydrateMessageFeedback(db, userId, previewed);
+}
+
+export async function getThreadMessagesAfterSeq(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  threadId: string,
+  userId: string,
+  afterSeq = 0,
+  limit = 100,
+): Promise<{ messages: JsonObject[]; hasMore: boolean; nextAfterSeq: number | null }> {
+  if (!Number.isInteger(afterSeq) || afterSeq < 0) throw new Error("THREAD_AFTER_SEQ_INVALID");
+  const boundedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  const { data, error } = await (db as any).from("agent_messages")
+    .select("id,seq,run_id,client_message_id,role,content,created_at,status")
+    .eq("thread_id", threadId).eq("user_id", userId).eq("is_hidden", false)
+    .in("role", ["user","assistant"]).gt("seq", afterSeq)
+    .order("seq", { ascending: true }).limit(boundedLimit + 1);
+  if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
+  const rows = data ?? [];
+  const hasMore = rows.length > boundedLimit;
+  const page = rows.slice(0, boundedLimit);
+  const messages = page.map((row: any) => {
+    const content = isRecord(row.content) ? row.content : {};
+    const structured = row.role === "assistant" && Array.isArray(content.blocks) ? content : null;
+    const messageText = typeof content.text === "string" ? content.text
+      : typeof content.summaryText === "string" ? content.summaryText
+      : typeof content.message === "string" ? content.message : "";
+    return {
+      id: String(row.id), messageId: String(row.id), seq: Number(row.seq),
+      clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
+      runId: typeof row.run_id === "string" ? row.run_id : null,
+      role: row.role, status: typeof row.status === "string" ? row.status : "completed",
+      content: structured ? "" : messageText,
+      attachments: Array.isArray(content.attachments) ? content.attachments : [],
+      createdAt: Date.parse(String(row.created_at)) || Date.now(),
+      structuredResponse: structured,
+    };
+  });
+  const previewed = await hydrateMessageAttachmentPreviews(db, userId, messages);
+  const hydrated = await hydrateMessageFeedback(db, userId, previewed);
+  const last = page.at(-1);
+  return { messages: hydrated, hasMore, nextAfterSeq: hasMore && last ? Number(last.seq) : null };
 }
 
 export interface AgentThreadHistoryCursor {
@@ -1067,10 +1107,11 @@ export async function getThreadHistoryPage(
   const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
   const messageDb = db as any;
   let query = messageDb.from("agent_messages")
-    .select("id,run_id,client_message_id,role,content,created_at,is_hidden")
+    .select("id,seq,run_id,client_message_id,role,content,created_at,is_hidden,status")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
-    .eq("is_hidden", false);
+    .eq("is_hidden", false)
+    .in("role", ["user","assistant"]);
 
   if (options.before) {
     const timestamp = new Date(options.before.createdAt);
@@ -1084,8 +1125,7 @@ export async function getThreadHistoryPage(
   }
 
   const { data, error } = await query
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
+    .order("seq", { ascending: false })
     .limit(limit + 1);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
   const descendingRows = data ?? [];
@@ -1103,15 +1143,13 @@ export async function getThreadHistoryPage(
           ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\n")
         : JSON.stringify(row.content ?? {});
     return {
-      id: String(row.id),
-      messageId: String(row.id),
+      id: String(row.id), messageId: String(row.id), seq: Number(row.seq),
       clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
       runId: typeof row.run_id === "string" ? row.run_id : null,
-      role: row.role,
-      content: structured ? "" : messageText,
+      role: row.role, status: typeof row.status === "string" ? row.status : "completed",
+      content: structured ? "" : (messageText === "{}" ? "" : messageText),
       attachments: Array.isArray(rowContent.attachments) ? rowContent.attachments : [],
-      createdAt: Date.parse(String(row.created_at)) || Date.now(),
-      structuredResponse: structured,
+      createdAt: Date.parse(String(row.created_at)) || Date.now(), structuredResponse: structured,
     };
   });
   const previewedMessages = await hydrateMessageAttachmentPreviews(db, userId, messages);
@@ -1140,15 +1178,14 @@ export async function getAgentThreadListPage(
     before?: AgentThreadListCursor | null;
   } = {},
 ): Promise<{
-  threads: Array<{ id: string; title: string; createdAt: string; updatedAt: string }>;
+  threads: Array<{ id: string; title: string; createdAt: string; updatedAt: string; lastMessageAt: string }>;
   hasMore: boolean;
   nextCursor: AgentThreadListCursor | null;
 }> {
   const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
   let query = db.from("agent_threads")
     .select("id,title,created_at,updated_at")
-    .eq("user_id", userId)
-    .eq("incognito", false);
+    .eq("user_id", userId).eq("incognito", false).is("deleted_at", null);
 
   if (options.before) {
     const timestamp = new Date(options.before.updatedAt);
@@ -1177,6 +1214,7 @@ export async function getAgentThreadListPage(
       title: typeof thread.title === "string" && thread.title.trim() ? thread.title : "Conversation",
       createdAt: String(thread.created_at),
       updatedAt: String(thread.updated_at),
+      lastMessageAt: String(thread.updated_at),
     })),
     hasMore,
     nextCursor: hasMore && last ? {
@@ -1205,7 +1243,7 @@ async function getFirstUserMessageText(
 ): Promise<string> {
   const { data } = await db.from("agent_messages")
     .select("content").eq("thread_id", threadId).eq("user_id", userId)
-    .eq("role", "user").order("created_at", { ascending: true }).limit(1).maybeSingle();
+    .eq("role", "user").order("seq", { ascending: true }).limit(1).maybeSingle();
   return isRecord(data?.content) && typeof data.content.text === "string" ? data.content.text : "";
 }
 
@@ -1218,9 +1256,9 @@ async function refreshThreadSummaryIfNeeded(args: {
   try {
     const [{ data: messages, error: messageError }, { data: previous, error: summaryError }] = await Promise.all([
       args.db.from("agent_messages")
-        .select("id,role,content,created_at,run_id")
-        .eq("thread_id", args.threadId).eq("user_id", args.userId)
-        .order("created_at", { ascending: true }).limit(200),
+        .select("id,role,content,created_at,run_id,seq,is_hidden")
+        .eq("thread_id", args.threadId).eq("user_id", args.userId).eq("is_hidden", false)
+        .order("seq", { ascending: true }).limit(200),
       args.db.from("agent_summaries")
         .select("id,version,content,covers_to_message,token_count")
         .eq("thread_id", args.threadId).eq("user_id", args.userId).eq("kind", "thread")
@@ -1348,45 +1386,37 @@ async function generateThreadTitleIfNeeded(args: {
 }
 
 async function saveAssistantMessage(
-  db: ReturnType<typeof createSupabaseAdminClient>,
-  threadId: string,
-  userId: string,
-  runId: string,
-  providerResponseId: string,
-  response: JsonObject,
+  db: ReturnType<typeof createSupabaseAdminClient>, threadId: string, userId: string,
+  runId: string, providerResponseId: string, response: JsonObject,
 ): Promise<void> {
   const tables = db as any;
   const { data: initiatingMessage, error: initiatingError } = await tables.from("agent_messages")
-    .select("is_hidden,parent_id")
-    .eq("run_id", runId).eq("user_id", userId).eq("role", "user")
-    .order("created_at", { ascending: true }).limit(1).maybeSingle();
+    .select("is_hidden,parent_id").eq("run_id", runId).eq("user_id", userId).eq("role", "user")
+    .order("seq", { ascending: true }).limit(1).maybeSingle();
   if (initiatingError) throw new Error("AGENT_REGENERATION_PARENT_LOOKUP_FAILED");
-  const parentMessageId = initiatingMessage?.is_hidden === true
-    && typeof initiatingMessage.parent_id === "string" ? initiatingMessage.parent_id : null;
-
-  const { data: inserted, error } = await tables.from("agent_messages").insert({
-    thread_id: threadId,
-    user_id: userId,
-    run_id: runId,
-    provider_response_id: providerResponseId,
-    role: "assistant",
-    content: response,
-    parent_id: parentMessageId,
-  }).select("id").maybeSingle();
-  if (error && error.code !== "23505") {
-    throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
+  const parentMessageId = initiatingMessage?.is_hidden === true && typeof initiatingMessage.parent_id === "string"
+    ? initiatingMessage.parent_id : null;
+  const { data: existing, error: existingError } = await tables.from("agent_messages")
+    .select("id").eq("run_id", runId).eq("user_id", userId).eq("role", "assistant")
+    .eq("is_hidden", false).order("seq", { ascending: true }).limit(1).maybeSingle();
+  if (existingError) throw new Error("AGENT_MESSAGE_LOOKUP_FAILED");
+  if (existing?.id) {
+    const { error } = await tables.from("agent_messages").update({
+      provider_response_id: providerResponseId, content: response,
+      status: "completed", edited_at: new Date().toISOString(),
+    }).eq("id", existing.id).eq("run_id", runId).eq("user_id", userId);
+    if (error) throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
+  } else {
+    const { data: inserted, error } = await tables.from("agent_messages").insert({
+      thread_id: threadId, user_id: userId, run_id: runId,
+      provider_response_id: providerResponseId, role: "assistant", content: response,
+      status: "completed", parent_id: parentMessageId,
+    }).select("id").maybeSingle();
+    if (error || !inserted?.id) throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error?.message ?? "No assistant row returned"}`);
   }
-  let savedId = typeof inserted?.id === "string" ? inserted.id : null;
-  if (!savedId) {
-    const { data: existing } = await tables.from("agent_messages").select("id")
-      .eq("run_id", runId).eq("user_id", userId).eq("role", "assistant")
-      .eq("provider_response_id", providerResponseId).maybeSingle();
-    savedId = typeof existing?.id === "string" ? existing.id : null;
-  }
-  if (parentMessageId && savedId) {
+  if (parentMessageId) {
     const { error: hideError } = await tables.from("agent_messages").update({
-      is_hidden: true,
-      edited_at: new Date().toISOString(),
+      is_hidden: true, edited_at: new Date().toISOString(),
     }).eq("id", parentMessageId).eq("user_id", userId).eq("role", "assistant");
     if (hideError) throw new Error("AGENT_REGENERATED_MESSAGE_REPLACEMENT_FAILED");
   }
@@ -1536,6 +1566,10 @@ async function writeInteractionFailure(
     error: { code: "AGENT_EXECUTION_FAILED", message: message.slice(0, 300) },
     completed_at: new Date().toISOString(),
   });
+  const { error: assistantError } = await (db as any).from("agent_messages")
+    .update({ status: "failed", edited_at: new Date().toISOString() })
+    .eq("run_id", runId).eq("user_id", userId).eq("role", "assistant").eq("is_hidden", false);
+  if (assistantError) throw new Error("AGENT_ASSISTANT_FAILURE_STATUS_WRITE_FAILED");
   await insertEvent(db, runId, userId, "failed", { label: "The agent could not complete this request." });
 }
 
@@ -3043,6 +3077,47 @@ export function generateAgentThreadTitle(firstMessage: string): string {
   return shortened.trimEnd() + "...";
 }
 
+export async function renameAgentThread(
+  db: ReturnType<typeof createSupabaseAdminClient>, userId: string, threadId: string, titleValue: unknown,
+): Promise<{ id: string; title: string; updatedAt: string } | null> {
+  const title = normalizeThreadTitle(titleValue);
+  if (!title) throw new Error("THREAD_TITLE_INVALID");
+  const { data, error } = await db.from("agent_threads").update({
+    title, updated_at: new Date().toISOString(),
+  }).eq("id", threadId).eq("user_id", userId).is("deleted_at", null)
+    .select("id,title,updated_at").maybeSingle();
+  if (error) throw new Error("THREAD_RENAME_FAILED");
+  return data ? { id: String(data.id), title: String(data.title), updatedAt: String(data.updated_at) } : null;
+}
+
+export async function softDeleteAgentThread(
+  db: ReturnType<typeof createSupabaseAdminClient>, userId: string, threadId: string,
+): Promise<boolean> {
+  const now = new Date().toISOString();
+  const { data, error } = await db.from("agent_threads").update({
+    deleted_at: now, updated_at: now,
+  }).eq("id", threadId).eq("user_id", userId).is("deleted_at", null)
+    .select("id").maybeSingle();
+  if (error) throw new Error("THREAD_DELETE_FAILED");
+  return Boolean(data);
+}
+
+export async function searchAgentThreads(
+  db: ReturnType<typeof createSupabaseAdminClient>, userId: string, queryValue: unknown, limit = 30,
+): Promise<Array<{ id: string; title: string; createdAt: string; updatedAt: string; lastMessageAt: string }>> {
+  const query = typeof queryValue === "string" ? queryValue.trim().replace(/[\u0000-\u001f\u007f]/g, "").slice(0, 100) : "";
+  if (query.length < 2) throw new Error("THREAD_SEARCH_QUERY_INVALID");
+  const { data, error } = await (db as any).rpc("search_agent_threads", {
+    p_user_id: userId, p_query: query, p_limit: Math.max(1, Math.min(50, Math.floor(limit))),
+  });
+  if (error) throw new Error("THREAD_SEARCH_FAILED");
+  return (data ?? []).map((row: any) => ({
+    id: String(row.id),
+    title: typeof row.title === "string" && row.title.trim() ? row.title : "Conversation",
+    createdAt: String(row.created_at), updatedAt: String(row.updated_at), lastMessageAt: String(row.updated_at),
+  }));
+}
+
 export async function ensureThread(
   db: SupabaseClient,
   userId: string,
@@ -3050,8 +3125,8 @@ export async function ensureThread(
   firstMessage: string,
 ): Promise<{ id: string; title: string } | null> {
   if (typeof threadId === "string" && threadId.length > 0) {
-    const { data, error } = await db.from("agent_threads").select("id,title")
-      .eq("id", threadId).eq("user_id", userId).maybeSingle();
+    const { data, error } = await db.from("agent_threads").select("id,title,deleted_at")
+      .eq("id", threadId).eq("user_id", userId).is("deleted_at", null).maybeSingle();
     if (error) throw new Error(`THREAD_READ_FAILED: ${error.message}`);
     if (!data) return null;
     let title = typeof data.title === "string" && data.title.trim() ? data.title : "New conversation";
@@ -3097,7 +3172,10 @@ export async function beginRun(args: {
   attachments?: Array<{ id: string; fileName: string; contentType: string; byteSize: number; uploadId?: string | null }>;
   hiddenUserMessage?: boolean;
   parentMessageId?: string | null;
-}): Promise<{ runId: string; created: boolean }> {
+}): Promise<{
+  runId: string; created: boolean; userMessageId: string; userSeq: number;
+  assistantMessageId: string; assistantSeq: number;
+}> {
   const { data, error } = await (args.db as any).rpc("begin_agent_run", {
     p_user_id: args.userId,
     p_thread_id: args.threadId,
@@ -3109,15 +3187,18 @@ export async function beginRun(args: {
   });
   if (error) throw new Error(`AGENT_RUN_CREATE_FAILED: ${error.message}`);
   const row = Array.isArray(data) ? data[0] : data;
-  if (!isRecord(row) || typeof row.run_id !== "string") {
-    throw new Error("AGENT_RUN_CREATE_FAILED: no run returned");
+  if (!isRecord(row) || typeof row.run_id !== "string"
+    || typeof row.user_message_id !== "string" || typeof row.assistant_message_id !== "string"
+    || typeof row.user_seq !== "number" || typeof row.assistant_seq !== "number") {
+    throw new Error("AGENT_RUN_CREATE_FAILED: message IDs and sequence numbers were not returned");
   }
   const runId = row.run_id;
   const created = row.created === true;
-  if (created) {
-    await insertEvent(args.db, runId, args.userId, "planning", { label: "Planning your request" });
-  }
-  return { runId, created };
+  if (created) await insertEvent(args.db, runId, args.userId, "planning", { label: "Planning your request" });
+  return {
+    runId, created, userMessageId: row.user_message_id, userSeq: row.user_seq,
+    assistantMessageId: row.assistant_message_id, assistantSeq: row.assistant_seq,
+  };
 }
 
 export function successEnvelope(

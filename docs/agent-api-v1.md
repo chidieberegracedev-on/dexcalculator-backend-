@@ -211,3 +211,61 @@ Use only actual persisted or received events:
 `planning`, `skill_loaded`, `tool_started`, `tool_completed`, `awaiting_approval`, `assistant_delta`, `completed`, `failed`, `cancelled`.
 
 Never expose internal model reasoning. Display only concise action labels and observable tool progress.
+
+
+## Conversation history and message ordering — AI Chat Spec v1.2
+
+The server is the source of message order. Android must persist the server-provided `seq` and query its local database ordered by `seq ASC`; timestamps are display-only.
+
+Every new turn creates one user row and one assistant placeholder row in the same run-start transaction. The placeholder has `status: "running"`; completion updates this row by its `assistantMessageId` and `runId`. It must not append a second assistant row for tool continuation.
+
+### POST /api/v1/agent/start
+
+Every new user submission must include a client-generated UUID `clientMessageId`. Reuse that exact ID only when retrying the same submission. A new intentional message requires a new UUID.
+
+The response includes these reconciliation fields for both new runs and idempotent replays:
+
+```json
+{
+  "threadId": "uuid",
+  "runId": "uuid",
+  "clientMessageId": "uuid",
+  "userMessageId": "uuid",
+  "userSeq": 41,
+  "assistantMessageId": "uuid",
+  "assistantSeq": 42,
+  "assistantMessageStatus": "running"
+}
+```
+
+The synchronous response may already contain a completed assistant response; in that case the same `assistantMessageId` and `assistantSeq` refer to the now-completed row. Legacy `messageId` remains an alias for `assistantMessageId`.
+
+A second active run for the same thread is rejected with HTTP `409` and error code `RUN_IN_PROGRESS`. A repeated `clientMessageId` with different thread/message/attachment content is rejected with HTTP `409` and `IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST`. A new submission without `clientMessageId` (or the legacy `Idempotency-Key` header) is rejected with HTTP `400` and `CLIENT_MESSAGE_ID_REQUIRED`.
+
+### GET /api/v1/agent/status?mode=threads
+
+Returns the account's non-incognito, non-deleted thread list, newest activity first. The default and maximum page size for this Android screen is 30. Each row includes `id`, `title`, `createdAt`, `updatedAt` and `lastMessageAt`. Pagination uses `beforeUpdatedAt` and `beforeId` from the previous response's `nextCursor`.
+
+### GET /api/v1/agent/status?mode=messages&threadId={uuid}&afterSeq={integer}&limit=100
+
+Returns visible user and assistant messages for the specified thread with `seq > afterSeq`, ordered by `seq ASC`. `afterSeq` defaults to 0 and `limit` is 1–100. Each message includes `messageId`/ `id`, `seq`, `clientMessageId`, `runId`, `role`, `status`, `content`, `attachments`, `createdAt`, and `structuredResponse` where applicable.
+
+The response includes `hasMore` and `nextAfterSeq`. On thread open, load local Room rows first, then request messages after the last locally confirmed `seq`; merge by `messageId`, reconcile optimistic user rows by `clientMessageId`, and render by `seq`. The assistant placeholder is a real row and must be updated in place by ID.
+
+### Rename, delete and search
+
+- Rename: `POST /api/v1/agent/status` with `{"action":"rename_thread","threadId":"uuid","title":"New title"}`.
+- Soft delete: `DELETE /api/v1/agent/status?threadId={uuid}`, or `POST /api/v1/agent/status` with `{"action":"delete_thread","threadId":"uuid","confirm":true}`. The UI must confirm before calling; the backend sets `deleted_at` and does not hard-delete the thread.
+- Search: `GET /api/v1/agent/status?mode=search&q={url-encoded-query}`. Search matches thread titles and visible user/assistant message content; queries must contain at least two characters.
+
+The older timestamp-cursor thread-history response remains for compatibility. New Android history synchronization should use `mode=messages&afterSeq`.
+
+## Original image preservation — AI Chat Spec v1.2
+
+Android uploads the original image bytes to the existing attachment or upload-library flow. Any display thumbnail is a separate upload and must never be substituted as the AI input. The backend model input is signed from the stored original object. Library and thread attachment metadata now includes `width` and `height` parsed from the original bytes (with EXIF orientation accounted for); the attachment manifest carries those dimensions.
+
+For message previews, `previewUrl` is the original image and `thumbUrl` is only a separate display thumbnail. `thumbUrl` can be null. When it is null, Android should render `previewUrl` in an aspect-ratio-preserving fit container rather than crop it. Full-screen zoom should always open the original `previewUrl`.
+
+## Cited phrases — AI Chat Spec v1.2
+
+When the assistant uses a source, it links only the cited phrase (3–8 words) as Markdown. The linked URL must be HTTPS and must appear in a citation block in that same response. The backend strips invalid, unlisted, non-HTTPS or overlong links to plain text. Android renders surviving inline links using brand green and an underline; tapping should open the source sheet rather than silently opening the URL.
