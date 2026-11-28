@@ -32,7 +32,7 @@ import { hydrateMessageAttachmentPreviews } from "./agent-uploads.js";
 import { validateAndroidToolArguments } from "./agent-tool-arguments.js";
 import { getAgentFileToolDeclarations, parseAgentFileToolCalls, executeAgentFileToolCall } from "./agent-file-tools.js";
 import { getAgentLibraryToolDeclarations, parseAgentLibraryToolCalls, executeAgentLibraryToolCall } from "./agent-library-tools.js";
-import { getAgentSkillToolDeclarations, parseAgentSkillToolCalls, executeAgentSkillToolCall } from "./agent-skill-tools.js";
+import { getAgentSkillToolDeclarations, parseAgentSkillToolCalls, executeAgentSkillToolCall, loadEnabledKnowledgeSkills, validateAgentSkillLoadLimit, type AgentKnowledgeSkill } from "./agent-skill-tools.js";
 import { normalizeAndroidRendererResponse } from "./agent-android-renderer-adapter.js";
 import {
   buildDeviceContextInput,
@@ -325,15 +325,22 @@ export async function createOpenAIResponse(args: {
   const availableToolIds = getAvailableToolIds(args.clientContext, v2);
   let routePlan: AgentRoutePlan | null = null;
   let storedConversationContextStats: JsonObject | null = null;
+  let knowledgeSkillInstructions: Array<{ id: string; version: string; tokenBudget: number; instructions: string }> = [];
   if (v2) {
     routePlan = args.routePlanOverride ?? null;
-    if (!routePlan && args.usageContext && args.functionResults?.length) {
+    if (args.usageContext && (args.functionResults?.length || args.routePlanOverride)) {
       const { data: stored } = await args.usageContext.db.from("agent_run_state")
         .select("provider_state").eq("run_id", args.usageContext.runId).maybeSingle();
       const providerState = isRecord(stored) && isRecord(stored.provider_state) ? stored.provider_state : {};
-      if (isAgentRoutePlan(providerState.agentPlan)) routePlan = providerState.agentPlan;
+      if (!routePlan && isAgentRoutePlan(providerState.agentPlan)) routePlan = providerState.agentPlan;
       if (isRecord(providerState.conversationContextStats)) {
         storedConversationContextStats = providerState.conversationContextStats;
+      }
+      if (Array.isArray(providerState.knowledgeSkillInstructions)) {
+        knowledgeSkillInstructions = providerState.knowledgeSkillInstructions.filter(isRecord)
+          .filter((skill) => typeof skill.id === "string" && typeof skill.version === "string"
+            && typeof skill.tokenBudget === "number" && typeof skill.instructions === "string")
+          .slice(0, 3) as Array<{ id: string; version: string; tokenBudget: number; instructions: string }>;
       }
     }
     if (!routePlan) {
@@ -476,7 +483,7 @@ export async function createOpenAIResponse(args: {
   }] : [];
   const body: JsonObject = {
     model: args.modelOverride ?? (v2 ? modelForRoute : serverConfig.openaiModelId),
-    instructions: v2 && routePlan ? buildAgentV2Instructions(routePlan) : buildSystemInstruction(args.clientContext, !v2),
+    instructions: v2 && routePlan ? buildAgentV2Instructions(routePlan, knowledgeSkillInstructions) : buildSystemInstruction(args.clientContext, !v2),
     tools: toolDeclarations.length > 0 ? toolDeclarations : undefined,
     tool_choice: toolDeclarations.length > 0 ? "auto" : "none",
     parallel_tool_calls: v2 ? (includeFileTools ? false : includeAndroidTools && canUseParallelAndroidTools(runToolIds)) : true,
