@@ -353,7 +353,7 @@ async function persistWebsiteArtifact(args: {
     .eq("role", "assistant").eq("is_hidden", false).order("seq", { ascending: true }).limit(1).maybeSingle();
   if (messageError) throw new Error("ARTIFACT_MESSAGE_LOOKUP_FAILED");
 
-  const fallbackDownloadName = `${title.replace(/[^\\p{L}\\p{N}._-]/gu, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "website"}-source.zip`;
+  const fallbackDownloadName = `${title.replace(/[^\p{L}\p{N}._-]/gu, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "website"}-source.zip`;
   const requestedDownloadName = args.downloadFileName
     ? cleanDisplayName(args.downloadFileName, fallbackDownloadName) : fallbackDownloadName;
   const downloadFileName = requestedDownloadName.toLowerCase().endsWith(".zip")
