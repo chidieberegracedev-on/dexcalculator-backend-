@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { resolveIdempotentSubmissionThreadId } from "../../../src/server/agent-idempotency.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
@@ -280,7 +281,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   try {
     // Atomic beginRun validates that an idempotency key is bound to this exact
     // thread, message and attachment set before replaying an existing run.
-    const threadIdInput = threadIdInputOverride ?? body.conversationId ?? body.threadId ?? null;
+    const requestedThreadId = threadIdInputOverride ?? body.conversationId ?? body.threadId ?? null;
+
+    // Resolve an idempotent retry to its original thread BEFORE ensureThread.
+    // Otherwise a retry with a lost/omitted threadId can create a second thread
+    // and then fail because the same clientMessageId is bound to the first one.
+    let existingSubmissionThreadId: string | null = null;
+    if (clientMessageId && regenerationParentMessageId === null) {
+      const { data: priorSubmission, error: priorSubmissionError } = await (context.db as any)
+        .from("agent_messages")
+        .select("thread_id")
+        .eq("user_id", context.user.id)
+        .eq("role", "user")
+        .eq("client_message_id", clientMessageId)
+        .maybeSingle();
+      if (priorSubmissionError) throw new Error("IDEMPOTENCY_LOOKUP_FAILED");
+      existingSubmissionThreadId = typeof priorSubmission?.thread_id === "string"
+        ? priorSubmission.thread_id
+        : null;
+    }
+
+    let threadIdInput: string | null;
+    try {
+      threadIdInput = resolveIdempotentSubmissionThreadId(
+        existingSubmissionThreadId,
+        requestedThreadId,
+      );
+    } catch {
+      sendError(res, 409, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST",
+        "This clientMessageId is already tied to another conversation. Generate a new UUID for a new message.");
+      return;
+    }
+
     const thread = await ensureThread(context.db, context.user.id, threadIdInput, message);
     if (!thread) {
       sendError(res, 404, "THREAD_NOT_FOUND", "The requested conversation was not found.");
