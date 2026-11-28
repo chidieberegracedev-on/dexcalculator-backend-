@@ -245,8 +245,8 @@ function parsePointDate(label: unknown, xValue: unknown): number | null {
 function normalizeChart(chartValue: unknown): Record<string, any> {
   const chart = isRecord(chartValue) ? { ...chartValue } : {};
   const interaction = isRecord(chart.interaction) ? { ...chart.interaction } : {};
-  const series = Array.isArray(chart.series) ? chart.series.filter(isRecord).map((item) => {
-    const next = { ...item, name: item.label };
+  const series: Array<Record<string, any>> = Array.isArray(chart.series) ? chart.series.filter(isRecord).map((item) => {
+    const next: Record<string, any> = { ...item, name: item.label };
     delete next.color;
     return next;
   }) : [];
