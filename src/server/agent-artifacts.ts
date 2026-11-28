@@ -486,6 +486,7 @@ function artifactManifest(files: Array<{ path: string; contentType: string; cont
   return files.map((file) => ({
     path: file.path,
     mime: file.contentType,
+    byteSize: Buffer.byteLength(file.content, "utf8"),
     content: "",
   }));
 }
@@ -537,6 +538,7 @@ export async function materializeAgentResponseArtifacts(args: {
             path: file.path,
             mime: file.contentType,
             size: formatArtifactSize(Buffer.byteLength(file.content, "utf8")),
+            byteSize: Buffer.byteLength(file.content, "utf8"),
             content: "",
           }));
         }

@@ -1,0 +1,44 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_images",
+      "type": "images",
+      "title": "Gallery",
+      "fallbackText": null,
+      "images": {
+        "query": "sample landscape",
+        "isSample": true,
+        "images": [
+          {
+            "id": "image_1",
+            "url": "https://example.com/photo.jpg",
+            "caption": "Example"
+          }
+        ]
+      }
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

@@ -8,7 +8,7 @@ triggers: [draft, email, write a message, social post, recipe, meal, ingredients
 requires_tools: []
 requires_context: []
 allowed_tools: []
-allowed_blocks: [draft, recipe, map, images, sports, election, connector, action_buttons]
+allowed_blocks: [draft, recipe, map, images, sports, election, connector, action_buttons, document_reference]
 prompt_modules: []
 token_budget: 650
 ---
@@ -26,4 +26,8 @@ Sports and election cards: Use only real provider data or data explicitly suppli
 
 Connector cards: List only actual DexCalc modules or integrations advertised by the device. Set isSupportedInApp=true only for a confirmed local route/module. Do not imply external third-party integrations are connected when they are not.
 
-Action buttons: Use only the six finite Android action types: open_plan, open_schedule, open_calculator, open_saved_calculation, copy_text and continue_prompt. Supply the exact required target or content for the selected action, use no more than three actions, and never invent plan, schedule, calculation or calculator IDs. continue_prompt only fills the composer; it does not send the message.
+Action buttons: Emit the canonical action_buttons block only after this skill is loaded. Use only the six finite Android action kinds: open_plan, open_schedule, open_calculator, open_saved_calculation, copy_text and continue_prompt. Set the canonical kind field, provide copyText for copy_text, supply the exact required target or content for the selected action, and use no more than three actions, and never invent plan, schedule, calculation or calculator IDs. continue_prompt only fills the composer; it does not send the message.
+
+Document references: Emit document_reference only when the resource ID is supplied by the current attachment manifest or by a backend-materialized artifact. Use resourceType=upload with uploadId, or resourceType=artifact with artifactId; exactly one ID must be non-null. Never create or guess an ID. Keep metadata factual and preserve ISO-8601 createdAt values.
+
+Continuation suggestions: iconType must be one of sparkle, calendar, document, trend, target, calculator, plan, chart, check, copy, file, refresh, alert, or null.

@@ -1,0 +1,43 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_download",
+      "type": "download",
+      "title": "Guide PDF",
+      "fallbackText": null,
+      "name": "guide.pdf",
+      "mime": "application/pdf",
+      "size": "1200 B",
+      "content": "cGRm",
+      "url": null,
+      "artifactId": "artifact_pdf_001",
+      "downloadUrl": "https://example.com/guide.pdf",
+      "byteSize": 1200,
+      "downloadExpiresInSeconds": 3600,
+      "encoding": "base64"
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

@@ -1,0 +1,86 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_chart",
+      "type": "chart",
+      "title": "Growth",
+      "description": "Date-based chart",
+      "chart": {
+        "chartType": "line",
+        "xAxisLabel": "Date",
+        "yAxisLabel": "Balance",
+        "valuePrefix": "₦",
+        "valueSuffix": null,
+        "legendVisible": true,
+        "series": [
+          {
+            "id": "series_1",
+            "label": "Balance",
+            "points": [
+              {
+                "label": "2026-10-01",
+                "value": 100,
+                "xValue": null,
+                "secondaryValue": null
+              },
+              {
+                "label": "2026-11-01",
+                "value": 125,
+                "xValue": null,
+                "secondaryValue": null
+              }
+            ]
+          }
+        ],
+        "headline": "Growth trend",
+        "takeaway": "The balance increased.",
+        "xLabels": [
+          "2026-10-01",
+          "2026-11-01"
+        ],
+        "isSample": false,
+        "lineStyle": "step",
+        "showPointMarkers": true,
+        "showAreaFill": false,
+        "interaction": {
+          "inspectable": true,
+          "showStatistics": true,
+          "showRangeSelector": true,
+          "allowDataEditing": false,
+          "rangeOptions": [
+            "1M",
+            "3M",
+            "6M",
+            "12M",
+            "ALL"
+          ],
+          "defaultRange": "3M"
+        }
+      },
+      "fallbackText": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

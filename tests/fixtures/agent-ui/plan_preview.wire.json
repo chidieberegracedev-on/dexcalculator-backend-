@@ -1,0 +1,60 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_plan_preview",
+      "type": "plan_preview",
+      "title": "Savings plan",
+      "plan": {
+        "planId": "12",
+        "title": "Emergency fund",
+        "planType": "savings",
+        "description": "Build a reserve.",
+        "targetAmountFormatted": "₦500,000",
+        "deadlineFormatted": "2027-12-31",
+        "progressPercent": 20,
+        "completedCount": 1,
+        "totalCount": 5,
+        "status": "active",
+        "highlights": [
+          "Save monthly"
+        ]
+      },
+      "actions": [
+        {
+          "id": "plan_action",
+          "label": "Open plan",
+          "actionType": "open_plan",
+          "prompt": null,
+          "isPrimary": true,
+          "copyText": null,
+          "targetId": "12"
+        }
+      ],
+      "fallbackText": null,
+      "badgeText": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}
