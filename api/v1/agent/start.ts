@@ -281,7 +281,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   try {
     // Atomic beginRun validates that an idempotency key is bound to this exact
     // thread, message and attachment set before replaying an existing run.
-    const requestedThreadId = threadIdInputOverride ?? body.conversationId ?? body.threadId ?? null;
+    const requestedThreadValue = threadIdInputOverride ?? body.conversationId ?? body.threadId ?? null;
+    const requestedThreadId = typeof requestedThreadValue === "string" ? requestedThreadValue : null;
 
     // Resolve an idempotent retry to its original thread BEFORE ensureThread.
     // Otherwise a retry with a lost/omitted threadId can create a second thread
