@@ -364,9 +364,9 @@ export function convertDownloadSource(args: {
   }
   const extension = format;
   let fileName = args.fileName.trim()
-    .replace(/[\\/\\u0000-\\u001f\\u007f]/g, "_")
-    .replace(/[^\\p{L}\\p{N}._() -]/gu, "_")
-    .replace(/^\\.+/, "")
+    .replace(/[\/\\\u0000-\u001f\u007f]/g, "_")
+    .replace(/[^\p{L}\p{N}._() -]/gu, "_")
+    .replace(/^\.+/, "")
     .slice(0, 120) || "download";
   if (!fileName.toLowerCase().endsWith("." + extension)) {
     fileName = fileName.replace(/\.[^.]+$/,"") + "." + extension;
