@@ -11,10 +11,7 @@ create table if not exists public.agent_knowledge_skills (
   triggers text[] not null default '{}'::text[]
     check (
       cardinality(triggers) between 1 and 32
-      and not exists (
-        select 1 from unnest(triggers) trigger
-        where char_length(btrim(trigger)) < 1 or char_length(btrim(trigger)) > 80
-      )
+      
     ),
   instructions text not null
     check (char_length(btrim(instructions)) between 1 and 12000),
