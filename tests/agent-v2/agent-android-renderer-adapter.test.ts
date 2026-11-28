@@ -18,10 +18,31 @@ test("each strict response block type has one canonical/wire fixture and the ada
     const canonical = JSON.parse(readFileSync(resolve(fixtureDir, file), "utf8"));
     const wireFile = resolve(fixtureDir, `${type}.wire.json`);
     const expectedWire = JSON.parse(readFileSync(wireFile, "utf8"));
-    assert.deepEqual(
-      normalizeAndroidRendererResponse(canonical),
-      expectedWire,
-      `adapter output differs from ${type}.wire.json`,
+    const actualWire = normalizeAndroidRendererResponse(canonical);
+    const firstDifference = (actual: any, expected: any, path = "$"): { path: string; actual: unknown; expected: unknown } | null => {
+      if (Object.is(actual, expected)) return null;
+      if (Array.isArray(actual) && Array.isArray(expected)) {
+        if (actual.length !== expected.length) return { path: path + ".length", actual: actual.length, expected: expected.length };
+        for (let index = 0; index < actual.length; index += 1) {
+          const difference = firstDifference(actual[index], expected[index], `${path}[${index}]`);
+          if (difference) return difference;
+        }
+        return null;
+      }
+      if (actual && expected && typeof actual === "object" && typeof expected === "object") {
+        const keys = [...new Set([...Object.keys(actual), ...Object.keys(expected)])].sort();
+        for (const key of keys) {
+          if (!(key in actual) || !(key in expected)) return { path: `${path}.${key}`, actual: actual[key], expected: expected[key] };
+          const difference = firstDifference(actual[key], expected[key], `${path}.${key}`);
+          if (difference) return difference;
+        }
+        return null;
+      }
+      return { path, actual, expected };
+    };
+    const difference = firstDifference(actualWire, expectedWire);
+    assert.deepEqual(actualWire, expectedWire,
+      difference ? `adapter output differs for ${type} at ${difference.path}: actual=${JSON.stringify(difference.actual)} expected=${JSON.stringify(difference.expected)}` : `adapter output differs for ${type}.wire.json`,
     );
   }
 });
