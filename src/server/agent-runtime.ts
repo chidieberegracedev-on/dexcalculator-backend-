@@ -3180,8 +3180,9 @@ export async function renameAgentThread(
 ): Promise<{ id: string; title: string; updatedAt: string } | null> {
   const title = normalizeThreadTitle(titleValue);
   if (!title) throw new Error("THREAD_TITLE_INVALID");
+  // Renaming must not overwrite last-message activity used by the Chats list.
   const { data, error } = await db.from("agent_threads").update({
-    title, updated_at: new Date().toISOString(),
+    title,
   }).eq("id", threadId).eq("user_id", userId).is("deleted_at", null)
     .select("id,title,updated_at").maybeSingle();
   if (error) throw new Error("THREAD_RENAME_FAILED");
