@@ -93,7 +93,7 @@ async function signPath(
   return result.error || !result.data?.signedUrl ? null : result.data.signedUrl;
 }
 
-async async function getThumbnailUrl(db: SupabaseClient, row: UploadRow): Promise<string | null> {
+async function getThumbnailUrl(db: SupabaseClient, row: UploadRow): Promise<string | null> {
   if (row.thumb_path) {
     const storedThumb = await signPath(db, row.thumb_path);
     if (storedThumb) return storedThumb;

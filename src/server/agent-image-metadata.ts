@@ -50,7 +50,7 @@ function webp(data:Buffer):AgentImageDimensions {
  throw new Error("IMAGE_DIMENSIONS_UNSUPPORTED");
 }
 export function parseAgentImageDimensions(bytes:Uint8Array|Buffer,mimeType:string):AgentImageDimensions {
- const data=Buffer.from(bytes),mime=mimeType.trim().toLowerCase();
+ const data=Buffer.from(Uint8Array.from(bytes)),mime=mimeType.trim().toLowerCase();
  if(mime==="image/jpeg"||mime==="image/jpg"){if(data[0]!==0xff||data[1]!==0xd8)throw new Error("IMAGE_FORMAT_INVALID");return jpeg(data);}
  if(mime==="image/png")return png(data);
  if(mime==="image/webp")return webp(data);

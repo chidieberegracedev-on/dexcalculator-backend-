@@ -460,7 +460,7 @@ export async function processAgentAttachmentExtraction(
 export async function resolveThreadAgentAttachments(
   db: SupabaseClient,
   args: { userId: string; threadId: string },
-): Promise<Array<{ id: string; fileName: string; contentType: string; byteSize: number; signedUrl: string; extractionStatus: string }>> {
+): Promise<Array<{ id: string; fileName: string; contentType: string; byteSize: number; signedUrl: string; extractionStatus: string; width: number | null; height: number | null }>> {
   const { data, error } = await db.from("agent_attachments")
     .select("id")
     .eq("user_id", args.userId)

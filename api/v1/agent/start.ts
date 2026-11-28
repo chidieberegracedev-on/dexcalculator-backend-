@@ -516,7 +516,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       : code.includes("TOO_MANY_ATTACHMENTS") || code.includes("UPLOAD_TYPE_NOT_ALLOWED") || code.includes("UPLOAD_SIZE_INVALID")
         ? 400
         : 502;
-    sendError(res, status, runInProgress ? "RUN_IN_PROGRESS" : code, idempotencyConflict
+    sendError(res, status,
+      idempotencyConflict ? "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"
+        : runInProgress ? "RUN_IN_PROGRESS" : code,
+      idempotencyConflict
       ? "This clientMessageId was already used for a different submission. Generate a new UUID for every new message, and reuse an ID only when retrying that same submission."
       : runInProgress
         ? "This conversation already has an active run. Wait for it to finish before sending another message."
