@@ -46,3 +46,23 @@ test("each strict response block type has one canonical/wire fixture and the ada
     );
   }
 });
+
+
+test("TAX interactive calculator requires a fixed country and otherwise stays in prose", () => {
+  const response = normalizeAndroidRendererResponse({
+    version: "1.0",
+    summaryText: "Choose a tax jurisdiction first.",
+    blocks: [
+      { id: "p-tax", type: "paragraph", text: "Choose a tax jurisdiction first." },
+      { id: "tax-widget", type: "interactive_calculator", calculator: {
+        calculatorId: "TAX", calculatorTitle: "Tax", description: "Tax preview", currencyCode: "NGN",
+        inputs: [{ id: "grossIncome", label: "Gross income", control: "number", value: 100000, min: 1, max: 10000000, step: 1000, precision: 0 }],
+        result: { id: "netIncome", label: "Net income", unit: null, valuePrefix: "₦", valueSuffix: null, precision: 0 },
+        fixedInputs: [],
+      } },
+    ],
+  });
+  const blocks = response.blocks as Array<Record<string, unknown>>;
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0]?.type, "paragraph");
+});

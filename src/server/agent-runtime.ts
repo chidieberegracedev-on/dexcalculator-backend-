@@ -822,9 +822,11 @@ function repairCanonicalAgentResponse(response: JsonObject, toolResults: AgentTo
             step: descriptor.step ?? input.step ?? null, value: descriptor.defaultValue ?? input.value };
         });
       if (!inputs.length) continue;
-      calculator.inputs = inputs;
-      calculator.fixedInputs = (Array.isArray(calculator.fixedInputs) ? calculator.fixedInputs : []).filter(isRecord)
+      const fixedInputs = (Array.isArray(calculator.fixedInputs) ? calculator.fixedInputs : []).filter(isRecord)
         .filter((item) => typeof item.key === "string" && contract.fixed.includes(item.key) && typeof item.value === "string");
+      if (calculatorId === "TAX" && !fixedInputs.some((item) => item.key === "country" && String(item.value).trim().length > 0)) continue;
+      calculator.inputs = inputs;
+      calculator.fixedInputs = fixedInputs;
       block.calculator = calculator;
     } else if (block.type === "calculation_card") {
       const calculation = isRecord(block.calculation) ? { ...block.calculation } : {};

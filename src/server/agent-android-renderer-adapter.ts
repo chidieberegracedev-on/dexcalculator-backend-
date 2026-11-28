@@ -208,6 +208,7 @@ function normalizeInteractiveCalculator(block: Record<string, any>, context: And
   if (currencyCode && symbol && fixedAllowed.has("currencySymbol") && !fixedInputs.some((item: any) => item.key === "currencySymbol")) {
     fixedInputs.push({ key: "currencySymbol", value: symbol });
   }
+  if (calculatorId === "TAX" && !fixedInputs.some((item: any) => item.key === "country" && item.value.trim().length > 0)) return null;
   const run = findToolOutput(context, "calc.run", calculatorId);
   const runRecords = run ? recordsDeep(run.supportingMetrics ?? []) : [];
   const supportingMetrics = runRecords.filter((item) => typeof item.label === "string")
