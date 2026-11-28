@@ -1687,36 +1687,116 @@ export async function processInteraction(args: {
     let nextAgentPlan = agentPlan;
     const functionResults: JsonObject[] = [];
     const skillCallIds = new Set(skillToolCalls.map((call) => call.callId));
+    let availableKnowledgeSkills: AgentKnowledgeSkill[] = [];
+    try {
+      availableKnowledgeSkills = await loadEnabledKnowledgeSkills(args.db);
+    } catch (error) {
+      // Knowledge skills are optional. A missing or unavailable catalogue must
+      // not disable the existing code-reviewed capability skill packages.
+      console.warn("[DexCalc] Knowledge skill catalogue unavailable", error instanceof Error ? error.message : "unknown");
+    }
+    const loadedSkillIds = new Set<string>([
+      ...(nextAgentPlan?.skillIds ?? []),
+      ...(Array.isArray(storedProviderState.loadedSkillIds)
+        ? storedProviderState.loadedSkillIds.filter((id): id is string => typeof id === "string") : []),
+    ]);
+    const onDemandCapabilitySkillIds = new Set<string>(
+      Array.isArray(storedProviderState.onDemandCapabilitySkillIds)
+        ? storedProviderState.onDemandCapabilitySkillIds.filter((id): id is string => typeof id === "string") : [],
+    );
+    const knowledgeSkillInstructions = Array.isArray(storedProviderState.knowledgeSkillInstructions)
+      ? storedProviderState.knowledgeSkillInstructions.filter(isRecord)
+        .filter((skill) => typeof skill.id === "string" && typeof skill.version === "string"
+          && typeof skill.tokenBudget === "number" && typeof skill.instructions === "string")
+        .slice(0, 3) as Array<{ id: string; version: string; tokenBudget: number; instructions: string }>
+      : [];
 
     for (const call of skillToolCalls) {
       let result = executeAgentSkillToolCall({
         call,
         availableToolIds: nextAgentPlan?.deviceAvailableToolIds ?? [],
         availableContextIds: nextAgentPlan?.availableContextIds ?? [],
+        knowledgeSkills: availableKnowledgeSkills,
       });
 
       if (call.name === "agent_skill_load" && result.ok === true) {
         const skillPayload = isRecord(result.skill) ? result.skill : {};
         const skillId = typeof skillPayload.id === "string" ? skillPayload.id : "";
-        const skill = skillId ? getAgentSkillPackage(skillId) : undefined;
-        if (!nextAgentPlan || !skill) {
+        const skillKind = skillPayload.kind === "knowledge" ? "knowledge" : "capability";
+        if (!nextAgentPlan || !skillId) {
           result = { ok: false, code: "SKILL_ACTIVATION_CONTEXT_MISSING", skillId: skillId || null, message: "No valid route plan exists for this run. Continue without enabling extra tools." };
         } else {
-          nextAgentPlan = activateAgentSkillInRoutePlan(nextAgentPlan, skill, "on_demand_skill_load");
-          const permittedSkillTools = skill.allowedTools.filter((toolId) => nextAgentPlan!.toolIds.includes(toolId as AndroidToolId));
-          result = {
-            ...result,
-            activation: { active: true, skillId: skill.id, permittedTools: permittedSkillTools, permittedBlocks: skill.allowedBlocks },
-            notice: "This skill is now active for the run. Only listed permittedTools can be sent to Android; current validation and approvals remain in force.",
-          };
-          await insertEvent(args.db, args.runId, args.userId, "skill_activated", {
-            skillId: skill.id, version: skill.version, route: nextAgentPlan.route,
-            reason: "on_demand_skill_load", allowedTools: permittedSkillTools,
-            allowedBlocks: skill.allowedBlocks, tokenBudget: skill.tokenBudget,
+          const limit = validateAgentSkillLoadLimit({
+            skillId,
+            kind: skillKind,
+            loadedSkillIds: [...loadedSkillIds],
+            onDemandCapabilitySkillIds: [...onDemandCapabilitySkillIds],
           });
-          await insertEvent(args.db, args.runId, args.userId, "skill_loaded", {
-            skillId: skill.id, route: nextAgentPlan.route, onDemand: true,
-          });
+          if (!limit.ok) {
+            result = {
+              ok: false,
+              code: limit.code,
+              skillId,
+              message: limit.code === "SKILL_LOAD_LIMIT_REACHED"
+                ? "A run may load at most three skills. Continue with the skills already loaded."
+                : "A run may load at most one additional capability skill. Use a knowledge skill for extra guidance.",
+            };
+          } else if (limit.duplicate) {
+            result = {
+              ...result,
+              activation: { active: true, skillId, kind: skillKind, duplicate: true, permittedTools: skillKind === "knowledge" ? [] : skillPayload.allowedTools, permittedBlocks: skillKind === "knowledge" ? [] : skillPayload.allowedBlocks },
+              notice: "This skill is already active for the current run.",
+            };
+          } else if (skillKind === "knowledge") {
+            const knowledgeSkill = availableKnowledgeSkills.find((skill) => skill.id === skillId);
+            if (!knowledgeSkill) {
+              result = { ok: false, code: "KNOWLEDGE_SKILL_NOT_AVAILABLE", skillId, message: "This knowledge skill is no longer enabled. Search again for an available skill." };
+            } else {
+              loadedSkillIds.add(skillId);
+              knowledgeSkillInstructions.push({
+                id: knowledgeSkill.id,
+                version: knowledgeSkill.version,
+                tokenBudget: knowledgeSkill.tokenBudget,
+                instructions: knowledgeSkill.instructions,
+              });
+              result = {
+                ...result,
+                activation: { active: true, skillId, kind: "knowledge", permittedTools: [], permittedBlocks: [] },
+                notice: "Knowledge guidance is now active for this run. It does not grant tools, permissions or response blocks.",
+              };
+              await insertEvent(args.db, args.runId, args.userId, "skill_activated", {
+                skillId, version: knowledgeSkill.version, kind: "knowledge", route: nextAgentPlan.route,
+                reason: "on_demand_knowledge_skill_load", allowedTools: [], allowedBlocks: [],
+                tokenBudget: knowledgeSkill.tokenBudget,
+              });
+              await insertEvent(args.db, args.runId, args.userId, "skill_loaded", {
+                skillId, route: nextAgentPlan.route, kind: "knowledge", onDemand: true,
+              });
+            }
+          } else {
+            const skill = getAgentSkillPackage(skillId);
+            if (!skill || skill.kind !== "capability") {
+              result = { ok: false, code: "CAPABILITY_SKILL_NOT_AVAILABLE", skillId, message: "The requested capability skill is not available in the reviewed code package." };
+            } else {
+              nextAgentPlan = activateAgentSkillInRoutePlan(nextAgentPlan, skill, "on_demand_capability_skill_load");
+              loadedSkillIds.add(skillId);
+              onDemandCapabilitySkillIds.add(skillId);
+              const permittedSkillTools = skill.allowedTools.filter((toolId) => nextAgentPlan!.toolIds.includes(toolId as AndroidToolId));
+              result = {
+                ...result,
+                activation: { active: true, skillId: skill.id, kind: "capability", permittedTools: permittedSkillTools, permittedBlocks: skill.allowedBlocks },
+                notice: "Capability skill is active. Only tools intersecting original user intent and the current device allowlist are available.",
+              };
+              await insertEvent(args.db, args.runId, args.userId, "skill_activated", {
+                skillId: skill.id, version: skill.version, kind: "capability", route: nextAgentPlan.route,
+                reason: "on_demand_capability_skill_load", allowedTools: permittedSkillTools,
+                allowedBlocks: skill.allowedBlocks, tokenBudget: skill.tokenBudget,
+              });
+              await insertEvent(args.db, args.runId, args.userId, "skill_loaded", {
+                skillId: skill.id, route: nextAgentPlan.route, kind: "capability", onDemand: true,
+              });
+            }
+          }
         }
       }
 
@@ -1749,7 +1829,14 @@ export async function processInteraction(args: {
     if (nextAgentPlan) {
       await saveInteractionState(args.db, args.runId, {
         interactionId, pendingToolCalls: [], pendingApproval: null,
-        providerState: { ...storedProviderState, agentPlan: nextAgentPlan, clientContext: safeClientContext },
+        providerState: {
+        ...storedProviderState,
+        agentPlan: nextAgentPlan,
+        loadedSkillIds: [...loadedSkillIds],
+        onDemandCapabilitySkillIds: [...onDemandCapabilitySkillIds],
+        knowledgeSkillInstructions,
+        clientContext: safeClientContext,
+      },
       });
     }
     const followUp = await createOpenAIResponse({
