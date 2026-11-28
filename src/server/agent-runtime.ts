@@ -1471,9 +1471,13 @@ export async function getInteractionState(
 }
 
 export function getActiveSkillsFromState(state: JsonObject | null): string[] {
-  if (!state || !isRecord(state.provider_state) || !isRecord(state.provider_state.agentPlan)) return [];
-  const skills = state.provider_state.agentPlan.skillIds;
-  return Array.isArray(skills) ? skills.filter((value): value is string => typeof value === "string") : [];
+  if (!state || !isRecord(state.provider_state)) return [];
+  const providerState = state.provider_state;
+  const planSkills = isRecord(providerState.agentPlan) && Array.isArray(providerState.agentPlan.skillIds)
+    ? providerState.agentPlan.skillIds.filter((value): value is string => typeof value === "string") : [];
+  const loadedSkills = Array.isArray(providerState.loadedSkillIds)
+    ? providerState.loadedSkillIds.filter((value): value is string => typeof value === "string") : [];
+  return [...new Set([...planSkills, ...loadedSkills])];
 }
 
 export async function claimAgentRunProcessing(
