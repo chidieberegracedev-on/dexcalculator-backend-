@@ -1,6 +1,9 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   handleArtifactPreview,
+  handleArtifactLibraryList,
+  handleArtifactLibraryRename,
+  handleArtifactLibraryDelete,
   handleArtifactResolve,
   handleArtifactResolveFile,
   handleArtifactTypedPreview,
@@ -21,6 +24,15 @@ export default async function handler(
   res: VercelResponse,
 ): Promise<void> {
   switch (routeAction(req.query.action)) {
+    case "list":
+      await handleArtifactLibraryList(req, res);
+      return;
+    case "rename":
+      await handleArtifactLibraryRename(req, res);
+      return;
+    case "delete":
+      await handleArtifactLibraryDelete(req, res);
+      return;
     case "preview":
       await handleArtifactPreview(req, res);
       return;
