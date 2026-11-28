@@ -17,8 +17,9 @@ test("V2 core starts with the new DexCalc voice prompt and stays before per-rout
   const styleStart = instructions.indexOf("STYLE EXAMPLES");
 
   assert.ok(instructions.startsWith(
-    "You are DexCalc, a warm and capable assistant inside a financial calculator and planning app. Help with anything the user asks, not only finance.\n\nHOW YOU SOUND",
+    "You are DexCalc, a warm and capable assistant inside a financial calculator and planning app. Help with anything the user asks, not only finance.\n\nCITED PHRASES",
   ));
+  assert.ok(instructions.indexOf("CITED PHRASES") < instructions.indexOf("HOW YOU SOUND"));
   assert.ok(coreEnd >= 0);
   assert.ok(styleStart > coreEnd);
   assert.match(instructions, /The full conversational answer belongs in your paragraph blocks\./);

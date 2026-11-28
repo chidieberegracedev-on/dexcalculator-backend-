@@ -11,7 +11,7 @@ import {
 } from "../../../src/server/agent-attachment-index.js";
 import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
 import { inferAgentRoute } from "../../../src/server/agent-routing.js";
-import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
+import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments, shouldSendOriginalAgentAttachmentToModel } from "../../../src/server/agent-attachments.js";
 import { linkLibraryUploadsToThread, resolveAttachmentReferences } from "../../../src/server/agent-uploads.js";
 import {
   failRunSafely,
@@ -427,7 +427,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     // Once extraction is ready, pass only retrieved chunks and a manifest.
     // Until then, preserve the existing native-file route as a safe fallback.
     const nativeAttachments = agentV2Enabled
-      ? threadFiles.filter((item) => item.extractionStatus !== "ready")
+      ? threadFiles.filter((item) => shouldSendOriginalAgentAttachmentToModel(item))
       : attachments;
 
     const interaction = await createOpenAIResponse({

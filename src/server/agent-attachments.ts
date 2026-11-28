@@ -36,6 +36,14 @@ export interface AgentAttachmentInput {
   height: number | null;
 }
 
+/** Images always reach the conversation model as their stored original, even after extraction. */
+export function shouldSendOriginalAgentAttachmentToModel(
+  attachment: Pick<AgentAttachmentInput, "contentType" | "extractionStatus">,
+): boolean {
+  return attachment.contentType.toLowerCase().startsWith("image/")
+    || attachment.extractionStatus !== "ready";
+}
+
 function cleanFilename(value: string): string {
   const cleaned = value
     .replace(/[\\/\\\\]/g, "_")
