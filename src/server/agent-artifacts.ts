@@ -348,6 +348,23 @@ async function persistWebsiteArtifact(args: {
     throw new Error("ARTIFACT_ENTRY_HTML_REQUIRED");
   }
 
+  const { data: assistantMessage, error: messageError } = await args.db.from("agent_messages")
+    .select("id").eq("run_id", args.runId).eq("user_id", args.userId)
+    .eq("role", "assistant").eq("is_hidden", false).order("seq", { ascending: true }).limit(1).maybeSingle();
+  if (messageError) throw new Error("ARTIFACT_MESSAGE_LOOKUP_FAILED");
+
+  const fallbackDownloadName = `${title.replace(/[^\\p{L}\\p{N}._-]/gu, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "website"}-source.zip`;
+  const requestedDownloadName = args.downloadFileName
+    ? cleanDisplayName(args.downloadFileName, fallbackDownloadName) : fallbackDownloadName;
+  const downloadFileName = requestedDownloadName.toLowerCase().endsWith(".zip")
+    ? requestedDownloadName : `${requestedDownloadName}.zip`;
+  const { data: previousVersion, error: versionError } = await args.db.from("agent_artifacts")
+    .select("version").eq("user_id", args.userId).eq("thread_id", args.threadId)
+    .eq("artifact_type", "website").eq("download_file_name", downloadFileName)
+    .order("version", { ascending: false }).limit(1).maybeSingle();
+  if (versionError) throw new Error("ARTIFACT_VERSION_LOOKUP_FAILED");
+  const version = Math.max(1, Number(previousVersion?.version ?? 0) + 1);
+
   // The in-app preview is deliberately self-contained. The downloadable ZIP retains the full source project.
   const id = randomUUID();
   const prefix = `${args.userId}/${args.threadId}/${id}`;
@@ -367,15 +384,12 @@ async function persistWebsiteArtifact(args: {
   }
   const { data: row, error: insertError } = await args.db.from("agent_artifacts").insert({
     id, user_id: args.userId, thread_id: args.threadId, run_id: args.runId, block_id: args.blockId,
+    message_id: typeof assistantMessage?.id === "string" ? assistantMessage.id : null,
     artifact_type: "website", title, description, entry_file: entryFile,
     preview_storage_path: previewPath, download_storage_path: downloadPath,
-    download_file_name: (() => {
-      const fallback = `${title.replace(/[^\p{L}\p{N}._-]/gu, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "website"}-source.zip`;
-      const requested = args.downloadFileName ? cleanDisplayName(args.downloadFileName, fallback) : fallback;
-      return requested.toLowerCase().endsWith(".zip") ? requested : `${requested}.zip`;
-    })(),
+    download_file_name: downloadFileName,
     download_content_type: "application/zip", file_count: files.length,
-    byte_size: total, status: "ready",
+    byte_size: total, version, status: "ready",
   }).select("*").single();
   if (insertError || !isRecord(row)) {
     await args.db.storage.from(AGENT_ARTIFACT_BUCKET).remove([previewPath, downloadPath]);
