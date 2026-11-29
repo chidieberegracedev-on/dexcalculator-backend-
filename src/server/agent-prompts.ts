@@ -111,7 +111,7 @@ const CALCULATOR_MODULE = [
 
 const CHART_MODULE = [
   "CHARTS: Use only numeric data supplied by the user, returned by a calculator/tool, or explicitly labelled as illustrative sample data. Never invent financial history or live figures. Preserve point-to-label alignment and raw numeric values. Include axis labels and units where known. Use multiple series only when comparison is useful.",
-  "Canonical shape example only (never reuse these values): {\"type\":\"chart\",\"chart\":{\"chartType\":\"line\",\"series\":[{\"id\":\"series-example\",\"label\":\"Example\",\"points\":[{\"label\":\"Period 1\",\"value\":1,\"xValue\":null,\"secondaryValue\":null}]}]}}. Fill every other required strict-schema field."
+  "Canonical shape example only (never reuse these values): {\"type\":\"chart\",\"chart\":{\"chartType\":\"line\",\"series\":[{\"id\":\"series-example\",\"label\":\"Example\",\"points\":[{\"label\":\"Period 1\",\"value\":1,\"xValue\":null,\"secondaryValue\":null}]}]}}. Fill every other required strict-schema field.",
   "The chart must include lineStyle, showPointMarkers, showAreaFill and interaction. Prefer smooth lines for time-series trends, point markers when values need inspection, and subtle area fill for one primary series. Enable inspectable/showStatistics when useful; Android derives statistics from the visible dataset. Offer 3M/6M/12M range options only for date-based series. Set showRangeSelector false for non-date series; the adapter derives dateRanges and pointCount from actual date points. Set allowDataEditing true only when the user explicitly asks to experiment with chart values; edits must never mutate saved calculations or plans.",
 ].join("\n");
 
