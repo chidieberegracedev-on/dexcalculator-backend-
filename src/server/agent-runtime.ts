@@ -46,7 +46,6 @@ import { buildAgentV2Instructions } from "./agent-prompts.js";
 import {
   buildActiveSkillInstructions,
   collectAvailableSkillContextIds,
-  getAgentSkillAvailability,
   getAgentSkillPackage,
 } from "./agent-skill-manager.js";
 import {
@@ -407,12 +406,6 @@ export async function createOpenAIResponse(args: {
         });
         await updateRun(args.usageContext.db, args.usageContext.runId, {
           route: routePlan.route, model: plannedModel, skills: routePlan.skillIds, tools: routePlan.toolIds,
-        });
-        await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "route_selected", {
-          route: routePlan.route,
-          skills: routePlan.skillIds,
-          tools: routePlan.toolIds,
-          skillAvailabilityNote: routePlan.skillAvailabilityNote ?? null,
         });
         await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "route_selected", {
           route: routePlan.route,
