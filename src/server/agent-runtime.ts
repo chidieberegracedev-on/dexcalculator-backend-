@@ -39,13 +39,14 @@ import {
   canUseParallelAndroidTools,
   resolveAvailableToolIds,
 } from "./agent-v2.js";
-import { sanitizeCitedMarkdownLinks, validateAgentResponse } from "./agent-response-validator.js";
+import { pruneEmptyBlocks, sanitizeCitedMarkdownLinks, validateAgentResponse } from "./agent-response-validator.js";
 import { recordAgentUsage, type AgentUsageContext } from "./agent-usage.js";
 import { enqueueAgentMemoryExtraction, processAgentMemoryExtraction } from "./agent-memory.js";
 import { buildAgentV2Instructions } from "./agent-prompts.js";
 import {
   buildActiveSkillInstructions,
   collectAvailableSkillContextIds,
+  getAgentSkillAvailability,
   getAgentSkillPackage,
 } from "./agent-skill-manager.js";
 import {
@@ -391,6 +392,7 @@ export async function createOpenAIResponse(args: {
           message: args.message,
         }),
         confidence: classified ? "high" : inferred.confidence,
+        hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
       });
       if (args.usageContext) {
         const safeContext = normalizeClientContext(args.clientContext, true);
@@ -405,6 +407,18 @@ export async function createOpenAIResponse(args: {
         });
         await updateRun(args.usageContext.db, args.usageContext.runId, {
           route: routePlan.route, model: plannedModel, skills: routePlan.skillIds, tools: routePlan.toolIds,
+        });
+        await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "route_selected", {
+          route: routePlan.route,
+          skills: routePlan.skillIds,
+          tools: routePlan.toolIds,
+          skillAvailabilityNote: routePlan.skillAvailabilityNote ?? null,
+        });
+        await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "route_selected", {
+          route: routePlan.route,
+          skills: routePlan.skillIds,
+          tools: routePlan.toolIds,
+          skillAvailabilityNote: routePlan.skillAvailabilityNote ?? null,
         });
         await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "planning", {
           route: routePlan.route, modelTier: routePlan.modelTier,
@@ -850,11 +864,11 @@ function repairCanonicalAgentResponse(response: JsonObject, toolResults: AgentTo
     : Array.isArray(next.continuationChips) ? next.continuationChips : [];
   next.continuationSuggestions = suggestions;
   next.continuationChips = suggestions;
-  return next;
+  return pruneEmptyBlocks(next);
 }
 
 function finalizeSafeAgentResponse(response: JsonObject, toolResults: AgentToolResultSnapshot[] = []): JsonObject {
-  const canonical = sanitizeCitedMarkdownLinks(repairCanonicalAgentResponse(response, toolResults));
+  const canonical = pruneEmptyBlocks(sanitizeCitedMarkdownLinks(repairCanonicalAgentResponse(response, toolResults)));
   return normalizeAndroidRendererResponse(canonical, { toolResults });
 }
 
@@ -875,7 +889,7 @@ async function createValidatedAssistantResponse(args: {
     if (!parseStructuredEnvelope(candidateText)) return null;
     const canonical = sanitizeCitedMarkdownLinks(normalizeStructuredResponse(candidateText));
     if (!validateAgentResponse(canonical, routeSchema).valid) return null;
-    const repaired = sanitizeCitedMarkdownLinks(repairCanonicalAgentResponse(canonical, args.toolResults ?? []));
+    const repaired = pruneEmptyBlocks(sanitizeCitedMarkdownLinks(repairCanonicalAgentResponse(canonical, args.toolResults ?? [])));
     return validateAgentResponse(repaired, routeSchema).valid ? repaired : null;
   };
   const initial = validateAndRepair(args.text);
@@ -1831,6 +1845,11 @@ export async function processInteraction(args: {
 
     if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
     if (nextAgentPlan) {
+      await updateRun(args.db, args.runId, {
+        route: nextAgentPlan.route,
+        skills: [...new Set([...nextAgentPlan.skillIds, ...loadedSkillIds])],
+        tools: nextAgentPlan.toolIds,
+      });
       await saveInteractionState(args.db, args.runId, {
         interactionId, pendingToolCalls: [], pendingApproval: null,
         providerState: {

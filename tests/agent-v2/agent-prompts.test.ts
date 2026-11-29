@@ -58,6 +58,18 @@ test("style examples and continuation guidance are limited to chat, calc and pla
   }
 });
 
+test("non-chat routes replace prose-first guidance with route-specific card guidance", () => {
+  const visual = buildAgentV2Instructions(createAgentRoutePlan({ route: "visual", message: "Draw a flowchart", availableToolIds: [] }));
+  assert.doesNotMatch(visual, /Reply naturally in prose by default/);
+  assert.match(visual, /specialist purpose/);
+  const chat = buildAgentV2Instructions(routePlan("chat"));
+  assert.match(chat, /Reply naturally in prose by default/);
+});
+
+test("empty blocks are explicitly prohibited", () => {
+  assert.match(buildAgentV2Instructions(routePlan("chat")), /Never emit a block with empty content/);
+});
+
 test("calculation explanations are included only on the calculation route", () => {
   assert.match(buildAgentV2Instructions(routePlan("calc")), /CALC RESULTS/);
   assert.doesNotMatch(buildAgentV2Instructions(routePlan("chat")), /CALC RESULTS/);

@@ -4,6 +4,7 @@ import {
   type AndroidToolId,
 } from "./agent-tool-catalog.js";
 import type { AgentSkillPackage } from "./agent-skills.generated.js";
+import { getAgentSkillAvailability, getAgentSkillPackage } from "./agent-skill-manager.js";
 
 export type AgentRoute =
   | "chat" | "calc" | "plan" | "schedule"
@@ -28,6 +29,8 @@ export interface AgentRoutePlan {
   reasoningEffort: "none" | "low" | "medium";
   maxOutputTokens: number;
   verbosity: "low" | "medium";
+  /** Explains why a route's primary renderer skill could not be enabled. */
+  skillAvailabilityNote?: string;
 }
 
 const UNIVERSAL_BLOCKS = ["partial_result", "error_card"] as const;
@@ -125,7 +128,7 @@ export function inferAgentRoute(args: {
     || /\b(settings|navigate|open app|change (?:my )?(?:default )?(?:theme|currency|tax country)|set (?:my )?(?:default )?(?:theme|currency|tax country)|search my)\b/.test(text)) {
     return { route: "app", confidence: "high" };
   }
-  if (/\b(calculate|calculation|compute|recalculate|recalculation|interest|loan|tax|margin|break even|percentage|convert|amortization)\b/.test(text)
+  if (/\b(calculate|calculation|compute|recalculate|recalculation|interest|loan|mortgage|tax|margin|break even|percentage|convert|currency|exchange rate|naira|dollars?|euros?|pounds?|amortization)\b/.test(text)
     || /(?:₦|\$|€|£)\s?\d|\d+(?:\.\d+)?\s?%/.test(text)) return { route: "calc", confidence: "high" };
 
   if (/\b(summarize|summarise)\b.*\b(document|file|attachment|pdf|spreadsheet)\b/.test(text)
@@ -144,32 +147,66 @@ export function createAgentRoutePlan(args: {
   availableToolIds: readonly string[];
   availableContextIds?: readonly string[];
   confidence?: RouteConfidence;
+  hasAttachments?: boolean;
 }): AgentRoutePlan {
   const message = args.message ?? "";
   const available = new Set(args.availableToolIds.filter(
     (id): id is AndroidToolId => (ANDROID_TOOL_IDS as readonly string[]).includes(id),
   ));
   const availableContextIds = args.availableContextIds ?? [];
-  // Do not preload specialist skills or their tool declarations. The model
-  // starts with basic renderers and can search/load one exact skill on demand.
-  const skillIds: string[] = [];
-  const toolIds: AndroidToolId[] = [];
-  return {
+  const hasAttachments = args.hasAttachments === true;
+  const plan: AgentRoutePlan = {
     route: args.route,
     confidence: args.confidence ?? "high",
-    skillIds,
+    skillIds: [],
     skillVersions: {},
     skillActivationReasons: {},
     deviceAvailableToolIds: [...available],
     authorizedToolIds: [...available].filter((id) => hasExplicitWriteIntent(message, id)),
     availableContextIds: [...availableContextIds],
-    toolIds,
+    toolIds: [],
     allowedBlockTypes: [...ROUTE_BLOCK_TYPES[args.route], ...UNIVERSAL_BLOCKS],
     modelTier: ROUTE_TIER[args.route],
-    reasoningEffort: ROUTE_EFFORT[args.route],
-    maxOutputTokens: ROUTE_LIMITS[args.route],
+    reasoningEffort: args.route === "document" && hasAttachments ? "low" : ROUTE_EFFORT[args.route],
+    maxOutputTokens: args.route === "document" && hasAttachments ? 6000 : ROUTE_LIMITS[args.route],
     verbosity: args.route === "chat" || args.route === "app" ? "low" : "medium",
   };
+
+  const primarySkillByRoute: Partial<Record<AgentRoute, string>> = {
+    calc: "calculator-workflows",
+    visual: "visual-output",
+    plan: "financial-planning",
+    schedule: "plans-and-scheduling",
+    document: "document-analysis",
+    app: "app-control",
+    build: "artifact-builder",
+  };
+  const nativeContent = args.route === "chat" ? getAgentSkillPackage("native-content") : undefined;
+  const nativeMatch = nativeContent?.triggers.some((trigger) => message.toLowerCase().includes(trigger.toLowerCase())) ?? false;
+  const primarySkillId = args.route === "chat"
+    ? (nativeMatch ? "native-content" : null)
+    : (primarySkillByRoute[args.route] ?? null);
+
+  if (!primarySkillId) return plan;
+  const availability = getAgentSkillAvailability({
+    skillId: primarySkillId,
+    availableToolIds: [...available],
+    availableContextIds: [...availableContextIds],
+  });
+  if (!availability.skill) {
+    return { ...plan, skillAvailabilityNote: `The primary skill ${primarySkillId} is not installed. Continue using only the base renderers and available tools.` };
+  }
+  if (!availability.ready) {
+    const missing = [
+      ...(availability.missingTools.length ? [`missing device tools: ${availability.missingTools.join(", ")}`] : []),
+      ...(availability.missingContext.length ? [`missing context: ${availability.missingContext.join(", ")}`] : []),
+    ].join("; ");
+    return {
+      ...plan,
+      skillAvailabilityNote: `The primary skill ${primarySkillId} was not activated because ${missing}. Do not use its specialist blocks or tools; explain the limitation only when it affects the answer.`,
+    };
+  }
+  return activateAgentSkillInRoutePlan(plan, availability.skill, `primary_route:${args.route}`);
 }
 
 
@@ -215,7 +252,8 @@ export function isAgentRoutePlan(value: unknown): value is AgentRoutePlan {
     && ["fast", "main", "build"].includes(String(candidate.modelTier))
     && ["none", "low", "medium"].includes(String(candidate.reasoningEffort))
     && typeof candidate.maxOutputTokens === "number" && Number.isFinite(candidate.maxOutputTokens)
-    && ["low", "medium"].includes(String(candidate.verbosity));
+    && ["low", "medium"].includes(String(candidate.verbosity))
+    && (candidate.skillAvailabilityNote === undefined || typeof candidate.skillAvailabilityNote === "string");
 }
 
 export const ROUTE_CLASSIFIER_SCHEMA = {

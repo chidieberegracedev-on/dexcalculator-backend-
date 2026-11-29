@@ -20,43 +20,50 @@ const calculatorTools = [
   "calc.save",
 ];
 
-test("initial route plan exposes only base renderers and no specialist tools or skills", () => {
-  for (const route of ["chat", "calc", "plan", "schedule", "document", "visual", "build", "app"] as const) {
-    const plan = createAgentRoutePlan({
-      route,
-      message: route === "calc" ? "Calculate compound interest" : "Help me with this",
-      availableToolIds: calculatorTools,
-      availableContextIds: ["availableCalculatorIds", "defaultCurrency"],
-    });
+test("primary route skills auto-activate only when device prerequisites are ready", () => {
+  const calc = createAgentRoutePlan({
+    route: "calc", message: "Calculate compound interest",
+    availableToolIds: calculatorTools,
+    availableContextIds: ["availableCalculatorIds", "defaultCurrency"],
+  });
+  assert.ok(calc.skillIds.includes("calculator-workflows"));
+  assert.ok(calc.allowedBlockTypes.includes("calculation_card"));
+  assert.ok(calc.toolIds.includes("calc.run"));
 
-    assert.deepEqual(plan.skillIds, [], `unexpected preloaded skill on ${route}`);
-    assert.deepEqual(plan.toolIds, [], `unexpected preloaded Android tools on ${route}`);
-    for (const block of ["heading", "paragraph", "list", "table", "code", "citation", "copy_card", "partial_result", "error_card"]) {
-      assert.ok(plan.allowedBlockTypes.includes(block), `${route} missing base block ${block}`);
-    }
-    for (const specialist of ["interactive_calculator", "calculation_card", "chart", "diagram", "plan_preview", "schedule_preview", "document_summary", "options", "website", "download", "bundle"]) {
-      assert.ok(!plan.allowedBlockTypes.includes(specialist), `${route} prematurely enabled ${specialist}`);
-    }
-  }
+  const visual = createAgentRoutePlan({ route: "visual", message: "Draw a flowchart", availableToolIds: [] });
+  assert.ok(visual.skillIds.includes("visual-output"));
+  assert.ok(visual.allowedBlockTypes.includes("diagram"));
+
+  const missingCalcContext = createAgentRoutePlan({
+    route: "calc", message: "Calculate interest",
+    availableToolIds: calculatorTools,
+    availableContextIds: [],
+  });
+  assert.deepEqual(missingCalcContext.skillIds, []);
+  assert.match(missingCalcContext.skillAvailabilityNote ?? "", /availableCalculatorIds/);
+
+  const chat = createAgentRoutePlan({ route: "chat", message: "hi", availableToolIds: [] });
+  assert.deepEqual(chat.skillIds, []);
+  assert.deepEqual(chat.allowedBlockTypes.filter((item) => ["draft","recipe","map","images","sports","election","connector","action_buttons"].includes(item)), []);
+
+  const email = createAgentRoutePlan({ route: "chat", message: "Write an email to a client", availableToolIds: [] });
+  assert.ok(email.skillIds.includes("native-content"));
+  assert.ok(email.allowedBlockTypes.includes("draft"));
+  assert.ok(email.allowedBlockTypes.includes("action_buttons"));
 });
 
-test("base prompt does not preload specialist renderer instructions", () => {
+test("auto-activated route prompt includes relevant specialist renderer instructions", () => {
   const plan = createAgentRoutePlan({
-    route: "calc",
-    message: "Calculate compound interest",
+    route: "calc", message: "Calculate compound interest",
     availableToolIds: calculatorTools,
     availableContextIds: ["availableCalculatorIds"],
   });
   const prompt = buildAgentV2Instructions(plan);
-
-  assert.match(prompt, /agent_skill_search/);
-  assert.match(prompt, /agent_skill_load/);
   assert.match(prompt, /BASE RENDERING/);
-  assert.doesNotMatch(prompt, /INTERACTIVE CALCULATOR:/);
-  assert.doesNotMatch(prompt, /CHARTS:/);
-  assert.doesNotMatch(prompt, /DIAGRAMS:/);
-  assert.doesNotMatch(prompt, /WEBSITE:/);
-  assert.doesNotMatch(prompt, /DOCUMENT SUMMARY:/);
+  assert.match(prompt, /Prefer its relevant card/);
+  assert.match(prompt, /INTERACTIVE CALCULATOR:/);
+  assert.match(prompt, /CALCULATION CARD:/);
+  assert.doesNotMatch(prompt, /The initial response schema permits only/);
 });
 
 test("skill search returns metadata only, never specialist instructions", () => {
@@ -121,7 +128,7 @@ test("app-control stays unavailable until searched and loaded, and writes remain
     ],
     availableContextIds: ["availableToolIds"],
   });
-  assert.deepEqual(plan.skillIds, []);
+  assert.ok(plan.skillIds.includes("app-control"));
   assert.deepEqual(plan.toolIds, []);
 
   const skill = getAgentSkillPackage("app-control");

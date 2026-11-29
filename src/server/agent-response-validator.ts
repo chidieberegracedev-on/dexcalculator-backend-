@@ -114,3 +114,91 @@ export function validateAgentResponse(
         }).slice(0, 30),
   };
 }
+
+
+/** Remove structurally valid but content-empty cards before Android adaptation. */
+export function pruneEmptyBlocks<T extends Record<string, unknown>>(value: T): T {
+  const next: Record<string, unknown> = { ...value };
+  const original = Array.isArray(next.blocks) ? next.blocks : [];
+  const blocks = original.filter((raw): raw is Record<string, unknown> =>
+    typeof raw === "object" && raw !== null && !Array.isArray(raw),
+  ).filter((block) => {
+    const nonEmpty = (value: unknown): boolean => typeof value === "string" && value.trim().length > 0;
+    switch (block.type) {
+      case "table":
+        return Array.isArray(block.headers) && block.headers.length > 0
+          && Array.isArray(block.rows) && block.rows.length > 0;
+      case "paragraph":
+      case "heading":
+        return nonEmpty(block.text);
+      case "list":
+        return Array.isArray(block.items) && block.items.length > 0;
+      case "checklist": {
+        const checklist = block.checklist;
+        return typeof checklist === "object" && checklist !== null && !Array.isArray(checklist)
+          && Array.isArray((checklist as Record<string, unknown>).items)
+          && ((checklist as Record<string, unknown>).items as unknown[]).length > 0;
+      }
+      case "chart": {
+        const chart = block.chart;
+        if (typeof chart !== "object" || chart === null || Array.isArray(chart)) return false;
+        const series = (chart as Record<string, unknown>).series;
+        return Array.isArray(series) && series.length > 0
+          && series.some((item) => typeof item === "object" && item !== null && !Array.isArray(item)
+            && Array.isArray((item as Record<string, unknown>).points)
+            && ((item as Record<string, unknown>).points as unknown[]).length > 0);
+      }
+      case "diagram": {
+        const diagram = block.diagram;
+        return typeof diagram === "object" && diagram !== null && !Array.isArray(diagram)
+          && Array.isArray((diagram as Record<string, unknown>).nodes)
+          && ((diagram as Record<string, unknown>).nodes as unknown[]).length > 0;
+      }
+      case "metrics":
+        return Array.isArray(block.metrics) && block.metrics.length > 0;
+      case "options": {
+        const options = block.options;
+        return typeof options === "object" && options !== null && !Array.isArray(options)
+          && Array.isArray((options as Record<string, unknown>).choices)
+          && ((options as Record<string, unknown>).choices as unknown[]).length > 0;
+      }
+      case "copy_card": {
+        const copy = block.copy;
+        return typeof copy === "object" && copy !== null && !Array.isArray(copy)
+          && nonEmpty((copy as Record<string, unknown>).text);
+      }
+      case "code": {
+        const code = block.codeBlock;
+        return typeof code === "object" && code !== null && !Array.isArray(code)
+          && nonEmpty((code as Record<string, unknown>).content);
+      }
+      default:
+        return true;
+    }
+  });
+
+  const summary = typeof next.summaryText === "string" && next.summaryText.trim()
+    ? next.summaryText.trim()
+    : "Here is the result.";
+  if (!blocks.length) {
+    blocks.push({
+      id: "pruned-empty-fallback",
+      type: "paragraph",
+      text: summary,
+      tone: "normal",
+      title: null,
+      fallbackText: summary,
+    });
+  } else if (blocks[0].type !== "paragraph" && blocks[0].type !== "heading") {
+    blocks.unshift({
+      id: "pruned-opening-paragraph",
+      type: "paragraph",
+      text: summary,
+      tone: "normal",
+      title: null,
+      fallbackText: summary,
+    });
+  }
+  next.blocks = blocks;
+  return next as T;
+}
