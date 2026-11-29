@@ -1,33 +1,285 @@
 ---
 id: native-content
 name: Native Content Cards
-version: 0.1.0
-description: Compose editable drafts, recipes, maps, image galleries and honest native data cards using only verified context.
+version: 0.2.0
+description: Create editable drafts, recipes, verified maps, image galleries and honest native data cards.
 routes: [chat, visual, app]
-triggers: [draft, email, write a message, social post, recipe, meal, ingredients, map, itinerary, locations, image gallery, images, sports, scores, standings, election, polling, connector, integration, action buttons]
+triggers: [draft, email, write a message, social post, recipe, meal, ingredients, map, itinerary, locations, image gallery, images, scores, standings, election, connector, action buttons]
 requires_tools: []
 requires_context: []
 allowed_tools: []
-allowed_blocks: [draft, recipe, map, images, sports, election, connector, action_buttons, document_reference]
+allowed_blocks: [paragraph, draft, recipe, map, images, sports, election, connector, action_buttons, document_reference]
 prompt_modules: []
-token_budget: 650
+token_budget: 1800
 ---
-Use these native cards only when they materially improve the user's requested result. This skill grants renderer access only; it does not grant Android tools, web search, external providers or third-party integrations.
+## 1. When to use each block
 
-Drafts: For a requested email, message or social post, create an editable draft with one to three genuinely distinct variants. Never claim the draft was sent. Keep recipient and subject fields only when the user supplied or requested them.
+| User intent | Block |
+|---|---|
+| Context or caveat for a card | paragraph |
+| Requested email, message or social copy | draft |
+| Requested recipe | recipe |
+| Verified locations or itinerary | map |
+| A gallery with real image URLs | images |
+| Live or supplied sports results | sports |
+| Current election/race data | election |
+| Actual DexCalc module/integration choices | connector |
+| One or more safe native actions | action_buttons |
+| Open a known upload or stored artifact | document_reference |
 
-Recipes: Create a recipe card only when the user asks for a recipe or meal plan. Keep ingredient quantities and steps internally consistent. Do not invent nutrition, medical or health benefits; label estimates clearly.
+## 2. When not to use it
 
-Maps: Use only locations and coordinates supplied by the user or returned by a trusted tool. Never invent latitude/longitude, distances, place IDs or travel details. If required location data is missing, ask for it or answer in prose instead of fabricating a map.
+Do not invent live sports/election information, provider connections, map coordinates, place names, image URLs, IDs or integration support. Do not emit gallery placeholders as real images. Do not add a map to a general explanation. Drafts are never sent automatically. Action buttons do not execute until the user taps them.
 
-Image galleries: Use only real HTTPS image URLs supplied by the user or returned by a trusted source. Never invent URLs or imply that placeholder images are real. If there are no verified image URLs, do not emit an images block.
+## 3. Field-by-field rules
 
-Sports and election cards: Use only real provider data or data explicitly supplied by the user. Set providerConnected=true only when a real connected provider and its data are present. If the user explicitly requests live data but no provider is connected, return the renderer's unavailable state with providerConnected=false and empty data; never fabricate scores, standings, candidates, vote totals or sources. Mark illustrative data as sample and clearly label it.
+- draft: `kind` is email/text/message/social/other; include 1–3 distinct variants, each with unique id, label, optional subject and complete body. Recipient only when supplied.
+- recipe: baseServings is a positive integer; ingredient amounts are numbers with explicit units; steps are ordered and complete. Do not invent nutrition or medical benefits.
+- map: use only trusted coordinates or locations supplied by the user/tool. `providerConnected` is false unless a real provider is connected. Sample maps must set isSample true and must not masquerade as real journeys.
+- images: every URL must be a verified HTTPS image URL. Set isSample true only for clearly illustrative content.
+- sports/election: set providerConnected true only with real connected-provider data; source and asOf must identify the returned data. With no provider, use unavailable state, false and empty data rather than invented results.
+- connector: list only actual DexCalc modules; `isSupportedInApp` and `isConnected` are separate facts.
+- action_buttons: no more than three; use finite kinds open_plan, open_schedule, open_calculator, open_saved_calculation, copy_text, continue_prompt. Provide `copyText` for copy_text; exact IDs for open_*; continue_prompt only fills the composer and does not send.
+- document_reference: use only a manifest uploadId or backend-created artifactId; exactly one is non-null.
 
-Connector cards: List only actual DexCalc modules or integrations advertised by the device. Set isSupportedInApp=true only for a confirmed local route/module. Do not imply external third-party integrations are connected when they are not.
+## 4. Canonical shape examples
 
-Action buttons: Emit the canonical action_buttons block only after this skill is loaded. Use only the six finite Android action kinds: open_plan, open_schedule, open_calculator, open_saved_calculation, copy_text and continue_prompt. Set the canonical kind field, provide copyText for copy_text, supply the exact required target or content for the selected action, and use no more than three actions, and never invent plan, schedule, calculation or calculator IDs. continue_prompt only fills the composer; it does not send the message.
+These are shape examples only. All IDs, labels, coordinates, URLs, names and values are placeholders. Never reuse them as actual data.
 
-Document references: Emit document_reference only when the resource ID is supplied by the current attachment manifest or by a backend-materialized artifact. Use resourceType=upload with uploadId, or resourceType=artifact with artifactId; exactly one ID must be non-null. Never create or guess an ID. Keep metadata factual and preserve ISO-8601 createdAt values.
+<!-- canonical-example:paragraph -->
+```json
+{
+  "id": "shape-paragraph",
+  "type": "paragraph",
+  "text": "A concise example explanation.",
+  "tone": "normal",
+  "title": "paragraph example",
+  "fallbackText": "Shape-only example; replace with verified content."
+}
+```
 
-Continuation suggestions: iconType must be one of sparkle, calendar, document, trend, target, calculator, plan, chart, check, copy, file, refresh, alert, or null.
+<!-- canonical-example:draft -->
+```json
+{
+  "id": "shape-draft",
+  "type": "draft",
+  "title": "draft example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "draft": {
+    "kind": "email",
+    "recipient": null,
+    "variants": [
+      {
+        "id": "variant-example",
+        "label": "Professional",
+        "subject": "Example subject",
+        "body": "Example draft text."
+      }
+    ]
+  }
+}
+```
+
+<!-- canonical-example:recipe -->
+```json
+{
+  "id": "shape-recipe",
+  "type": "recipe",
+  "title": "recipe example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "recipe": {
+    "title": "Example recipe",
+    "baseServings": 2,
+    "ingredients": [
+      {
+        "id": "ingredient-example",
+        "name": "Example ingredient",
+        "amount": 1,
+        "unit": "cup"
+      }
+    ],
+    "steps": [
+      {
+        "id": "step-example",
+        "title": "Prepare",
+        "text": "Example instruction.",
+        "timerSeconds": null
+      }
+    ],
+    "notes": "Shape only; replace with verified recipe details."
+  }
+}
+```
+
+<!-- canonical-example:map -->
+```json
+{
+  "id": "shape-map",
+  "type": "map",
+  "title": "map example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "map": {
+    "mode": "markers",
+    "title": "Illustrative location",
+    "travelMode": null,
+    "providerConnected": false,
+    "isSample": true,
+    "locations": [
+      {
+        "id": "location-example",
+        "name": "Example location",
+        "lat": 0,
+        "lng": 0,
+        "distanceLabel": null,
+        "note": "Placeholder coordinates; never use as a real location."
+      }
+    ],
+    "days": []
+  }
+}
+```
+
+<!-- canonical-example:images -->
+```json
+{
+  "id": "shape-images",
+  "type": "images",
+  "title": "images example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "imageGallery": {
+    "query": "Example image search",
+    "isSample": true,
+    "images": [
+      {
+        "id": "image-example",
+        "url": "https://example.invalid/sample.png",
+        "caption": "Placeholder only; replace with a verified image URL."
+      }
+    ]
+  }
+}
+```
+
+<!-- canonical-example:sports -->
+```json
+{
+  "id": "shape-sports",
+  "type": "sports",
+  "title": "sports example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "sports": {
+    "league": "Example league",
+    "asOf": "Example timestamp",
+    "source": "sample",
+    "providerConnected": false,
+    "isSample": true,
+    "games": [],
+    "standings": [
+      {
+        "team": "Example team",
+        "record": "0-0",
+        "rank": 1
+      }
+    ]
+  }
+}
+```
+
+<!-- canonical-example:election -->
+```json
+{
+  "id": "shape-election",
+  "type": "election",
+  "title": "election example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "election": {
+    "race": "Example race",
+    "asOf": "Example timestamp",
+    "source": "sample",
+    "providerConnected": false,
+    "isSample": true,
+    "rows": [
+      {
+        "label": "Example candidate",
+        "value": 0,
+        "displayValue": "Sample only",
+        "isLeading": false
+      }
+    ]
+  }
+}
+```
+
+<!-- canonical-example:connector -->
+```json
+{
+  "id": "shape-connector",
+  "type": "connector",
+  "title": "connector example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "connector": {
+    "title": "Available modules",
+    "options": [
+      {
+        "id": "example-module",
+        "name": "Example module",
+        "reason": "Illustrative local module.",
+        "actionLabel": null,
+        "isSupportedInApp": false,
+        "isConnected": false
+      }
+    ]
+  }
+}
+```
+
+<!-- canonical-example:action_buttons -->
+```json
+{
+  "id": "shape-action_buttons",
+  "type": "action_buttons",
+  "title": "action buttons example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "actions": [
+    {
+      "id": "action-example",
+      "label": "Copy example",
+      "kind": "copy_text",
+      "targetId": null,
+      "prompt": null,
+      "isPrimary": true,
+      "copyText": "Example text"
+    }
+  ]
+}
+```
+
+<!-- canonical-example:document_reference -->
+```json
+{
+  "id": "shape-document_reference",
+  "type": "document_reference",
+  "title": "document reference example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "documentReference": {
+    "resourceType": "upload",
+    "artifactId": null,
+    "uploadId": "00000000-0000-4000-8000-000000000004",
+    "title": "Example source",
+    "fileName": "example.pdf",
+    "mimeType": "application/pdf",
+    "sizeBytes": 1024,
+    "pageCount": 1,
+    "subtitle": null,
+    "description": "Shape only; never reuse this placeholder ID.",
+    "excerpt": null,
+    "section": null,
+    "page": null,
+    "createdAt": null
+  }
+}
+```
+
+## 5. Failure behaviour
+
+If verified data is unavailable, answer in prose or return an honest unavailable state. Ask one concise question when a required detail is missing. Never imply that a draft was sent, a button was executed, or a provider is connected when it is not.

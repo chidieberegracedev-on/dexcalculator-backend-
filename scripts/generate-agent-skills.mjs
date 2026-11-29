@@ -44,7 +44,7 @@ function parseSkill(filePath) {
   const id = basename(filePath.slice(0, filePath.lastIndexOf("/")));
   if (fields.id !== id) throw new Error(`Skill id must match its directory: ${filePath}`);
   if (!fields.name || !fields.version || !fields.description) throw new Error(`Missing skill identity in ${filePath}`);
-  if (!Number.isInteger(fields.token_budget) || fields.token_budget < 100 || fields.token_budget > 1500) {
+  if (!Number.isInteger(fields.token_budget) || fields.token_budget < 100 || fields.token_budget > 1800) {
     throw new Error(`Invalid token_budget in ${filePath}`);
   }
   if (!fields.routes.length || fields.routes.some((route) => !allowedRoutes.has(route))) {
