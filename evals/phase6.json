@@ -63,14 +63,18 @@
     "id": "phase6-not-build-diagram",
     "message": "Draw a flowchart for a loan approval process",
     "expectedRoute": "visual",
-    "expectedSkills": []
+    "expectedSkills": [
+      "visual-output"
+    ]
   },
   {
     "id": "phase6-not-build-document",
     "message": "Summarize this PDF for me",
     "hasAttachments": true,
     "expectedRoute": "document",
-    "expectedSkills": [],
+    "expectedSkills": [
+      "document-analysis"
+    ],
     "availableContextIds": [
       "attachmentManifest"
     ]
@@ -79,7 +83,9 @@
     "id": "phase6-not-build-schedule",
     "message": "Remind me to pay my tax next Friday",
     "expectedRoute": "schedule",
-    "expectedSkills": [],
+    "expectedSkills": [
+      "plans-and-scheduling"
+    ],
     "availableContextIds": [
       "timezone"
     ],
@@ -92,7 +98,9 @@
     "id": "phase6-not-build-plan",
     "message": "Create a financial plan for my savings goal",
     "expectedRoute": "plan",
-    "expectedSkills": [],
+    "expectedSkills": [
+      "financial-planning"
+    ],
     "availableContextIds": [
       "defaultCurrency"
     ],
