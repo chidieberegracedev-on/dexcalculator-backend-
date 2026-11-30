@@ -15,7 +15,11 @@ test("watchdog marks only planning/running runs with no activity for over two mi
     { id: "stale-planning", status: "planning", started_at: "2026-11-30T13:55:00.000Z", updated_at: "2026-11-30T13:55:00.000Z" },
     { id: "stale-running", status: "running", started_at: "2026-11-30T13:50:00.000Z", updated_at: "2026-11-30T13:50:00.000Z" },
     { id: "recent-event", status: "running", started_at: "2026-11-30T13:50:00.000Z", updated_at: "2026-11-30T13:50:00.000Z" },
+    { id: "stale-event-even-if-row-updated", status: "running", started_at: "2026-11-30T13:50:00.000Z", updated_at: "2026-11-30T13:59:00.000Z" },
     { id: "awaiting-tool", status: "awaiting_tool", started_at: "2026-11-30T13:00:00.000Z", updated_at: "2026-11-30T13:00:00.000Z" },
   ];
-  assert.deepEqual(getStaleAgentRunIds(runs, new Map([["recent-event", "2026-11-30T13:59:00.000Z"]]), now, 120_000), ["stale-planning", "stale-running"]);
+  assert.deepEqual(getStaleAgentRunIds(runs, new Map([
+    ["recent-event", "2026-11-30T13:59:00.000Z"],
+    ["stale-event-even-if-row-updated", "2026-11-30T13:50:00.000Z"],
+  ]), now, 120_000), ["stale-planning", "stale-running", "stale-event-even-if-row-updated"]);
 });

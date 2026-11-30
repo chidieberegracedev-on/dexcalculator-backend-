@@ -15,10 +15,14 @@ export function getStaleAgentRunIds(
   const cutoff = now - staleAfterMs;
   return runs.filter((run) => {
     if (run.status !== "planning" && run.status !== "running") return false;
-    const timestamps = [run.updated_at, run.started_at, lastEventAtByRunId.get(run.id)]
+    const lastEventAt = lastEventAtByRunId.get(run.id);
+    const fallbackTimestamps = [run.updated_at, run.started_at]
       .filter((value): value is string => typeof value === "string")
       .map((value) => Date.parse(value))
       .filter((value) => Number.isFinite(value));
-    return timestamps.length > 0 && Math.max(...timestamps) < cutoff;
+    const lastActivity = lastEventAt
+      ? Date.parse(lastEventAt)
+      : fallbackTimestamps.length > 0 ? Math.max(...fallbackTimestamps) : Number.NaN;
+    return Number.isFinite(lastActivity) && lastActivity < cutoff;
   }).map((run) => run.id);
 }
