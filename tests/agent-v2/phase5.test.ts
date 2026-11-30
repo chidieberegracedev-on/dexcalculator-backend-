@@ -6,7 +6,7 @@ import {
   collectAvailableSkillContextIds,
   getAgentSkillRegistry,
 } from "../../src/server/agent-skill-manager.js";
-import { createAgentRoutePlan } from "../../src/server/agent-routing.js";
+import { createAgentRoutePlan, inferAgentRoute } from "../../src/server/agent-routing.js";
 import { buildAgentV2Instructions } from "../../src/server/agent-prompts.js";
 import { ANDROID_TOOL_IDS } from "../../src/server/agent-tool-catalog.js";
 import { searchAgentSkills, getAgentSkillAvailability } from "../../src/server/agent-skill-manager.js";
@@ -403,4 +403,11 @@ test("native content skill gates secondary Android card families behind explicit
     assert.ok(expanded.allowedBlockTypes.includes(type), `loaded skill omitted ${type}`);
   }
   assert.deepEqual(expanded.toolIds, []);
+});
+
+
+test("route inference does not misclassify a default-currency profile fact as a calculation", () => {
+  assert.equal(inferAgentRoute({ message: "I am based in Nigeria and I use NGN as my default currency." }).route, "chat");
+  assert.equal(inferAgentRoute({ message: "what is 6 dollars in naira" }).route, "calc");
+  assert.equal(inferAgentRoute({ message: "set my default currency to NGN" }).route, "app");
 });

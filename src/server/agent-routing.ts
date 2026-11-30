@@ -128,8 +128,10 @@ export function inferAgentRoute(args: {
     || /\b(settings|navigate|open app|change (?:my )?(?:default )?(?:theme|currency|tax country)|set (?:my )?(?:default )?(?:theme|currency|tax country)|search my)\b/.test(text)) {
     return { route: "app", confidence: "high" };
   }
-  if (/\b(calculate|calculation|compute|recalculate|recalculation|interest|loan|mortgage|tax|margin|break even|percentage|convert|currency|exchange rate|naira|dollars?|euros?|pounds?|amortization)\b/.test(text)
-    || /(?:₦|\$|€|£)\s?\d|\d+(?:\.\d+)?\s?%/.test(text)) return { route: "calc", confidence: "high" };
+  const currencyConversion = /\b(convert|conversion|exchange rate)\b/.test(text)
+    || /\b\d+(?:\.\d+)?\s*(?:usd|ngn|eur|gbp|dollars?|euros?|pounds?|naira)\s+(?:in|to|into)\s+(?:usd|ngn|eur|gbp|dollars?|euros?|pounds?|naira)\b/.test(text);
+  if (/\b(calculate|calculation|compute|recalculate|recalculation|interest|loan|mortgage|tax|margin|break even|percentage|amortization)\b/.test(text)
+    || currencyConversion || /\d+(?:\.\d+)?\s?%/.test(text)) return { route: "calc", confidence: "high" };
 
   if (/\b(summarize|summarise)\b.*\b(document|file|attachment|pdf|spreadsheet)\b/.test(text)
     || /\b(review|read) this document\b|\bextract from this file\b|\bcompare these documents\b/.test(text)) {
