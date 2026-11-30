@@ -223,11 +223,12 @@ export function activateAgentSkillInRoutePlan(
       && available.has(id as AndroidToolId)
       && authorized.has(id as AndroidToolId),
   );
+  const activationReason = plan.skillActivationReasons?.[skill.id] ?? reason;
   return {
     ...plan,
     skillIds: [...new Set([...plan.skillIds, skill.id])],
     skillVersions: { ...(plan.skillVersions ?? {}), [skill.id]: skill.version },
-    skillActivationReasons: { ...(plan.skillActivationReasons ?? {}), [skill.id]: reason },
+    skillActivationReasons: { ...(plan.skillActivationReasons ?? {}), [skill.id]: activationReason },
     toolIds: [...new Set([...plan.toolIds, ...skillTools])],
     allowedBlockTypes: [...new Set([...plan.allowedBlockTypes, ...skill.allowedBlocks])],
   };
