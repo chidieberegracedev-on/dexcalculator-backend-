@@ -11,7 +11,7 @@ const migrationPath = resolve(
 const migration = readFileSync(migrationPath, "utf8");
 const eventMigration = readFileSync(resolve(
   process.cwd(),
-  "supabase/migrations/20261130143000_agent_provider_incomplete_event.sql",
+  "supabase/migrations/20261130134329_agent_provider_incomplete_event.sql",
 ), "utf8");
 
 test("persisted run-event constraint covers every canonical runtime event and legacy event", () => {
