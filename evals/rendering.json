@@ -199,7 +199,7 @@
     "expectedBlockTypes": [
       "table"
     ],
-    "forbiddenBlockTypes": [
+    "forbiddenOutputBlockTypes": [
       "calculation_card",
       "interactive_calculator",
       "chart",
@@ -216,14 +216,14 @@
     "expectedBlockTypes": [
       "paragraph"
     ],
-    "forbiddenBlockTypes": [
+    "noSuggestions": true,
+    "forbiddenOutputBlockTypes": [
       "draft",
       "recipe",
       "map",
       "images",
       "action_buttons"
-    ],
-    "noSuggestions": true
+    ]
   },
   {
     "id": "render-14-image-analysis",
@@ -241,7 +241,7 @@
       "document_summary",
       "paragraph"
     ],
-    "forbiddenBlockTypes": [
+    "forbiddenOutputBlockTypes": [
       "partial_result"
     ]
   }
