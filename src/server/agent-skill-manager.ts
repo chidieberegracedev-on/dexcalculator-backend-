@@ -125,7 +125,7 @@ export function searchAgentSkills(query: string, limit = 3, currentRoute?: strin
       if (fields.some((value) => value.includes(term))) score += 1;
     }
     if (synonymMatches.includes(skill.id)) score += 14;
-    if (currentRoute && skill.routes.includes(currentRoute)) score += 10;
+    if (currentRoute && skill.routes.includes(currentRoute)) score += 20;
     return { skill, score };
   }).filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id));

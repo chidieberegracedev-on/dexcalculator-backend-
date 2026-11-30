@@ -118,7 +118,7 @@ test("specialist load fails closed when device prerequisites are missing", () =>
   assert.ok(availability.missingContext.includes("availableCalculatorIds"));
 });
 
-test("app-control stays unavailable until searched and loaded, and writes remain intent-gated", () => {
+test("app-control auto-activates on its route while writes remain intent-gated", () => {
   const plan = createAgentRoutePlan({
     route: "app",
     message: "Open the calculator",
@@ -129,7 +129,11 @@ test("app-control stays unavailable until searched and loaded, and writes remain
     availableContextIds: ["availableToolIds"],
   });
   assert.ok(plan.skillIds.includes("app-control"));
-  assert.deepEqual(plan.toolIds, []);
+  assert.ok(plan.toolIds.includes("app.navigate"));
+  assert.ok(plan.toolIds.includes("app.open_calculator"));
+  assert.ok(plan.toolIds.includes("app.get_capabilities"));
+  assert.ok(plan.toolIds.includes("settings.get"));
+  assert.ok(!plan.toolIds.includes("settings.set_theme"));
 
   const skill = getAgentSkillPackage("app-control");
   assert.ok(skill);
