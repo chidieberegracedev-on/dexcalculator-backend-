@@ -1078,3 +1078,39 @@ The existing API surface is:
 - The website's `downloadUrl` — time-limited source ZIP link returned by artifact materialization/resolve.
 
 Signed URLs are ephemeral. Persist `artifactId`, not signed URL strings. The HTML preview must remain isolated from app credentials and local device files.
+
+
+## 4.16 Action buttons
+
+`action_buttons` is a standalone block with `id`, `type`, nullable `title`, nullable `fallbackText` and an `actions` array. Each action uses canonical `kind`, `targetId`, `prompt`, `isPrimary` and nullable `copyText`. The adapter caps the array at three and converts `kind` to Android's `actionType`. The six allowed kinds are `open_plan`, `open_schedule`, `open_calculator`, `open_saved_calculation`, `copy_text` and `continue_prompt`.
+
+## 4.17 Document reference
+
+`document_reference` contains `documentReference` with `resourceType` (`upload` or `artifact`), nullable `artifactId`, `uploadId`, `title`, `fileName`, `mimeType`, `sizeBytes`, `pageCount`, `subtitle`, `description`, `excerpt`, `section`, `page` and `createdAt`. The ID must come from the attachment manifest or a materialized artifact; exactly one of `artifactId` and `uploadId` is populated.
+
+## 4.18 Interactive calculator fixed inputs
+
+The canonical `calculator.fixedInputs` array contains `{key,value}` entries with string values for constant calculator arguments. Widget input IDs must match the registered `calc.run` keys for that calculator. Unsupported input IDs are removed before the wire response is built.
+
+## 5.1 Continuation suggestion icon types
+
+The `iconType` enum is `sparkle`, `calendar`, `document`, `trend`, `target`, `calculator`, `plan`, `chart`, `check`, `copy`, `file`, `refresh`, `alert`, or `null`.
+
+
+### Download block format/sourceFormat
+
+The v1.2 canonical `download` block retains its existing source fields and adds required `format` and `sourceFormat` enums:
+
+| `format` | `sourceFormat` |
+| --- | --- |
+| `pdf` | `markdown` |
+| `md` | `markdown` |
+| `txt` | `plain` |
+| `csv` | `csv` |
+| `json` | `json` |
+| `html` | `html` |
+| `docx` | `markdown` |
+| `xlsx` | `sheets_json` |
+| `pptx` | `slides_json` (Phase 2b; not enabled by the current converter) |
+
+The model places full UTF-8 source text in `content`; it must not generate or attach binary file bytes. The backend chooses the final MIME type from `format`, validates the source pairing, converts DOCX/XLSX, stores the binary file privately, retains `source_content` and returns the materialized file fields in the Android wire DTO. Any conversion failure becomes an `error_card`.

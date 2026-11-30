@@ -70,3 +70,31 @@ test("summaryText is documented as a one-line notification and preview fallback"
     "One-line plain-text fallback for notifications and previews only. It must not shorten, replace, or repeat the full conversational answer in blocks.",
   );
 });
+
+
+test("v1.1 contract includes native action/document blocks, fixed calculator values and finite suggestion icons", () => {
+  const schema = AGENT_STRUCTURED_RESPONSE_SCHEMA as unknown as {
+    properties: { blocks: { items: { anyOf: Array<{ properties: Record<string, any> }> } }; continuationSuggestions: { items: { properties: Record<string, any> } } };
+  };
+  const variants = schema.properties.blocks.items.anyOf;
+  const block = (type: string) => variants.find((variant) => variant.properties.type?.enum?.[0] === type);
+  assert.ok(block("action_buttons"));
+  assert.ok(block("document_reference"));
+
+  for (const type of ["calculation_card", "plan_preview", "schedule_preview", "action_buttons"]) {
+    const actions = block(type)?.properties.actions?.items;
+    assert.ok(actions, `${type} has action items`);
+    assert.ok(actions.properties.copyText);
+    assert.ok(actions.required.includes("copyText"));
+  }
+
+  const calculator = block("interactive_calculator")?.properties.calculator;
+  assert.ok(calculator?.properties.fixedInputs);
+  assert.ok(calculator.required.includes("fixedInputs"));
+
+  const iconType = schema.properties.continuationSuggestions.items.properties.iconType;
+  assert.deepEqual(iconType.anyOf.find((item: any) => item.type === "string")?.enum, [
+    "sparkle", "calendar", "document", "trend", "target", "calculator", "plan",
+    "chart", "check", "copy", "file", "refresh", "alert",
+  ]);
+});

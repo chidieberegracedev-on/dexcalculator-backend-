@@ -1,0 +1,62 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_action_buttons",
+      "type": "action_buttons",
+      "title": "Actions",
+      "fallbackText": null,
+      "actions": [
+        {
+          "id": "button_open",
+          "label": "Open calculator",
+          "actionType": "open_calculator",
+          "prompt": null,
+          "isPrimary": true,
+          "copyText": null,
+          "calculatorId": "COMPOUND"
+        },
+        {
+          "id": "button_copy",
+          "label": "Copy",
+          "actionType": "copy_text",
+          "prompt": null,
+          "isPrimary": false,
+          "copyText": "Text to copy",
+          "targetId": null
+        },
+        {
+          "id": "button_continue",
+          "label": "Explore",
+          "actionType": "continue_prompt",
+          "prompt": "Explore another scenario.",
+          "isPrimary": false,
+          "copyText": null,
+          "targetId": null
+        }
+      ]
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

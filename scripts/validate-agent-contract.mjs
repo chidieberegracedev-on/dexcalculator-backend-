@@ -283,7 +283,7 @@ const canonicalWebsite = {
 };
 const canonicalDownload = {
   id: "download-1", type: "download", title: "HTML source", fallbackText: "Download the HTML file.",
-  name: "landing-page.html", mime: "text/html", size: "0 B",
+  name: "landing-page.html", format: "html", sourceFormat: "html", mime: "text/html", size: "0 B",
   content: "<!doctype html><html><body><h1>Hello</h1></body></html>", encoding: "utf8",
   url: null, artifactId: null, downloadUrl: null, byteSize: 0, downloadExpiresInSeconds: 0
 };
@@ -335,14 +335,19 @@ const interactiveCalculatorBlock = {
   title: "Compound growth",
   fallbackText: "An interactive compound-growth calculator.",
   calculator: {
-    calculatorId: "compound_growth",
+    calculatorId: "COMPOUND",
     calculatorTitle: "Compound growth",
     description: "Explore how monthly contributions, rate and time affect the projected value.",
     currencyCode: "USD",
     inputs: [
-      { id: "monthlyContribution", label: "Monthly", control: "slider", value: 300, min: 50, max: 2000, step: 50, unit: null, valuePrefix: "$", valueSuffix: "", precision: 0 },
-      { id: "annualRate", label: "Rate", control: "slider", value: 8.5, min: 1, max: 15, step: 0.5, unit: null, valuePrefix: "", valueSuffix: "%", precision: 1 },
-      { id: "years", label: "Years", control: "slider", value: 10, min: 1, max: 40, step: 1, unit: "years", valuePrefix: "", valueSuffix: "", precision: 0 }
+      { id: "principal", label: "Principal", control: "slider", value: 10000, min: 100, max: 1000000, step: 1000, unit: null, valuePrefix: "$", valueSuffix: "", precision: 0 },
+      { id: "years", label: "Years", control: "slider", value: 10, min: 1, max: 40, step: 1, unit: "years", valuePrefix: "", valueSuffix: "", precision: 0 },
+      { id: "annualRatePercent", label: "Rate", control: "slider", value: 8.5, min: 1, max: 15, step: 0.5, unit: null, valuePrefix: "", valueSuffix: "%", precision: 1 },
+      { id: "monthlyContribution", label: "Monthly", control: "slider", value: 300, min: 50, max: 2000, step: 50, unit: null, valuePrefix: "$", valueSuffix: "", precision: 0 }
+    ],
+    fixedInputs: [
+      { key: "compoundingFrequency", value: "12" },
+      { key: "currencySymbol", value: "$" }
     ],
     result: {
       id: "futureValue",

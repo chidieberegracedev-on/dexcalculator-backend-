@@ -1,0 +1,46 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_connector",
+      "type": "connector",
+      "title": "Connector",
+      "fallbackText": null,
+      "connector": {
+        "title": "DexCalc modules",
+        "options": [
+          {
+            "id": "settings",
+            "name": "Settings",
+            "reason": "Manage preferences",
+            "actionLabel": "Open",
+            "isSupportedInApp": true,
+            "isConnected": true
+          }
+        ]
+      }
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

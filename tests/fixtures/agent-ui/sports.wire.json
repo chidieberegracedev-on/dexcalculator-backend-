@@ -1,0 +1,51 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_sports",
+      "type": "sports",
+      "title": "Scores",
+      "fallbackText": null,
+      "sports": {
+        "league": "League",
+        "asOf": "2026-11-28",
+        "source": "Fixture",
+        "providerConnected": true,
+        "isSample": false,
+        "games": [
+          {
+            "id": "game_1",
+            "home": "Home",
+            "away": "Away",
+            "scoreHome": 1,
+            "scoreAway": 0,
+            "status": "final"
+          }
+        ],
+        "standings": []
+      }
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

@@ -1,6 +1,11 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createSupabaseAdminClient } from "./supabase-admin.js";
 import { serverConfig } from "./config.js";
+import {
+  convertDownloadSource,
+  parseCsvForPreview,
+  parseSheetsJson,
+} from "./agent-office-converters.js";
 
 export const AGENT_ARTIFACT_BUCKET = "agent-artifacts";
 export const ARTIFACT_PREVIEW_TTL_SECONDS = 10 * 60;
@@ -343,6 +348,23 @@ async function persistWebsiteArtifact(args: {
     throw new Error("ARTIFACT_ENTRY_HTML_REQUIRED");
   }
 
+  const { data: assistantMessage, error: messageError } = await args.db.from("agent_messages")
+    .select("id").eq("run_id", args.runId).eq("user_id", args.userId)
+    .eq("role", "assistant").eq("is_hidden", false).order("seq", { ascending: true }).limit(1).maybeSingle();
+  if (messageError) throw new Error("ARTIFACT_MESSAGE_LOOKUP_FAILED");
+
+  const fallbackDownloadName = `${title.replace(/[^\p{L}\p{N}._-]/gu, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "website"}-source.zip`;
+  const requestedDownloadName = args.downloadFileName
+    ? cleanDisplayName(args.downloadFileName, fallbackDownloadName) : fallbackDownloadName;
+  const downloadFileName = requestedDownloadName.toLowerCase().endsWith(".zip")
+    ? requestedDownloadName : `${requestedDownloadName}.zip`;
+  const { data: previousVersion, error: versionError } = await args.db.from("agent_artifacts")
+    .select("version").eq("user_id", args.userId).eq("thread_id", args.threadId)
+    .eq("artifact_type", "website").eq("download_file_name", downloadFileName)
+    .order("version", { ascending: false }).limit(1).maybeSingle();
+  if (versionError) throw new Error("ARTIFACT_VERSION_LOOKUP_FAILED");
+  const version = Math.max(1, Number(previousVersion?.version ?? 0) + 1);
+
   // The in-app preview is deliberately self-contained. The downloadable ZIP retains the full source project.
   const id = randomUUID();
   const prefix = `${args.userId}/${args.threadId}/${id}`;
@@ -362,15 +384,12 @@ async function persistWebsiteArtifact(args: {
   }
   const { data: row, error: insertError } = await args.db.from("agent_artifacts").insert({
     id, user_id: args.userId, thread_id: args.threadId, run_id: args.runId, block_id: args.blockId,
+    message_id: typeof assistantMessage?.id === "string" ? assistantMessage.id : null,
     artifact_type: "website", title, description, entry_file: entryFile,
     preview_storage_path: previewPath, download_storage_path: downloadPath,
-    download_file_name: (() => {
-      const fallback = `${title.replace(/[^\p{L}\p{N}._-]/gu, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "website"}-source.zip`;
-      const requested = args.downloadFileName ? cleanDisplayName(args.downloadFileName, fallback) : fallback;
-      return requested.toLowerCase().endsWith(".zip") ? requested : `${requested}.zip`;
-    })(),
+    download_file_name: downloadFileName,
     download_content_type: "application/zip", file_count: files.length,
-    byte_size: total, status: "ready",
+    byte_size: total, version, status: "ready",
   }).select("*").single();
   if (insertError || !isRecord(row)) {
     await args.db.storage.from(AGENT_ARTIFACT_BUCKET).remove([previewPath, downloadPath]);
@@ -414,10 +433,32 @@ async function persistFileArtifact(args: {
     || typeof args.file.contentType !== "string") throw new Error("ARTIFACT_FILE_INVALID");
   const fileName = cleanDisplayName(args.file.fileName, "download.txt");
   const contentType = args.file.contentType.toLowerCase().trim();
-  if (!ALLOWED_DOWNLOAD_TYPES.has(contentType)) throw new Error("ARTIFACT_CONTENT_TYPE_NOT_ALLOWED");
+  if (!ALLOWED_DOWNLOAD_TYPES.has(contentType)
+    && ![
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ].includes(contentType)) throw new Error("ARTIFACT_CONTENT_TYPE_NOT_ALLOWED");
   const encoding = args.file.encoding === "base64" ? "base64" : "utf8";
   const bytes = Buffer.from(args.file.content, encoding);
   if (!bytes.length || bytes.length > MAX_SINGLE_FILE_BYTES) throw new Error("ARTIFACT_SIZE_LIMIT_EXCEEDED");
+
+  const format = typeof args.file.format === "string" ? args.file.format : null;
+  const sourceFormat = typeof args.file.sourceFormat === "string" ? args.file.sourceFormat : null;
+  const sourceContent = typeof args.file.sourceContent === "string" ? args.file.sourceContent : null;
+  const previewKind = typeof args.file.previewKind === "string" ? args.file.previewKind : null;
+  const { data: assistantMessage, error: messageError } = await args.db.from("agent_messages")
+    .select("id").eq("run_id", args.runId).eq("user_id", args.userId)
+    .eq("role", "assistant").eq("is_hidden", false).order("seq", { ascending: true }).limit(1).maybeSingle();
+  if (messageError) throw new Error("ARTIFACT_MESSAGE_LOOKUP_FAILED");
+
+  const { data: previousVersion, error: versionError } = await args.db.from("agent_artifacts")
+    .select("version").eq("user_id", args.userId).eq("thread_id", args.threadId)
+    .eq("artifact_type", "file").eq("download_file_name", fileName)
+    .order("version", { ascending: false }).limit(1).maybeSingle();
+  if (versionError) throw new Error("ARTIFACT_VERSION_LOOKUP_FAILED");
+  const version = Math.max(1, Number(previousVersion?.version ?? 0) + 1);
+
   const id = randomUUID();
   const storagePath = `${args.userId}/${args.threadId}/${id}/${fileName}`;
   const { error: uploadError } = await args.db.storage.from(AGENT_ARTIFACT_BUCKET)
@@ -427,10 +468,12 @@ async function persistFileArtifact(args: {
   const description = String(args.file.description ?? "").slice(0, 1200);
   const { data: row, error: insertError } = await args.db.from("agent_artifacts").insert({
     id, user_id: args.userId, thread_id: args.threadId, run_id: args.runId, block_id: args.blockId,
+    message_id: typeof assistantMessage?.id === "string" ? assistantMessage.id : null,
     artifact_type: "file", title, description, entry_file: fileName,
     preview_storage_path: null, download_storage_path: storagePath,
     download_file_name: fileName, download_content_type: contentType,
-    file_count: 1, byte_size: bytes.length, status: "ready",
+    file_count: 1, byte_size: bytes.length, format, source_format: sourceFormat,
+    source_content: sourceContent, preview_kind: previewKind, version, status: "ready",
   }).select("*").single();
   if (insertError || !isRecord(row)) {
     await args.db.storage.from(AGENT_ARTIFACT_BUCKET).remove([storagePath]);
@@ -486,6 +529,7 @@ function artifactManifest(files: Array<{ path: string; contentType: string; cont
   return files.map((file) => ({
     path: file.path,
     mime: file.contentType,
+    byteSize: Buffer.byteLength(file.content, "utf8"),
     content: "",
   }));
 }
@@ -537,6 +581,7 @@ export async function materializeAgentResponseArtifacts(args: {
             path: file.path,
             mime: file.contentType,
             size: formatArtifactSize(Buffer.byteLength(file.content, "utf8")),
+            byteSize: Buffer.byteLength(file.content, "utf8"),
             content: "",
           }));
         }
@@ -547,21 +592,40 @@ export async function materializeAgentResponseArtifacts(args: {
         raw.byteSize = links.byteSize;
         raw.downloadExpiresInSeconds = links.downloadExpiresInSeconds;
       } else if (type === "download") {
-        if (typeof raw.content !== "string" || !raw.content.length) throw new Error("ARTIFACT_FILE_INVALID");
+        if (typeof raw.content !== "string" || !raw.content.length
+          || typeof raw.format !== "string" || typeof raw.sourceFormat !== "string") {
+          throw new Error("ARTIFACT_FORMAT_SOURCE_REQUIRED");
+        }
+        const conversion = convertDownloadSource({
+          format: raw.format,
+          sourceFormat: raw.sourceFormat,
+          content: raw.content,
+          title: String(raw.title ?? raw.name ?? "File"),
+          fileName: String(raw.name ?? "download"),
+        });
         const links = await persistFileArtifact({
           db: args.db, userId: args.userId, threadId: args.threadId,
           runId: args.runId, blockId: String(raw.id ?? randomUUID()),
           file: {
             title: String(raw.title ?? raw.name ?? "File"),
             description: typeof raw.description === "string" ? raw.description : "",
-            fileName: String(raw.name ?? "download.txt"),
-            contentType: String(raw.mime ?? "text/plain"),
-            encoding: raw.encoding === "base64" ? "base64" : "utf8",
-            content: raw.content,
+            fileName: conversion.fileName,
+            contentType: conversion.mimeType,
+            encoding: "base64",
+            content: conversion.bytes.toString("base64"),
+            format: conversion.format,
+            sourceFormat: conversion.sourceFormat,
+            sourceContent: conversion.sourceContent,
+            previewKind: conversion.previewKind,
           },
         });
+        raw.name = conversion.fileName;
+        raw.mime = conversion.mimeType;
+        raw.format = conversion.format;
+        raw.sourceFormat = conversion.sourceFormat;
         raw.content = "";
         raw.url = null;
+        raw.encoding = "utf8";
         raw.size = formatArtifactSize(links.byteSize);
         raw.artifactId = links.artifactId;
         raw.downloadUrl = links.downloadUrl;
@@ -600,12 +664,98 @@ export async function materializeAgentResponseArtifacts(args: {
           downloadExpiresInSeconds: links.downloadExpiresInSeconds,
         };
       }
-    } catch {
+    } catch (error) {
+      const failure = error instanceof Error ? error.message : "ARTIFACT_MATERIALIZATION_FAILED";
       const label = type === "website" || type === "website_preview" ? "website preview"
         : type === "bundle" ? "project bundle" : "file download";
-      artifactFallback(raw, `I prepared the ${label} source, but couldn't save its private artifact yet. Please try again.`);
+      if (type === "download") {
+        const blockId = String(raw.id ?? randomUUID());
+        for (const key of Object.keys(raw)) delete raw[key];
+        Object.assign(raw, {
+          id: blockId,
+          type: "error_card",
+          title: "Could not create this file",
+          error: {
+            code: failure.startsWith("ARTIFACT_") ? failure : "ARTIFACT_CONVERSION_FAILED",
+            message: "The requested file could not be converted safely. Check the source format and try again.",
+            recoverable: true,
+            retryLabel: "Try again",
+            relatedOperationId: null,
+          },
+          fallbackText: "No file was saved. The source did not pass artifact conversion validation.",
+        });
+      } else {
+        artifactFallback(raw, `I prepared the ${label} source, but couldn't save its private artifact yet. Please try again.`);
+      }
     }
   }
+}
+
+export async function resolveAgentArtifactTypedPreview(
+  db: AdminDb,
+  userId: string,
+  artifactId: string,
+): Promise<Record<string, unknown>> {
+  const { data: row, error } = await db.from("agent_artifacts").select("*")
+    .eq("id", artifactId).eq("user_id", userId).eq("status", "ready").maybeSingle();
+  if (error) throw new Error("ARTIFACT_LOOKUP_FAILED");
+  if (!isRecord(row)) throw new Error("ARTIFACT_NOT_FOUND");
+  const links = await createSignedLinks(db, row);
+  if (row.artifact_type === "website") {
+    return {
+      artifactId, kind: "website", format: "website", title: String(row.title),
+      fileName: String(row.download_file_name), mimeType: String(row.download_content_type),
+      byteSize: Number(row.byte_size), version: Number(row.version ?? 1),
+      previewUrl: links.previewUrl, downloadUrl: links.downloadUrl,
+      downloadExpiresInSeconds: links.downloadExpiresInSeconds,
+    };
+  }
+  const fileName = String(row.download_file_name ?? "download");
+  const format = typeof row.format === "string" ? row.format
+    : (fileName.split(".").pop() ?? "txt").toLowerCase();
+  const sourceFormat = typeof row.source_format === "string" ? row.source_format : null;
+  let sourceContent = typeof row.source_content === "string" ? row.source_content : null;
+  const mimeType = String(row.download_content_type ?? "application/octet-stream");
+  if (sourceContent === null && ["text/plain","text/markdown","text/csv","application/json","text/html"].includes(mimeType)) {
+    const { data, error: sourceError } = await db.storage.from(AGENT_ARTIFACT_BUCKET)
+      .download(String(row.download_storage_path));
+    if (!sourceError && data) sourceContent = await data.text();
+  }
+
+  const inferredKind = typeof row.preview_kind === "string" ? row.preview_kind
+    : format === "pdf" ? "pdf"
+    : format === "md" || format === "docx" ? "markdown"
+    : format === "csv" || format === "xlsx" ? "table"
+    : format === "json" || format === "html" ? "code" : "text";
+  const preview: Record<string, unknown> = {
+    artifactId, kind: inferredKind, format, sourceFormat,
+    title: String(row.title ?? fileName), fileName, mimeType,
+    byteSize: Number(row.byte_size ?? 0), version: Number(row.version ?? 1),
+    createdAt: String(row.created_at), downloadUrl: links.downloadUrl,
+    downloadExpiresInSeconds: links.downloadExpiresInSeconds,
+  };
+  if (inferredKind === "pdf") {
+    preview.url = links.downloadUrl;
+  } else if (inferredKind === "table" && sourceContent !== null) {
+    if (format === "xlsx") {
+      const sheets = parseSheetsJson(sourceContent);
+      preview.sheets = sheets.map(sheet => ({
+        name: sheet.name, headers: sheet.headers, rowCount: sheet.rows.length,
+        rows: sheet.rows.slice(0, 50),
+      }));
+    } else {
+      const csv = parseCsvForPreview(sourceContent);
+      preview.sheets = [{
+        name: "CSV", headers: csv.headers, rowCount: csv.rows.length,
+        rows: csv.rows.slice(0, 50),
+      }];
+    }
+    preview.source = sourceContent;
+  } else {
+    // HTML is source/code in the viewer; it is never executed by this endpoint.
+    preview.content = sourceContent ?? "";
+  }
+  return preview;
 }
 
 export async function resolveAgentArtifactLinks(

@@ -1,0 +1,164 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_diagram",
+      "type": "diagram",
+      "title": "Process",
+      "fallbackText": null,
+      "diagram": {
+        "title": "Process",
+        "label": "Workflow",
+        "highlight": null,
+        "isSample": false,
+        "nodes": [
+          {
+            "id": "node_1",
+            "text": "Step 1",
+            "label": "Step 1",
+            "description": null,
+            "group": "main",
+            "column": 0,
+            "row": 0
+          },
+          {
+            "id": "node_2",
+            "text": "Step 2",
+            "label": "Step 2",
+            "description": null,
+            "group": "main",
+            "column": 1,
+            "row": 0
+          },
+          {
+            "id": "node_3",
+            "text": "Step 3",
+            "label": "Step 3",
+            "description": null,
+            "group": "main",
+            "column": 2,
+            "row": 0
+          },
+          {
+            "id": "node_4",
+            "text": "Step 4",
+            "label": "Step 4",
+            "description": null,
+            "group": "main",
+            "column": 3,
+            "row": 0
+          },
+          {
+            "id": "node_5",
+            "text": "Step 5",
+            "label": "Step 5",
+            "description": null,
+            "group": "main",
+            "column": 4,
+            "row": 0
+          },
+          {
+            "id": "node_6",
+            "text": "Step 6",
+            "label": "Step 6",
+            "description": null,
+            "group": "main",
+            "column": 5,
+            "row": 0
+          },
+          {
+            "id": "node_7",
+            "text": "Step 7",
+            "label": "Step 7",
+            "description": null,
+            "group": "main",
+            "column": 6,
+            "row": 0
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_node_1_node_2",
+            "from": "node_1",
+            "to": "node_2",
+            "label": "next",
+            "directed": true,
+            "type": "flow"
+          },
+          {
+            "id": "e_node_2_node_3",
+            "from": "node_2",
+            "to": "node_3",
+            "label": "next",
+            "directed": true,
+            "type": "flow"
+          },
+          {
+            "id": "e_node_3_node_4",
+            "from": "node_3",
+            "to": "node_4",
+            "label": "next",
+            "directed": true,
+            "type": "flow"
+          },
+          {
+            "id": "e_node_4_node_5",
+            "from": "node_4",
+            "to": "node_5",
+            "label": "next",
+            "directed": true,
+            "type": "flow"
+          },
+          {
+            "id": "e_node_5_node_6",
+            "from": "node_5",
+            "to": "node_6",
+            "label": "next",
+            "directed": true,
+            "type": "flow"
+          },
+          {
+            "id": "e_node_6_node_7",
+            "from": "node_6",
+            "to": "node_7",
+            "label": "next",
+            "directed": true,
+            "type": "flow"
+          }
+        ],
+        "layout": "horizontal",
+        "groups": [
+          {
+            "id": "main",
+            "label": "Main flow",
+            "title": "Main flow",
+            "order": 0
+          }
+        ],
+        "expandable": true
+      }
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

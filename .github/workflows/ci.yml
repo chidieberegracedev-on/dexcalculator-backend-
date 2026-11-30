@@ -27,3 +27,20 @@ jobs:
           node -e 'const a=require("/tmp/npm-audit.json"); for (const [name,v] of Object.entries(a.vulnerabilities ?? {})) { console.log(JSON.stringify({name,severity:v.severity,range:v.range,via:(v.via ?? []).map(x => typeof x === "string" ? x : {title:x.title,url:x.url,range:x.range}),fixAvailable:v.fixAvailable})); } console.log("Summary:", JSON.stringify(a.metadata?.vulnerabilities ?? {}));'
       - name: TypeScript typecheck
         run: npm run typecheck
+      - name: Validate agent response contract
+        run: npm run validate:agent-contract
+      - name: Run agent tests
+        run: npm run test:agent-v2
+
+      - name: Package Android golden fixtures
+        run: |
+          test "$(find tests/fixtures/agent-ui -maxdepth 1 -name '*.canonical.json' | wc -l)" -eq 33
+          test "$(find tests/fixtures/agent-ui -maxdepth 1 -name '*.wire.json' | wc -l)" -eq 33
+          zip -q -r dexcalc-agent-ui-fixtures-v1.1.zip tests/fixtures/agent-ui
+      - name: Upload Android golden fixtures
+        uses: actions/upload-artifact@v4
+        with:
+          name: dexcalc-agent-ui-fixtures-v1.1
+          path: dexcalc-agent-ui-fixtures-v1.1.zip
+          if-no-files-found: error
+          retention-days: 14

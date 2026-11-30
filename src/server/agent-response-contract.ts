@@ -902,6 +902,32 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                       "precision"
                     ],
                     "additionalProperties": false
+                  },
+                  "fixedInputs": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "key",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -910,7 +936,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                   "description",
                   "currencyCode",
                   "inputs",
-                  "result"
+                  "result",
+                  "fixedInputs"
                 ],
                 "additionalProperties": false
               }
@@ -1127,6 +1154,16 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     },
                     "isPrimary": {
                       "type": "boolean"
+                    },
+                    "copyText": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -1135,7 +1172,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     "kind",
                     "targetId",
                     "prompt",
-                    "isPrimary"
+                    "isPrimary",
+                    "copyText"
                   ],
                   "additionalProperties": false
                 }
@@ -1308,6 +1346,16 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     },
                     "isPrimary": {
                       "type": "boolean"
+                    },
+                    "copyText": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -1316,7 +1364,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     "kind",
                     "targetId",
                     "prompt",
-                    "isPrimary"
+                    "isPrimary",
+                    "copyText"
                   ],
                   "additionalProperties": false
                 }
@@ -1499,6 +1548,16 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     },
                     "isPrimary": {
                       "type": "boolean"
+                    },
+                    "copyText": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -1507,7 +1566,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
                     "kind",
                     "targetId",
                     "prompt",
-                    "isPrimary"
+                    "isPrimary",
+                    "copyText"
                   ],
                   "additionalProperties": false
                 }
@@ -3941,6 +4001,14 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "name": {
                 "type": "string"
               },
+              "format": {
+                "type": "string",
+                "enum": ["pdf","md","txt","csv","json","html","docx","xlsx","pptx"]
+              },
+              "sourceFormat": {
+                "type": "string",
+                "enum": ["markdown","plain","csv","json","html","sheets_json","slides_json","files"]
+              },
               "mime": {
                 "type": "string"
               },
@@ -3988,7 +4056,10 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               },
               "encoding": {
                 "type": "string",
-                "enum": ["utf8", "base64"]
+                "enum": [
+                  "utf8",
+                  "base64"
+                ]
               }
             },
             "required": [
@@ -3997,6 +4068,8 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "title",
               "fallbackText",
               "name",
+              "format",
+              "sourceFormat",
               "mime",
               "size",
               "content",
@@ -4130,6 +4203,317 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
               "downloadExpiresInSeconds"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "action_buttons"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "open_plan",
+                        "open_schedule",
+                        "open_calculator",
+                        "open_saved_calculation",
+                        "copy_text",
+                        "continue_prompt"
+                      ]
+                    },
+                    "targetId": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "prompt": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "isPrimary": {
+                      "type": "boolean"
+                    },
+                    "copyText": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "kind",
+                    "targetId",
+                    "prompt",
+                    "isPrimary",
+                    "copyText"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "actions"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "document_reference"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "documentReference": {
+                "type": "object",
+                "properties": {
+                  "resourceType": {
+                    "type": "string",
+                    "enum": [
+                      "upload",
+                      "artifact"
+                    ]
+                  },
+                  "artifactId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "uploadId": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fileName": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "mimeType": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sizeBytes": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "pageCount": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "subtitle": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "description": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "excerpt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "section": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "page": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "createdAt": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "resourceType",
+                  "artifactId",
+                  "uploadId",
+                  "title",
+                  "fileName",
+                  "mimeType",
+                  "sizeBytes",
+                  "pageCount",
+                  "subtitle",
+                  "description",
+                  "excerpt",
+                  "section",
+                  "page",
+                  "createdAt"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "documentReference"
+            ],
+            "additionalProperties": false
           }
         ]
       }
@@ -4151,7 +4535,22 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
           "iconType": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "sparkle",
+                  "calendar",
+                  "document",
+                  "trend",
+                  "target",
+                  "calculator",
+                  "plan",
+                  "chart",
+                  "check",
+                  "copy",
+                  "file",
+                  "refresh",
+                  "alert"
+                ]
               },
               {
                 "type": "null"
