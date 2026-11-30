@@ -16,6 +16,7 @@ import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments, shouldSendOriginalAgentA
 import { linkLibraryUploadsToThread, resolveAttachmentReferences } from "../../../src/server/agent-uploads.js";
 import {
   failRunSafely,
+  failStaleAgentRunsForThread,
   getBody,
   getRunEvents,
   getThreadMessages,
@@ -360,6 +361,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       threadId: thread.id,
       attachmentIds,
     });
+
+    // Recover abandoned runs on the next new request for this thread.
+    // A clientMessageId replay must not fail its own still-running submission.
+    if (!existingSubmissionThreadId) {
+      await failStaleAgentRunsForThread(context.db, context.user.id, thread.id);
+    }
 
     const begun = await beginRun({
       db: context.db,

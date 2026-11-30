@@ -15,7 +15,7 @@ test("every skill has a strict canonical example for every allowed block", () =>
     assert.ok(frontMatter, `${directory.name} must have front matter`);
     const allowedLine = frontMatter[1]!.split("\n").find((line) => line.startsWith("allowed_blocks:"));
     assert.ok(allowedLine, `${directory.name} missing allowed_blocks`);
-    const allowed = allowedLine!.slice(14).trim().replace(/^\[/,"").replace(/\]$/,"")
+    const allowed = allowedLine!.slice("allowed_blocks:".length).trim().replace(/^\[/,"").replace(/\]$/,"")
       .split(",").map((item) => item.trim()).filter(Boolean);
     const examples = new Map<string, unknown>();
     const regex = /<!-- canonical-example:([a-z_]+) -->\s*`{3}json\s*([\s\S]*?)`{3}/g;

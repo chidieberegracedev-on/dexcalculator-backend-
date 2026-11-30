@@ -149,13 +149,14 @@ export function executeAgentSkillToolCall(args: {
   availableToolIds: readonly string[];
   availableContextIds: readonly string[];
   knowledgeSkills?: readonly AgentKnowledgeSkill[];
+  currentRoute?: string;
 }): Record<string, unknown> {
   if (args.call.name === "agent_skill_search") {
     const query = typeof args.call.arguments.query === "string" ? args.call.arguments.query.trim() : "";
     if (Object.keys(args.call.arguments).some((key) => key !== "query") || query.length < 2 || query.length > 120) {
       return { ok: false, code: "INVALID_SKILL_SEARCH_ARGUMENTS", message: "Provide one focused query between 2 and 120 characters." };
     }
-    const staticResults = searchAgentSkills(query, 5);
+    const staticResults = searchAgentSkills(query, 5, args.currentRoute);
     const knowledgeResults = (args.knowledgeSkills ?? []).map((skill) => ({
       id: skill.id,
       kind: "knowledge" as const,
@@ -168,15 +169,15 @@ export function executeAgentSkillToolCall(args: {
       requiresContext: [] as string[],
       allowedBlocks: [] as string[],
     }));
-    const combined = [...staticResults, ...knowledgeResults]
-      .map((skill) => ({
+    const combined = [
+      ...staticResults.map((skill, index) => ({ skill, score: 30 - index })),
+      ...knowledgeResults.map((skill) => ({
         skill,
         score: relevance(query, [skill.id, skill.name, skill.description, ...skill.triggers]),
-      }))
-      .filter((item) => item.score > 0)
+      })),
+    ].filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id))
-      .slice(0, 3)
-      .map((item) => item.skill);
+      .slice(0, 3).map((item) => item.skill);
     return {
       ok: true,
       query,

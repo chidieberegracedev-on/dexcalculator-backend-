@@ -41,6 +41,7 @@ import {
 } from "./agent-v2.js";
 import { pruneEmptyBlocks, sanitizeCitedMarkdownLinks, validateAgentResponse } from "./agent-response-validator.js";
 import { recordAgentUsage, type AgentUsageContext } from "./agent-usage.js";
+import { getStaleAgentRunIds } from "./agent-watchdog.js";
 import { enqueueAgentMemoryExtraction, processAgentMemoryExtraction } from "./agent-memory.js";
 import { buildAgentV2Instructions } from "./agent-prompts.js";
 import {
@@ -54,7 +55,7 @@ import {
 } from "./agent-context.js";
 import {
   activateAgentSkillInRoutePlan, createAgentRoutePlan, createRouteResponseSchema, inferAgentRoute,
-  isAgentRoutePlan, parseRouteClassification, ROUTE_CLASSIFIER_SCHEMA,
+  getIncompleteRetryConfig, isAgentRoutePlan, parseRouteClassification, ROUTE_CLASSIFIER_SCHEMA,
   type AgentRoutePlan,
 } from "./agent-routing.js";
 
@@ -525,15 +526,21 @@ export async function createOpenAIResponse(args: {
     await recordAgentUsage(args.usageContext, firstResponse);
   }
 
-  // A truncated JSON response is never handed to the Android renderer. Retry
-  // once with the same original input and a larger output allowance.
+  // Record why the provider stopped, then retry with a doubled budget and
+  // lower reasoning effort. Truncated JSON is never sent to Android.
   const firstIncomplete = firstResponse.status === "incomplete"
     || (firstResponse.status !== "completed" && isRecord(firstResponse.incomplete_details));
+  if (v2 && firstIncomplete && args.usageContext) {
+    await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "provider_incomplete",
+      getProviderIncompleteDiagnostics(firstResponse, 1, outputBudget, routePlan?.reasoningEffort ?? "low"));
+  }
   if (!v2 || !firstIncomplete || args.retryIncomplete === false) return firstResponse;
 
+  const retryConfig = getIncompleteRetryConfig(outputBudget, routePlan?.reasoningEffort ?? "low");
   const retryBody: JsonObject = {
     ...body,
-    max_output_tokens: Math.min(16000, Math.max(outputBudget + 1024, Math.ceil(outputBudget * 1.5))),
+    max_output_tokens: retryConfig.maxOutputTokens,
+    reasoning: { effort: retryConfig.reasoningEffort },
     input: [
       ...buildDeviceContextInput(args.clientContext, runToolIds),
       ...routeContext,
@@ -542,21 +549,21 @@ export async function createOpenAIResponse(args: {
         role: "developer",
         content: [{
           type: "input_text",
-          text: "The previous attempt was incomplete. Produce the complete response now. Do not emit truncated JSON; satisfy the full response schema.",
+          text: "The previous attempt was incomplete. This retry has a larger output budget and reduced reasoning effort. Produce the complete response now. Do not emit truncated JSON; satisfy the full response schema.",
         }],
       },
     ],
   };
   if (args.previousResponseId) retryBody.previous_response_id = args.previousResponseId;
-  const retryResponse = await openAIRequest("", {
-    method: "POST",
-    body: JSON.stringify(retryBody),
-  });
+  const retryResponse = await openAIRequest("", { method: "POST", body: JSON.stringify(retryBody) });
   if (args.usageContext) {
-    await recordAgentUsage({
-      ...args.usageContext,
-      component: "incomplete_retry",
-    }, retryResponse);
+    await recordAgentUsage({ ...args.usageContext, component: "incomplete_retry" }, retryResponse);
+    const retryIncomplete = retryResponse.status === "incomplete"
+      || (retryResponse.status !== "completed" && isRecord(retryResponse.incomplete_details));
+    if (retryIncomplete) {
+      await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "provider_incomplete",
+        getProviderIncompleteDiagnostics(retryResponse, 2, retryConfig.maxOutputTokens, retryConfig.reasoningEffort));
+    }
   }
   return retryResponse;
 }
@@ -763,6 +770,36 @@ function buildSafePartialResponse(message: string): JsonObject {
     continuationChips: [],
     isPartial: true,
     partialReason: "The model output could not be safely completed or validated.",
+  };
+}
+
+function buildProviderIncompleteErrorResponse(message: string): JsonObject {
+  const safeMessage = message.slice(0, 2000);
+  return {
+    version: "1.0", schemaVersion: "1.0", mode: "answer", title: null, summaryText: safeMessage,
+    blocks: [{
+      id: randomUUID(), type: "error_card", title: "The response could not be completed",
+      error: { code: "PROVIDER_RESPONSE_INCOMPLETE", message: safeMessage, recoverable: true, retryLabel: "Try again", relatedOperationId: null },
+      fallbackText: safeMessage,
+    }],
+    continuationSuggestions: [], continuationChips: [], isPartial: false, partialReason: null,
+  };
+}
+
+function getProviderIncompleteDiagnostics(
+  response: OpenAIResponse, attempt: number, outputBudget: number, reasoningEffort: string,
+): JsonObject {
+  const details = isRecord(response.incomplete_details) ? response.incomplete_details : {};
+  const usage = isRecord(response.usage) ? response.usage : {};
+  const outputDetails = isRecord(usage.output_tokens_details) ? usage.output_tokens_details : {};
+  return {
+    attempt, status: response.status ?? null,
+    reason: typeof details.reason === "string" ? details.reason : "unknown",
+    reasoningTokens: typeof outputDetails.reasoning_tokens === "number" ? outputDetails.reasoning_tokens : null,
+    outputTokens: typeof usage.output_tokens === "number" ? usage.output_tokens : null,
+    totalTokens: typeof usage.total_tokens === "number" ? usage.total_tokens : null,
+    maxOutputTokens: outputBudget, reasoningEffort,
+    model: typeof response.model === "string" ? response.model : null,
   };
 }
 
@@ -1619,8 +1656,8 @@ export async function processInteraction(args: {
   const status = args.interaction.status ?? "in_progress";
 
   if (agentV2Enabled && status === "incomplete") {
-    const assistant = finalizeSafeAgentResponse(buildSafePartialResponse(
-      "The response was still incomplete after one retry. No truncated JSON was sent to the app. Please retry your request.",
+    const assistant = finalizeSafeAgentResponse(buildProviderIncompleteErrorResponse(
+      "DexCalc could not finish this response after an automatic retry. Your message and attachment are still saved. Please try again, or ask about one specific part of the image or document.",
     ));
     await saveInteractionState(args.db, args.runId, {
       interactionId,
@@ -1728,6 +1765,7 @@ export async function processInteraction(args: {
         availableToolIds: nextAgentPlan?.deviceAvailableToolIds ?? [],
         availableContextIds: nextAgentPlan?.availableContextIds ?? [],
         knowledgeSkills: availableKnowledgeSkills,
+        currentRoute: nextAgentPlan?.route,
       });
 
       if (call.name === "agent_skill_load" && result.ok === true) {
@@ -3339,6 +3377,61 @@ export function successEnvelope(
     toolRequests: result.toolRequests,
     approval: result.approval,
   };
+}
+
+export async function failStaleAgentRunsForThread(
+  db: ReturnType<typeof createSupabaseAdminClient>, userId: string, threadId: string,
+  now = Date.now(), staleAfterMs = 120_000,
+): Promise<string[]> {
+  const tables = db as any;
+  const { data: runs, error: runError } = await tables.from("agent_runs")
+    .select("id,status,started_at,updated_at").eq("user_id", userId).eq("thread_id", threadId)
+    .in("status", ["planning", "running"]);
+  if (runError) throw new Error("AGENT_STALE_RUN_LOOKUP_FAILED");
+  const candidates: Array<{id:string;status:string;started_at:string|null;updated_at:string|null}> =
+    (runs ?? []).filter((run: unknown) => isRecord(run) && typeof run.id === "string")
+      .map((run: JsonObject) => ({
+        id: String(run.id), status: typeof run.status === "string" ? run.status : "",
+        started_at: typeof run.started_at === "string" ? run.started_at : null,
+        updated_at: typeof run.updated_at === "string" ? run.updated_at : null,
+      }));
+  if (!candidates.length) return [];
+  const runIds = candidates.map((run) => run.id);
+  const { data: events, error: eventError } = await tables.from("agent_run_events")
+    .select("run_id,created_at").eq("user_id", userId).in("run_id", runIds)
+    .order("created_at", { ascending: false });
+  if (eventError) throw new Error("AGENT_STALE_RUN_EVENT_LOOKUP_FAILED");
+  const lastEventAt = new Map<string, string>();
+  for (const event of events ?? []) {
+    if (typeof event.run_id === "string" && typeof event.created_at === "string" && !lastEventAt.has(event.run_id)) {
+      lastEventAt.set(event.run_id, event.created_at);
+    }
+  }
+  const staleIds = new Set(getStaleAgentRunIds(candidates, lastEventAt, now, staleAfterMs));
+  const failedIds: string[] = [];
+  for (const run of candidates) {
+    if (!staleIds.has(run.id)) continue;
+    const nowIso = new Date(now).toISOString();
+    const { data: updated, error: updateError } = await tables.from("agent_runs").update({
+      status: "failed",
+      error: { code: "AGENT_RUN_STALE", message: "The run stopped making progress for more than two minutes." },
+      completed_at: nowIso, updated_at: nowIso,
+    }).eq("id", run.id).eq("user_id", userId).eq("status", run.status)
+      .eq("updated_at", run.updated_at).select("id").maybeSingle();
+    if (updateError) throw new Error("AGENT_STALE_RUN_UPDATE_FAILED");
+    if (!updated) continue;
+    const { error: messageError } = await tables.from("agent_messages").update({
+      status: "failed", edited_at: nowIso,
+    }).eq("run_id", run.id).eq("user_id", userId).eq("role", "assistant").eq("is_hidden", false);
+    if (messageError) throw new Error("AGENT_STALE_ASSISTANT_UPDATE_FAILED");
+    await insertEvent(db, run.id, userId, "failed", {
+      code: "AGENT_RUN_STALE",
+      label: "This run was stopped because it made no progress for more than two minutes.",
+      staleAfterMs,
+    });
+    failedIds.push(run.id);
+  }
+  return failedIds;
 }
 
 export async function failRunSafely(

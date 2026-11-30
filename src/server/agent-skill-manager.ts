@@ -87,13 +87,32 @@ export interface AgentSkillAvailability {
   ready: boolean;
 }
 
+const SKILL_SEARCH_SYNONYMS: Record<string, string[]> = {
+  "flowchart": ["visual-output"], "process": ["visual-output"], "workflow": ["visual-output"], "architecture": ["visual-output"],
+  "graph": ["visual-output"], "plot": ["visual-output"], "trend": ["visual-output"], "projection": ["visual-output"],
+  "loan": ["calculator-workflows"], "mortgage": ["calculator-workflows"], "interest": ["calculator-workflows"],
+  "convert": ["calculator-workflows"], "currency": ["calculator-workflows"], "percentage": ["calculator-workflows"], "tax": ["calculator-workflows"],
+  "reminder": ["plans-and-scheduling"], "appointment": ["plans-and-scheduling"], "due date": ["plans-and-scheduling"],
+  "goal": ["financial-planning"], "budget": ["financial-planning"], "savings plan": ["financial-planning"], "milestone": ["financial-planning"],
+  "pdf": ["artifact-builder"], "word": ["artifact-builder"], "docx": ["artifact-builder"], "excel": ["artifact-builder"],
+  "xlsx": ["artifact-builder"], "csv": ["artifact-builder"], "markdown": ["artifact-builder"], "slides": ["artifact-builder"], "website": ["artifact-builder"],
+  "email": ["native-content"], "draft": ["native-content"], "recipe": ["native-content"], "map": ["native-content"],
+  "scores": ["native-content"], "images": ["native-content"],
+};
+const PRIMARY_SKILL_BY_ROUTE: Partial<Record<string, string>> = {
+  calc: "calculator-workflows", visual: "visual-output", plan: "financial-planning",
+  schedule: "plans-and-scheduling", document: "document-analysis", app: "app-control", build: "artifact-builder",
+};
+
 /** Search is metadata-only. Full instructions are returned only after an exact load. */
-export function searchAgentSkills(query: string, limit = 3): AgentSkillSearchResult[] {
+export function searchAgentSkills(query: string, limit = 3, currentRoute?: string): AgentSkillSearchResult[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [];
   const terms = [...new Set(normalized.split(/[^a-z0-9_.-]+/).filter((term) => term.length > 1))];
   if (!terms.length) return [];
-
+  const synonymMatches = Object.entries(SKILL_SEARCH_SYNONYMS)
+    .filter(([phrase]) => normalized.includes(phrase))
+    .flatMap(([, skillIds]) => skillIds);
   const scored = AGENT_SKILL_PACKAGES.map((skill) => {
     const fields = [skill.id, skill.name, skill.description, ...skill.routes, ...skill.triggers, ...skill.requiresTools]
       .map((value) => value.toLowerCase());
@@ -105,21 +124,19 @@ export function searchAgentSkills(query: string, limit = 3): AgentSkillSearchRes
       if (skill.routes.some((value) => value.toLowerCase() === term)) score += 4;
       if (fields.some((value) => value.includes(term))) score += 1;
     }
+    if (synonymMatches.includes(skill.id)) score += 14;
+    if (currentRoute && skill.routes.includes(currentRoute)) score += 10;
     return { skill, score };
   }).filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id))
-    .slice(0, Math.max(1, Math.min(5, Math.floor(limit))));
-
-  return scored.map(({ skill }) => ({
-    id: skill.id,
-    kind: skill.kind,
-    name: skill.name,
-    description: skill.description,
-    version: skill.version,
-    routes: [...skill.routes],
-    triggers: [...skill.triggers],
-    requiresTools: [...skill.requiresTools],
-    requiresContext: [...skill.requiresContext],
+    .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id));
+  if (!scored.length && currentRoute && PRIMARY_SKILL_BY_ROUTE[currentRoute]) {
+    const fallback = AGENT_SKILL_PACKAGES.find((skill) => skill.id === PRIMARY_SKILL_BY_ROUTE[currentRoute]);
+    if (fallback) scored.push({ skill: fallback, score: 1 });
+  }
+  return scored.slice(0, Math.max(1, Math.min(5, Math.floor(limit)))).map(({ skill }) => ({
+    id: skill.id, kind: skill.kind, name: skill.name, description: skill.description,
+    version: skill.version, routes: [...skill.routes], triggers: [...skill.triggers],
+    requiresTools: [...skill.requiresTools], requiresContext: [...skill.requiresContext],
     allowedBlocks: [...skill.allowedBlocks],
   }));
 }

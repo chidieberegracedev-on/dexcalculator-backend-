@@ -9,9 +9,13 @@ const migrationPath = resolve(
   "supabase/migrations/20261125221000_agent_run_event_types_and_idempotency_guard.sql",
 );
 const migration = readFileSync(migrationPath, "utf8");
+const eventMigration = readFileSync(resolve(
+  process.cwd(),
+  "supabase/migrations/20261130143000_agent_provider_incomplete_event.sql",
+), "utf8");
 
 test("persisted run-event constraint covers every canonical runtime event and legacy event", () => {
-  const check = migration.match(/check\s*\(\s*event_type\s+in\s*\(([\s\S]*?)\)\s*\)/i);
+  const check = eventMigration.match(/check\s*\(\s*event_type\s+in\s*\(([\s\S]*?)\)\s*\)/i);
   assert.ok(check, "migration must define the event_type CHECK constraint");
   const sqlTypes = [...check[1]!.matchAll(/'((?:[^']|'')*)'/g)].map((match) => match[1]!);
   assert.deepEqual([...sqlTypes].sort(), [...AGENT_RUN_EVENT_TYPES].sort());

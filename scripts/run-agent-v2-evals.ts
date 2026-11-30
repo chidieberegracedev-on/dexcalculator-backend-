@@ -92,4 +92,24 @@ for (const item of phase6) {
   assert.ok(plan.allowedBlockTypes.includes("partial_result"));
   assert.ok(plan.allowedBlockTypes.includes("error_card"));
 }
+const rendering = JSON.parse(readFileSync(resolve(process.cwd(), "evals/rendering.json"), "utf8")) as Array<EvalCase & {
+  expectedSkills: string[];
+  expectedBlockTypes: string[];
+  forbiddenBlockTypes?: string[];
+}>;
+assert.equal(rendering.length, 14, "Rendering acceptance manifest must contain all 14 prompts");
+for (const item of rendering) {
+  const inferred = inferAgentRoute({ message: item.message, hasAttachments: item.hasAttachments });
+  assert.equal(inferred.route, item.expectedRoute, `Rendering route mismatch: ${item.id}`);
+  const plan = createAgentRoutePlan({
+    route: inferred.route, message: item.message,
+    availableToolIds: item.availableToolIds ?? [],
+    availableContextIds: item.availableContextIds ?? [],
+    confidence: inferred.confidence,
+  });
+  assert.deepEqual(plan.skillIds, item.expectedSkills, `Rendering skill mismatch: ${item.id}`);
+  for (const blockType of item.expectedBlockTypes) assert.ok(plan.allowedBlockTypes.includes(blockType), `Block unavailable: ${item.id}/${blockType}`);
+  for (const blockType of item.forbiddenBlockTypes ?? []) assert.ok(!plan.allowedBlockTypes.includes(blockType), `Unexpected block: ${item.id}/${blockType}`);
+}
+process.stdout.write("Rendering route/skill preflight passed: 14 cases.\\n");
 process.stdout.write(`Agent V2 evals passed: Phase 0 ${phase0.length}; Phase 1 ${phase1.length}; Phase 2 ${phase2.length}; Phase 3 ${phase3.length}; Phase 4 ${phase4.length}; Phase 5 ${phase5.length}; Phase 6 ${phase6.length}\\n`);

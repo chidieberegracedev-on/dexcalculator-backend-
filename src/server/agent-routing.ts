@@ -287,3 +287,15 @@ export function createRouteResponseSchema<T extends Record<string, any>>(baseSch
 export function getRouteSchemaSize(schema: unknown): number {
   return JSON.stringify(schema).length;
 }
+
+
+export function getIncompleteRetryConfig(
+  outputBudget: number,
+  reasoningEffort: AgentRoutePlan["reasoningEffort"],
+): { maxOutputTokens: number; reasoningEffort: AgentRoutePlan["reasoningEffort"] } {
+  const safeBudget = Number.isFinite(outputBudget) ? Math.max(1024, Math.floor(outputBudget)) : 2500;
+  return {
+    maxOutputTokens: Math.min(16000, Math.max(safeBudget + 1024, safeBudget * 2)),
+    reasoningEffort: reasoningEffort === "medium" ? "low" : reasoningEffort,
+  };
+}

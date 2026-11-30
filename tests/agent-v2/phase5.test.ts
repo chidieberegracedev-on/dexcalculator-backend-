@@ -63,7 +63,7 @@ test("skill activation: calculator workflow requires registered calculator conte
   const active = activateAgentSkillInRoutePlan(initial, skill!);
   assert.deepEqual(active.skillIds, ["calculator-workflows"]);
   assert.deepEqual(active.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
-  assert.equal(active.skillVersions?.["calculator-workflows"], "0.3.0");
+  assert.equal(active.skillVersions?.["calculator-workflows"], skill!.version);
   assert.equal(active.skillActivationReasons?.["calculator-workflows"], "primary_route:calc");
 });
 

@@ -140,3 +140,20 @@ test("app-control stays unavailable until searched and loaded, and writes remain
   assert.ok(active.toolIds.includes("settings.get"));
   assert.ok(!active.toolIds.includes("settings.set_theme"));
 });
+
+
+test("skill search resolves audit synonyms and boosts the current route", () => {
+  const cases: Array<[string, string, string | undefined]> = [
+    ["flowchart", "visual-output", "visual"],
+    ["chart my savings", "visual-output", "visual"],
+    ["draw a diagram of a loan application", "visual-output", "visual"],
+    ["reminder", "plans-and-scheduling", "schedule"],
+    ["recipe", "native-content", "chat"],
+    ["mortgage", "calculator-workflows", "calc"],
+    ["PDF guide", "artifact-builder", "build"],
+  ];
+  for (const [query, expected, route] of cases) {
+    assert.equal(searchAgentSkills(query, 3, route)[0]?.id, expected, query);
+  }
+  assert.equal(searchAgentSkills("unmatched specialist request", 3, "schedule")[0]?.id, "plans-and-scheduling");
+});
