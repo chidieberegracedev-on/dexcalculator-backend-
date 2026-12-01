@@ -53,8 +53,8 @@ export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
 };
 
 const ROUTE_LIMITS: Record<AgentRoute, number> = {
-  chat: 2500, calc: 2500, plan: 3500, schedule: 1500,
-  document: 3000, visual: 2500, build: 12000, app: 800,
+  chat: 6000, calc: 4000, plan: 6000, schedule: 3000,
+  document: 7000, visual: 5000, build: 16000, app: 3500,
 };
 const ROUTE_TIER: Record<AgentRoute, AgentModelTier> = {
   chat: "fast", calc: "fast", plan: "main", schedule: "fast",
@@ -168,7 +168,7 @@ export function createAgentRoutePlan(args: {
     modelTier: ROUTE_TIER[args.route],
     reasoningEffort: ROUTE_EFFORT[args.route],
     maxOutputTokens: ROUTE_LIMITS[args.route],
-    verbosity: args.route === "chat" || args.route === "app" ? "low" : "medium",
+    verbosity: "medium",
   };
 }
 
