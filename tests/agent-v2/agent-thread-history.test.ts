@@ -9,9 +9,10 @@ type Row = {
   role: "user" | "assistant";
   content: Record<string, unknown>;
   created_at: string;
+  seq: number;
 };
 
-test("thread history is ordered by created_at, with id only as a tie-breaker", async () => {
+test("thread history is ordered by server sequence, not timestamps or random UUIDs", async () => {
   const rows: Row[] = [
     {
       id: "00000000-0000-4000-8000-000000000003",
@@ -20,6 +21,7 @@ test("thread history is ordered by created_at, with id only as a tie-breaker", a
       role: "assistant",
       content: { text: "Answer two" },
       created_at: "2026-11-26T10:02:00.000Z",
+      seq: 3,
     },
     {
       id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
@@ -28,6 +30,7 @@ test("thread history is ordered by created_at, with id only as a tie-breaker", a
       role: "user",
       content: { text: "Question one" },
       created_at: "2026-11-26T10:01:00.000Z",
+      seq: 1,
     },
     {
       id: "00000000-0000-4000-8000-000000000001",
@@ -36,6 +39,7 @@ test("thread history is ordered by created_at, with id only as a tie-breaker", a
       role: "user",
       content: { text: "Question two" },
       created_at: "2026-11-26T10:02:00.000Z",
+      seq: 2,
     },
   ];
 
@@ -66,7 +70,7 @@ test("thread history is ordered by created_at, with id only as a tie-breaker", a
   const messages = await getThreadMessages(db, "thread-1", "user-1");
 
   assert.deepEqual(orderCalls, [
-    { column: "created_at", ascending: true },
+    { column: "seq", ascending: true },
     { column: "id", ascending: true },
   ]);
   assert.deepEqual(messages.map((item) => item.content), [
@@ -141,12 +145,13 @@ test("thread history page returns the newest messages chronologically and a stab
   const page = await getThreadHistoryPage(db, "thread-1", "user-1", { limit: 2 });
 
   assert.deepEqual(orderCalls, [
-    { column: "created_at", ascending: false },
+    { column: "seq", ascending: false },
     { column: "id", ascending: false },
   ]);
   assert.equal(page.hasMore, true);
   assert.deepEqual(page.messages.map((item) => item.content), ["Question two", "Answer three"]);
   assert.deepEqual(page.nextCursor, {
+    seq: 2,
     createdAt: "2026-11-26T10:02:00.000Z",
     id: "00000000-0000-4000-8000-000000000001",
   });
@@ -156,8 +161,7 @@ test("thread history page returns the newest messages chronologically and a stab
     limit: 2,
     before: page.nextCursor,
   });
-  assert.match(String(cursorFilter), /created_at\.lt\.2026-11-26T10:02:00\.000Z/);
-  assert.match(String(cursorFilter), /id\.lt\.00000000-0000-4000-8000-000000000001/);
+  assert.equal(cursorFilter, "seq.lt.2");
   assert.deepEqual(olderPage.messages.map((item) => item.content), ["Question one"]);
   assert.equal(olderPage.hasMore, false);
   assert.equal(olderPage.nextCursor, null);
