@@ -60,7 +60,27 @@ function parseLines(markdown: string): PdfLine[] {
   return lines;
 }
 
-function makePage(title: string, lines: PdfLine[], number: number): string {
+function paginateLines(lines: PdfLine[]): PdfLine[][] {
+  const pages: PdfLine[][] = [];
+  let page: PdfLine[] = [];
+  let y = 766;
+  const bottomMargin = 82;
+
+  for (const line of lines) {
+    const height = line.text.length === 0 ? 8 : 15;
+    if (page.length > 0 && y - height < bottomMargin) {
+      pages.push(page);
+      page = [];
+      y = 766;
+    }
+    page.push(line);
+    y -= height;
+  }
+  if (page.length > 0) pages.push(page);
+  return pages.length > 0 ? pages : [[]];
+}
+
+function makePage(title: string, lines: PdfLine[], number: number, totalPages: number): string {
   const commands: string[] = [];
   commands.push("BT /F2 17 Tf 52 805 Td (" + escapePdf(title) + ") Tj ET");
   commands.push("q 0.8 G 0.6 w 52 790 m 543 790 l S Q");
@@ -70,40 +90,35 @@ function makePage(title: string, lines: PdfLine[], number: number): string {
     if (!line.text) continue;
     const font = line.bold ? "F2" : "F1";
     commands.push("BT /" + font + " " + line.size + " Tf 52 " + y + " Td (" + escapePdf(line.text) + ") Tj ET");
-    if (y < 70) throw new Error("PDF_CONTENT_EXCEEDS_THREE_PAGES");
   }
   commands.push("q 0.8 G 0.5 w 52 52 m 543 52 l S Q");
   commands.push("BT /F1 8 Tf 52 35 Td (DexCalc Guide) Tj ET");
-  commands.push("BT /F1 8 Tf 510 35 Td (" + number + " / 3) Tj ET");
+  commands.push("BT /F1 8 Tf 500 35 Td (" + number + " / " + totalPages + ") Tj ET");
   return commands.join("\n");
 }
 
-/** Produces a valid, exactly three-page A4 PDF with standard PDF fonts. */
+/** Produces a valid, dynamically paginated A4 PDF with standard PDF fonts. */
 export function renderMarkdownToPdf(markdown: string, options: PdfDocumentOptions): Buffer {
   const title = plainText(options.title).slice(0, 80) || "DexCalc Guide";
   const lines = parseLines(markdown);
   if (lines.every((line) => !line.text)) throw new Error("PDF_DOCUMENT_EMPTY");
-  if (lines.length > 114) throw new Error("PDF_CONTENT_EXCEEDS_THREE_PAGES");
 
-  const pages: PdfLine[][] = [[], [], []];
-  const perPage = Math.ceil(lines.length / 3);
-  for (let index = 0; index < lines.length; index += 1) {
-    const pageIndex = Math.min(2, Math.floor(index / Math.max(1, perPage)));
-    pages[pageIndex]!.push(lines[index]!);
-  }
-
-  const objects: string[] = new Array(11);
+  const pages = paginateLines(lines);
+  const pageCount = pages.length;
+  const objects: string[] = new Array(3 + pageCount * 2);
   objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
-  objects[2] = "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>";
-  for (let index = 0; index < 3; index += 1) {
-    const pageObject = 3 + index;
-    const streamObject = 6 + index;
-    const stream = makePage(title, pages[index]!, index + 1);
-    objects[pageObject] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 9 0 R /F2 10 0 R >> >> /Contents " + streamObject + " 0 R >>";
+  const pageObjectIds = pages.map((_, index) => 3 + index * 2);
+  objects[2] = "<< /Type /Pages /Kids [" + pageObjectIds.map((id) => id + " 0 R").join(" ") + "] /Count " + pageCount + " >>";
+
+  for (let index = 0; index < pageCount; index += 1) {
+    const pageObject = 3 + index * 2;
+    const streamObject = pageObject + 1;
+    const stream = makePage(title, pages[index]!, index + 1, pageCount);
+    objects[pageObject] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 " + (3 + pageCount * 2) + " 0 R /F2 " + (4 + pageCount * 2) + " 0 R >> >> /Contents " + streamObject + " 0 R >>";
     objects[streamObject] = "<< /Length " + Buffer.byteLength(stream, "ascii") + " >>\nstream\n" + stream + "\nendstream";
   }
-  objects[9] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
-  objects[10] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+  objects[3 + pageCount * 2] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+  objects[4 + pageCount * 2] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
 
   let output = "%PDF-1.4\n";
   const offsets: number[] = [0];
