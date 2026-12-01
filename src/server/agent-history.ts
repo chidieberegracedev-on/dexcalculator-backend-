@@ -354,7 +354,8 @@ export async function mutateAgentHistory(
       throw new Error(code);
     }
     const result = data as JsonRecord;
-    const project = isRecord(result.project) ? result.project : {};
+    const project = result.project && typeof result.project === "object" && !Array.isArray(result.project)
+      ? result.project as JsonRecord : {};
     return {
       action,
       project: {
