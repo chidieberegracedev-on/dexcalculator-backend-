@@ -73,4 +73,3 @@ export function repairResponseBlocks<T extends JsonRecord>(response: T): T {
   });
   return { ...response, blocks };
 }
-

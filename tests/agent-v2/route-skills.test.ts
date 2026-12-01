@@ -147,4 +147,3 @@ test("the prompt carries a catalog of every card and how to unlock it", () => {
   assert.match(prompt, /diagram/);
   assert.match(prompt, /SOURCES:/);
 });
-
