@@ -235,6 +235,95 @@ begin
 end;
 $function$;
 
+
+create or replace function public.create_agent_project(
+  p_user_id uuid,
+  p_name text,
+  p_thread_ids uuid[] default array[]::uuid[]
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_project public.agent_projects%rowtype;
+  v_ids uuid[];
+  v_owned_count integer;
+  v_moved_ids uuid[];
+begin
+  if p_user_id is null or p_name is null
+    or char_length(btrim(p_name)) < 1
+    or char_length(btrim(p_name)) > 40 then
+    raise exception 'PROJECT_NAME_INVALID';
+  end if;
+
+  if cardinality(coalesce(p_thread_ids, array[]::uuid[])) > 100
+    or exists (
+      select 1 from unnest(coalesce(p_thread_ids, array[]::uuid[])) as input(thread_id)
+      where thread_id is null
+    ) then
+    raise exception 'THREAD_IDS_INVALID';
+  end if;
+
+  select array_agg(distinct thread_id)
+  into v_ids
+  from unnest(coalesce(p_thread_ids, array[]::uuid[])) as input(thread_id)
+  where thread_id is not null;
+
+  if cardinality(coalesce(v_ids, array[]::uuid[])) > 0 then
+    select count(*)::integer into v_owned_count
+    from public.agent_threads
+    where user_id = p_user_id
+      and incognito = false
+      and id = any(v_ids);
+
+    if v_owned_count <> cardinality(v_ids) then
+      raise exception 'THREAD_NOT_FOUND';
+    end if;
+  end if;
+
+  begin
+    insert into public.agent_projects(user_id, name)
+    values (p_user_id, btrim(p_name))
+    returning * into v_project;
+  exception when unique_violation then
+    raise exception 'PROJECT_NAME_TAKEN';
+  end;
+
+  if cardinality(coalesce(v_ids, array[]::uuid[])) > 0 then
+    with moved as (
+      update public.agent_threads
+      set project_id = v_project.id,
+          updated_at = now()
+      where user_id = p_user_id
+        and id = any(v_ids)
+        and incognito = false
+      returning id
+    )
+    select coalesce(array_agg(id), array[]::uuid[])
+    into v_moved_ids
+    from moved;
+  else
+    v_moved_ids := array[]::uuid[];
+  end if;
+
+  return jsonb_build_object(
+    'project', jsonb_build_object(
+      'id', v_project.id,
+      'name', v_project.name,
+      'createdAt', v_project.created_at,
+      'updatedAt', v_project.updated_at,
+      'threadCount', cardinality(coalesce(v_moved_ids, array[]::uuid[]))
+    ),
+    'movedThreadIds', to_jsonb(coalesce(v_moved_ids, array[]::uuid[]))
+  );
+end;
+$function$;
+
+revoke all on function public.create_agent_project(uuid, text, uuid[]) from public, anon, authenticated;
+grant execute on function public.create_agent_project(uuid, text, uuid[]) to service_role;
+
 create or replace function public.list_agent_projects(p_user_id uuid)
 returns table(
   id uuid,

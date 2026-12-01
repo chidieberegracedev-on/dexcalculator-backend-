@@ -315,8 +315,9 @@ export async function mutateAgentHistory(
 
     let projectId: string | null = null;
     if (managedAction === "move") {
-      if (action === "move_thread" && body.projectId === undefined) fail("PROJECT_ID_INVALID");
-      if (body.projectId !== undefined && body.projectId !== null && !isHistoryUuid(body.projectId)) {
+      // Null explicitly means remove from project; omission is not an implicit move.
+      if (body.projectId === undefined) fail("PROJECT_ID_INVALID");
+      if (body.projectId !== null && !isHistoryUuid(body.projectId)) {
         fail("PROJECT_ID_INVALID");
       }
       projectId = isHistoryUuid(body.projectId) ? body.projectId : null;
@@ -337,10 +338,14 @@ export async function mutateAgentHistory(
 
   if (action === "create_project") {
     const name = normalizeProjectName(body.name);
-    const { data, error } = await db.from("agent_projects")
-      .insert({ user_id: userId, name })
-      .select("id,name,created_at,updated_at")
-      .single();
+    const threadIds = body.threadIds === undefined
+      ? []
+      : normalizeHistoryThreadIds(body.threadIds);
+    const { data, error } = await db.rpc("create_agent_project", {
+      p_user_id: userId,
+      p_name: name,
+      p_thread_ids: threadIds,
+    });
     if (error) {
       const code = getRpcErrorCode(error, "PROJECT_CREATE_FAILED");
       if (code === "PROJECT_NAME_TAKEN" || String((error as { code?: unknown }).code ?? "") === "23505") {
@@ -348,15 +353,18 @@ export async function mutateAgentHistory(
       }
       throw new Error(code);
     }
+    const result = data as JsonRecord;
+    const project = isRecord(result.project) ? result.project : {};
     return {
       action,
       project: {
-        id: String(data.id),
-        name: String(data.name),
-        createdAt: String(data.created_at),
-        updatedAt: String(data.updated_at),
-        threadCount: 0,
+        id: String(project.id),
+        name: String(project.name),
+        createdAt: String(project.createdAt),
+        updatedAt: String(project.updatedAt),
+        threadCount: Number(project.threadCount ?? 0),
       },
+      movedThreadIds: Array.isArray(result.movedThreadIds) ? result.movedThreadIds : [],
     };
   }
 
