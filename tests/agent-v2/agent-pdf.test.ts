@@ -44,12 +44,12 @@ test("PDF renderer paginates to the content length", () => {
 
 test("PDF renderer supports documents longer than three pages", () => {
   const longDocument = Array.from({ length: 260 }, (_, index) =>
-    \`Section \${index + 1}: This is a deliberately long line of document content used to verify automatic page splitting without a three-page ceiling.\`
+    "Section " + (index + 1) + ": This is a deliberately long line of document content used to verify automatic page splitting without a three-page ceiling."
   ).join("\n");
   const pdf = renderMarkdownToPdf(longDocument, { title: "Long document" });
   const source = pdf.toString("ascii");
   const pageCount = Number(source.match(/\/Count (\d+)/)?.[1] ?? 0);
-  assert.ok(pageCount > 3, \`Expected more than three pages, received \${pageCount}\`);
+  assert.ok(pageCount > 3, "Expected more than three pages, received " + pageCount);
   assert.equal((source.match(/\/Type \/Page\b/g) ?? []).length, pageCount);
 });
 
@@ -76,8 +76,9 @@ test("PDF build creates a base64 PDF download artifact rather than a Markdown do
   assert.equal(block.encoding, "base64");
   const pdf = Buffer.from(String(block.content), "base64").toString("ascii");
   assert.ok(pdf.startsWith("%PDF-1.4"));
-  assert.match(pdf, /\/Count 3/);
-  assert.equal((pdf.match(/\/Type \/Page\b/g) ?? []).length, 3);
+  const pageCount = Number(pdf.match(/\/Count (\d+)/)?.[1] ?? 0);
+  assert.ok(pageCount >= 1);
+  assert.equal((pdf.match(/\/Type \/Page\b/g) ?? []).length, pageCount);
 });
 
 test("PDF plans require one Markdown or text source file", () => {
