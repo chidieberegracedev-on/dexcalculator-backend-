@@ -90,6 +90,7 @@ test("thread history page returns the newest messages chronologically and a stab
       role: "assistant",
       content: { text: "Answer three" },
       created_at: "2026-11-26T10:03:00.000Z",
+      seq: 3,
     },
     {
       id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
@@ -98,6 +99,7 @@ test("thread history page returns the newest messages chronologically and a stab
       role: "user",
       content: { text: "Question one" },
       created_at: "2026-11-26T10:01:00.000Z",
+      seq: 1,
     },
     {
       id: "00000000-0000-4000-8000-000000000001",
@@ -106,6 +108,7 @@ test("thread history page returns the newest messages chronologically and a stab
       role: "user",
       content: { text: "Question two" },
       created_at: "2026-11-26T10:02:00.000Z",
+      seq: 2,
     },
   ];
   const orderCalls: Array<{ column: string; ascending: boolean }> = [];
@@ -115,13 +118,17 @@ test("thread history page returns the newest messages chronologically and a stab
     eq() { return this; },
     in() { return { data: [], error: null }; },
     or(filter: string) { cursorFilter = filter; return this; },
+    lt(column: string, value: number) { cursorFilter = `${column}.lt.${value}`; return this; },
     order(column: string, options: { ascending: boolean }) {
       orderCalls.push({ column, ascending: options.ascending });
       return this;
     },
     async limit(take: number) {
       let eligible = [...rows];
-      if (cursorFilter) {
+      if (cursorFilter?.startsWith("seq.lt.")) {
+        const beforeSeq = Number(cursorFilter.slice("seq.lt.".length));
+        eligible = eligible.filter((row) => row.seq < beforeSeq);
+      } else if (cursorFilter) {
         const match = cursorFilter.match(/created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)/);
         assert.ok(match);
         eligible = eligible.filter((row) => row.created_at < match[1]!
