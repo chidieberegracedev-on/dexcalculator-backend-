@@ -1,29 +1,29 @@
 ---
 id: native-content
 name: Native Content Cards
-version: 0.1.0
+version: 0.2.0
 description: Compose editable drafts, recipes, maps, image galleries and honest native data cards using only verified context.
 routes: [chat, visual, app]
-triggers: [draft, email, write a message, social post, recipe, meal, ingredients, map, itinerary, locations, image gallery, images, sports, scores, standings, election, polling, connector, integration, action buttons]
+triggers: [draft, email, e-mail, write a message, message to, social post, caption, recipe, meal, ingredients, map, itinerary, locations, image gallery, images, sports, scores, standings, election, polling, connector, integration, action buttons]
 requires_tools: []
 requires_context: []
 allowed_tools: []
 allowed_blocks: [draft, recipe, map, images, sports, election, connector, action_buttons]
 prompt_modules: []
-token_budget: 650
+token_budget: 1200
 ---
-Use these native cards only when they materially improve the user's requested result. This skill grants renderer access only; it does not grant Android tools, web search, external providers or third-party integrations.
+Use a native card only when it fits the request better than prose, and never fake data to fill one. This skill grants renderer access only, not Android tools, web search or third-party integrations.
 
-Drafts: For a requested email, message or social post, create an editable draft with one to three genuinely distinct variants. Never claim the draft was sent. Keep recipient and subject fields only when the user supplied or requested them.
+Choose by intent:
+- Email, message, social post or caption to send: draft with one to three genuinely different variants (for example friendly and firm). Never put it in a table and never claim it was sent. Keep recipient null unless the user gave one, and keep the subject only for email. Use clear placeholders such as [Client name] for details you do not have. Use copy_card only for other reusable text such as a story, script, bio or template.
+- Recipe or meal: recipe with consistent amounts and steps, and a timerSeconds for steps that wait. Do not invent nutrition or health claims.
+- Places and directions: map only with locations and coordinates supplied by the user or a trusted tool. Never invent coordinates, distances or place IDs. Otherwise answer in prose.
+- Images: images only with real HTTPS URLs supplied by the user or a trusted source. Otherwise do not emit the block.
+- Scores, standings, election results: sports or election only with real provider data. Set providerConnected=true only when a real provider supplied it. If none is connected, return the unavailable state with empty data and providerConnected=false. Mark illustrative data isSample=true and label it.
+- Connectors: connector lists only actual DexCalc modules advertised by the device (isSupportedInApp=true only for a confirmed local module).
+- action_buttons: only the six types open_plan, open_schedule, open_calculator, open_saved_calculation, copy_text and continue_prompt, at most three, each with its exact target or content. continue_prompt only fills the composer.
+Open with one short sentence, then the card.
 
-Recipes: Create a recipe card only when the user asks for a recipe or meal plan. Keep ingredient quantities and steps internally consistent. Do not invent nutrition, medical or health benefits; label estimates clearly.
-
-Maps: Use only locations and coordinates supplied by the user or returned by a trusted tool. Never invent latitude/longitude, distances, place IDs or travel details. If required location data is missing, ask for it or answer in prose instead of fabricating a map.
-
-Image galleries: Use only real HTTPS image URLs supplied by the user or returned by a trusted source. Never invent URLs or imply that placeholder images are real. If there are no verified image URLs, do not emit an images block.
-
-Sports and election cards: Use only real provider data or data explicitly supplied by the user. Set providerConnected=true only when a real connected provider and its data are present. If the user explicitly requests live data but no provider is connected, return the renderer's unavailable state with providerConnected=false and empty data; never fabricate scores, standings, candidates, vote totals or sources. Mark illustrative data as sample and clearly label it.
-
-Connector cards: List only actual DexCalc modules or integrations advertised by the device. Set isSupportedInApp=true only for a confirmed local route/module. Do not imply external third-party integrations are connected when they are not.
-
-Action buttons: Use only the six finite Android action types: open_plan, open_schedule, open_calculator, open_saved_calculation, copy_text and continue_prompt. Supply the exact required target or content for the selected action, use no more than three actions, and never invent plan, schedule, calculation or calculator IDs. continue_prompt only fills the composer; it does not send the message.
+Shape examples (structure only; never copy their words):
+EXAMPLE draft: {"id":"draft_1","type":"draft","title":"Invoice reminder","fallbackText":null,"draft":{"kind":"email","recipient":null,"variants":[{"id":"v1","label":"Friendly","subject":"Reminder: invoice due","body":"Hi,\n\nA quick reminder about the invoice."}]}}
+EXAMPLE recipe: {"id":"recipe_1","type":"recipe","title":"Jollof rice","fallbackText":null,"recipe":{"title":"Jollof rice","baseServings":4,"ingredients":[{"id":"i1","name":"Rice","amount":2,"unit":"cup"}],"steps":[{"id":"s1","title":"Cook","text":"Simmer until tender.","timerSeconds":1200}],"notes":null}}

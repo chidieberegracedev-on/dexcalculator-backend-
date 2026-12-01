@@ -40,10 +40,12 @@ import {
   resolveAvailableToolIds,
 } from "./agent-v2.js";
 import { validateAgentResponse } from "./agent-response-validator.js";
+import { repairResponseBlocks } from "./agent-response-repair.js";
 import { recordAgentUsage, type AgentUsageContext } from "./agent-usage.js";
 import { enqueueAgentMemoryExtraction, processAgentMemoryExtraction } from "./agent-memory.js";
 import { buildAgentV2Instructions } from "./agent-prompts.js";
 import {
+  autoActivateRouteSkills,
   buildActiveSkillInstructions,
   collectAvailableSkillContextIds,
   getAgentSkillPackage,
@@ -371,17 +373,18 @@ export async function createOpenAIResponse(args: {
           }
         }
       }
-      routePlan = createAgentRoutePlan({
+      const planContextIds = collectAvailableSkillContextIds({
+        clientContext: args.clientContext,
+        hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
+        message: args.message,
+      });
+      routePlan = autoActivateRouteSkills(createAgentRoutePlan({
         route,
         message: args.message,
         availableToolIds,
-        availableContextIds: collectAvailableSkillContextIds({
-          clientContext: args.clientContext,
-          hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
-          message: args.message,
-        }),
+        availableContextIds: planContextIds,
         confidence: classified ? "high" : inferred.confidence,
-      });
+      }), { message: args.message, availableToolIds, availableContextIds: planContextIds });
       if (args.usageContext) {
         const safeContext = normalizeClientContext(args.clientContext, true);
         const plannedModel = routePlan.modelTier === "fast" ? serverConfig.openaiFastModelId
@@ -790,7 +793,7 @@ async function createValidatedAssistantResponse(args: {
   if (candidate) {
     const normalized = normalizeStructuredResponse(args.text);
     const result = validateAgentResponse(normalized, routeSchema);
-    if (result.valid) return normalizeAndroidRendererResponse(normalized);
+    if (result.valid) return normalizeAndroidRendererResponse(repairResponseBlocks(normalized));
   }
 
   const validationMessage = candidate
@@ -828,7 +831,7 @@ async function createValidatedAssistantResponse(args: {
         const repairedText = extractText(repair);
         if (parseStructuredEnvelope(repairedText)) {
           const normalizedRepair = normalizeStructuredResponse(repairedText);
-          if (validateAgentResponse(normalizedRepair, routeSchema).valid) return normalizeAndroidRendererResponse(normalizedRepair);
+          if (validateAgentResponse(normalizedRepair, routeSchema).valid) return normalizeAndroidRendererResponse(repairResponseBlocks(normalizedRepair));
         }
       }
     } catch {

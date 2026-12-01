@@ -1,4 +1,5 @@
 import { AGENT_SKILL_PACKAGES, type AgentSkillPackage } from "./agent-skills.generated.js";
+import { activateAgentSkillInRoutePlan, type AgentRoutePlan } from "./agent-routing.js";
 
 type JsonRecord = Record<string, unknown>;
 export type AgentSkillReadiness = "enabled" | "disabled" | "unknown";
@@ -85,12 +86,39 @@ export interface AgentSkillAvailability {
   ready: boolean;
 }
 
+
+const SEARCH_SYNONYMS: Record<string, string[]> = {
+  flowchart: ["diagram", "visualize"], process: ["diagram"], workflow: ["diagram"], pipeline: ["diagram"],
+  architecture: ["diagram"], mindmap: ["diagram"], graph: ["chart"], plot: ["chart"], trend: ["chart"],
+  projection: ["chart"], visual: ["chart", "diagram"], visualization: ["chart", "diagram"],
+  mortgage: ["calculate", "loan"], interest: ["calculate"], compound: ["calculate", "interest"],
+  convert: ["calculate"], conversion: ["calculate"], currency: ["calculate", "change currency"],
+  percentage: ["calculate"], percent: ["calculate"], salary: ["calculate", "tax"], roi: ["calculate"],
+  discount: ["calculate"], breakeven: ["break even", "calculate"],
+  goal: ["savings goal", "financial plan"], budget: ["budget plan", "financial plan"],
+  savings: ["savings goal"], milestone: ["milestone", "financial plan"],
+  reminder: ["reminder", "schedule"], appointment: ["appointment", "calendar"], deadline: ["due date"],
+  email: ["draft", "email"], message: ["draft", "write a message"], letter: ["draft"], caption: ["draft", "social post"],
+  post: ["social post", "draft"], cook: ["recipe"], meal: ["meal", "recipe"], dish: ["recipe"],
+  directions: ["map"], places: ["map", "locations"], photos: ["images"], pictures: ["images"],
+  score: ["scores", "sports"], match: ["scores", "sports"], vote: ["election"],
+  word: ["downloadable file", "pdf"], docx: ["downloadable file", "pdf"], excel: ["downloadable file"],
+  xlsx: ["downloadable file"], csv: ["downloadable file"], markdown: ["downloadable file"],
+  slides: ["downloadable file"], pptx: ["downloadable file"], webpage: ["website", "landing page"],
+  site: ["website", "landing page"], zip: ["bundle", "zip"],
+  summary: ["summarize"], analyse: ["summarize", "extract"], analyze: ["summarize", "extract"],
+  theme: ["change theme", "settings"], navigate: ["navigate", "settings"],
+};
+
 /** Search is metadata-only. Full instructions are returned only after an exact load. */
 export function searchAgentSkills(query: string, limit = 3): AgentSkillSearchResult[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [];
-  const terms = [...new Set(normalized.split(/[^a-z0-9_.-]+/).filter((term) => term.length > 1))];
-  if (!terms.length) return [];
+  const baseTerms = [...new Set(normalized.split(/[^a-z0-9_.-]+/).filter((term) => term.length > 1))];
+  if (!baseTerms.length) return [];
+  // Models describe needs in their own words (flowchart, plot, mortgage). Expand them to the
+  // words used in skill triggers so a broad query still finds the right skill.
+  const terms = [...new Set(baseTerms.flatMap((term) => [term, ...(SEARCH_SYNONYMS[term] ?? [])]))];
 
   const scored = AGENT_SKILL_PACKAGES.map((skill) => {
     const fields = [skill.id, skill.name, skill.description, ...skill.routes, ...skill.triggers, ...skill.requiresTools]
@@ -133,6 +161,66 @@ export function getAgentSkillAvailability(args: {
   const missingTools = skill.requiresTools.filter((id) => !availableTools.has(id));
   const missingContext = skill.requiresContext.filter((id) => !availableContext.has(id));
   return { skill, missingTools, missingContext, ready: missingTools.length === 0 && missingContext.length === 0 };
+}
+
+
+const ROUTE_PRIMARY_SKILL: Record<string, string> = {
+  calc: "calculator-workflows",
+  visual: "visual-output",
+  plan: "financial-planning",
+  schedule: "plans-and-scheduling",
+  document: "document-analysis",
+  app: "app-control",
+};
+const MAX_AUTO_SKILLS = 2;
+
+function triggerMatches(message: string, trigger: string): boolean {
+  const value = trigger.trim().toLowerCase();
+  if (!value) return false;
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:s|es)?(?:$|[^a-z0-9])`, "i").test(message);
+}
+
+/**
+ * Chooses the specialist skills to switch on before the model answers. A route that the router
+ * has already identified (calc, visual, plan, schedule, document, app) always gets its own skill
+ * when the device can support it. Chat only gets a skill when the message contains one of its
+ * trigger words. The build route loads artifact-builder in its own pipeline.
+ */
+export function selectRouteSkills(args: {
+  route: string;
+  message?: string;
+  availableToolIds: readonly string[];
+  availableContextIds: readonly string[];
+}): Array<{ skill: AgentSkillPackage; reason: string }> {
+  if (args.route === "build") return [];
+  const message = (args.message ?? "").toLowerCase();
+  const tools = new Set(args.availableToolIds);
+  const context = new Set(args.availableContextIds);
+  const ready = (skill: AgentSkillPackage) => skill.requiresTools.every((id) => tools.has(id))
+    && skill.requiresContext.every((id) => context.has(id));
+
+  const picked: Array<{ skill: AgentSkillPackage; reason: string }> = [];
+  const primary = ROUTE_PRIMARY_SKILL[args.route] ? getAgentSkillPackage(ROUTE_PRIMARY_SKILL[args.route]) : undefined;
+  if (primary && ready(primary)) picked.push({ skill: primary, reason: `auto_route:${args.route}` });
+
+  for (const skill of AGENT_SKILL_PACKAGES) {
+    if (picked.some((item) => item.skill.id === skill.id)) continue;
+    if (skill.id === "artifact-builder" || !skill.routes.includes(args.route) || !ready(skill)) continue;
+    const trigger = skill.triggers.find((value) => triggerMatches(message, value));
+    if (trigger) picked.push({ skill, reason: `auto_trigger:${trigger}` });
+  }
+  return picked.slice(0, MAX_AUTO_SKILLS);
+}
+
+export function autoActivateRouteSkills(
+  plan: AgentRoutePlan,
+  args: { message?: string; availableToolIds: readonly string[]; availableContextIds: readonly string[] },
+): AgentRoutePlan {
+  return selectRouteSkills({ route: plan.route, ...args }).reduce(
+    (current, { skill, reason }) => activateAgentSkillInRoutePlan(current, skill, reason),
+    plan,
+  );
 }
 
 export function getAgentSkillPackage(skillId: string): AgentSkillPackage | undefined {

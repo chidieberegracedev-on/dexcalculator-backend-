@@ -1,5 +1,7 @@
 import type { AgentRoutePlan } from "./agent-routing.js";
 import { buildActiveSkillInstructions } from "./agent-skill-manager.js";
+import { AGENT_SKILL_PACKAGES } from "./agent-skills.generated.js";
+import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
 
 /**
  * Stable DexCalc V2 identity and voice prompt.
@@ -86,9 +88,63 @@ After calc.run returns, do not merely repeat the number. In plain language, cove
 
 Keep the explanation conversational. For a very simple calculation such as a percentage, give the answer first and one short line of context; do not force a long explanation.`;
 
-const BASE_RENDERING_MODULE = [
-  "BASE RENDERING: Start with natural prose. The initial response schema permits only heading, paragraph, list, table, code, citation and copy_card, plus universal partial_result and error_card fallbacks.",
-  "Do not emit calculator, plan, schedule, chart, diagram, document, map, image, connector, draft, recipe, sports, election, app-action, website, download, bundle or action_buttons blocks until the matching specialist skill has been discovered and loaded. If the request genuinely needs one, use agent_skill_search, then load one exact returned skill ID.",
+const BASIC_BLOCK_TYPES = new Set([
+  "heading", "paragraph", "list", "table", "code", "citation", "copy_card", "partial_result", "error_card",
+]);
+
+
+const SCHEMA_TEXT = JSON.stringify(AGENT_STRUCTURED_RESPONSE_SCHEMA);
+
+const CITATION_RULES = [
+  "SOURCES: when an answer uses a source you actually retrieved, wrap the cited phrase (3 to 8 words, never a whole sentence) as a Markdown link [phrase](https://source-url) and list the source in a citation block. Only link URLs you retrieved. Never invent a URL.",
+].join("\n");
+
+/**
+ * A short, always-current list of every card the app can show and how to unlock it.
+ * Built from the skill registry so it cannot go stale when skills are added.
+ */
+export function buildRenderableCatalog(): string {
+  const specialist = AGENT_SKILL_PACKAGES
+    .map((skill) => ({
+      skill,
+      blocks: skill.allowedBlocks.filter((block) => !BASIC_BLOCK_TYPES.has(block) && SCHEMA_TEXT.includes(`"${block}"`)),
+    }))
+    .filter((entry) => entry.blocks.length > 0)
+    .map((entry) => `- ${entry.skill.id}: ${entry.blocks.join(", ")}. ${entry.skill.description}`);
+  return [
+    "RENDERABLE CATALOG (everything you can show in this app):",
+    "Basic blocks, always available: heading, paragraph (Markdown prose), list (structured cards), table (real comparisons only), code (syntax-highlighted source), citation (sources), copy_card (copyable text), partial_result, error_card.",
+    "Specialist cards, unlocked by a skill:",
+    ...specialist,
+    "How to access them: the matching skill is switched on automatically for calculation, chart, diagram, plan, schedule, document and app requests, and for drafts, recipes, maps and similar when the message asks for them. For anything else call agent_skill_search with a short query, then agent_skill_load with the exact skill ID. If the user asks what you can render, answer from this catalog.",
+  ].join("\n");
+}
+
+const CARD_CHOICE_RULES = [
+  "CARD CHOICE: Pick the card that matches the content, never a table by default.",
+  "- An email, message, caption or other text the user will send: use a draft block (one to three variants) when draft is available, otherwise copy_card. Never put it in a table.",
+  "- A process, workflow, flowchart, pipeline or architecture: use a diagram block when available. Without it, use a numbered Markdown list in a paragraph. Never describe steps with a two-column table.",
+  "- A completed calculation: use calculation_card when available. A single value or fact is one sentence, not a table.",
+  "- Use table only for a real comparison with at least two rows and two or more value columns. Never use a table for one result, label/value pairs, an email, a flow, or layout.",
+  "- Never emit a block with empty content (a table without rows, a list without items, a chart without points).",
+  "- Never wrap your own JSON or an explanation in a code block unless the user asked for code.",
+].join("\n");
+
+function buildBaseRenderingModule(plan: AgentRoutePlan): string {
+  const specialist = plan.allowedBlockTypes.filter((type) => !BASIC_BLOCK_TYPES.has(type));
+  const intro = [
+    "BASE RENDERING: Start with natural prose. The basic blocks are heading, paragraph, list, table, code, citation and copy_card, plus universal partial_result and error_card fallbacks.",
+    specialist.length
+      ? `SPECIALIST CARDS ACTIVE for this request: ${specialist.join(", ")}. When one of these cards fits what the user asked for, use it instead of prose, a table or a code block, and keep one short paragraph of context with it.`
+      : "Specialist cards (calculation, chart, diagram, plan, schedule, draft, recipe, map, document, download and others) unlock through skills. Only when the request clearly needs one, call agent_skill_search with a short query (for example flowchart, mortgage, email draft) and load the exact skill ID it returns. Otherwise do not search. If the user asks which renderables you can use, say you have the basic blocks plus specialist cards that load when needed; never say the basic set is everything you can do.",
+    CARD_CHOICE_RULES,
+    CITATION_RULES,
+    buildRenderableCatalog(),
+  ];
+  return [...intro, REST_OF_BASE_RULES].join("\n");
+}
+
+const REST_OF_BASE_RULES = [
   "Keep paragraphs unboxed and interleave prose and supported blocks in the order that best explains the answer. Put editorial headings (## / ###), ordinary bullets and numbered steps directly in paragraph block text as Markdown; Android renders these as unboxed rich prose. Do not emit a list card for an ordinary explanatory list. Reserve list blocks for special structured collections that benefit from card UI, such as nested action collections, statuses, checklists or items with meaningful per-item details. Use table for actual row/column comparisons and code only for source code, SQL, JSON, HTML, CSS, shell commands or reusable configuration.",
   "Use copy_card only for a standalone or reusable text deliverable the user is likely to copy, such as a requested story, email, letter, bio, caption, script or template. Use copy.contentType=plain_text for ordinary prose, markdown when formatting must be preserved in copied content, and csv only for CSV. Put the exact deliverable in copy.text and keep copy.label short and descriptive. Do not wrap ordinary explanations or routine answers in copy_card.",
   "Use code for actual source code, SQL, JSON, HTML, CSS, shell commands and configuration intended to be reused. Set codeBlock.language accurately, preserve the exact source in codeBlock.content, and use inline code in paragraph text for short fragments. Never use a code block to dress up ordinary prose.",
@@ -126,7 +182,7 @@ export function buildAgentV2Instructions(plan: AgentRoutePlan): string {
   if (["chat", "calc", "plan"].includes(plan.route)) {
     modules.push(STYLE_EXAMPLES_MODULE);
   }
-  modules.push(BASE_RENDERING_MODULE);
+  modules.push(buildBaseRenderingModule(plan));
   if (["chat", "calc", "plan"].includes(plan.route)) {
     modules.push(FOLLOW_UP_CHIPS_MODULE);
   }
