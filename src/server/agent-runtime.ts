@@ -946,11 +946,11 @@ export async function getThreadMessages(
 ): Promise<JsonObject[]> {
   const messageDb = db as any;
   const { data, error } = await messageDb.from("agent_messages")
-    .select("id,run_id,client_message_id,role,content,created_at,is_hidden")
+    .select("id,run_id,client_message_id,role,content,created_at,seq,is_hidden")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .eq("is_hidden", false)
-    .order("created_at", { ascending: true })
+    .order("seq", { ascending: true })
     .order("id", { ascending: true })
     .limit(100);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
@@ -976,6 +976,7 @@ export async function getThreadMessages(
         content: structured ? "" : messageText,
         attachments: Array.isArray(content.attachments) ? content.attachments : [],
         createdAt: Date.parse(String(row.created_at)) || Date.now(),
+        seq: Number(row.seq ?? 0),
         structuredResponse: structured,
       };
     });
@@ -984,6 +985,7 @@ export async function getThreadMessages(
 }
 
 export interface AgentThreadHistoryCursor {
+  seq: number;
   createdAt: string;
   id: string;
 }
@@ -1004,24 +1006,20 @@ export async function getThreadHistoryPage(
   const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
   const messageDb = db as any;
   let query = messageDb.from("agent_messages")
-    .select("id,run_id,client_message_id,role,content,created_at,is_hidden")
+    .select("id,run_id,client_message_id,role,content,created_at,seq,is_hidden")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .eq("is_hidden", false);
 
   if (options.before) {
-    const timestamp = new Date(options.before.createdAt);
-    if (!Number.isFinite(timestamp.getTime()) || !validUuid(options.before.id)) {
+    if (!Number.isInteger(options.before.seq) || options.before.seq < 1 || !validUuid(options.before.id)) {
       throw new Error("THREAD_HISTORY_CURSOR_INVALID");
     }
-    const normalizedTimestamp = timestamp.toISOString();
-    query = query.or(
-      `created_at.lt.${normalizedTimestamp},and(created_at.eq.${normalizedTimestamp},id.lt.${options.before.id})`,
-    );
+    query = query.lt("seq", options.before.seq);
   }
 
   const { data, error } = await query
-    .order("created_at", { ascending: false })
+    .order("seq", { ascending: false })
     .order("id", { ascending: false })
     .limit(limit + 1);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
@@ -1048,6 +1046,7 @@ export async function getThreadHistoryPage(
       content: structured ? "" : messageText,
       attachments: Array.isArray(rowContent.attachments) ? rowContent.attachments : [],
       createdAt: Date.parse(String(row.created_at)) || Date.now(),
+      seq: Number(row.seq ?? 0),
       structuredResponse: structured,
     };
   });
@@ -1057,7 +1056,7 @@ export async function getThreadHistoryPage(
     messages: hydratedMessages,
     hasMore,
     nextCursor: hasMore && oldest
-      ? { createdAt: new Date(String(oldest.created_at)).toISOString(), id: String(oldest.id) }
+      ? { seq: Number(oldest.seq), createdAt: new Date(String(oldest.created_at)).toISOString(), id: String(oldest.id) }
       : null,
   };
 }
