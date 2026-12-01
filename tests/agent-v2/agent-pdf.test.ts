@@ -41,6 +41,17 @@ test("PDF renderer produces a valid PDF with the number of pages required by its
   assert.ok(source.endsWith("%%EOF\n"));
 });
 
+test("PDF renderer supports documents longer than three pages", () => {
+  const longDocument = Array.from({ length: 260 }, (_, index) =>
+    `Section ${index + 1}: This is a deliberately long line of document content used to verify automatic page splitting without a three-page ceiling.`
+  ).join("\\n");
+  const pdf = renderMarkdownToPdf(longDocument, { title: "Long document" });
+  const source = pdf.toString("ascii");
+  const pageCount = Number(source.match(/\\/Count (\\d+)/)?.[1] ?? 0);
+  assert.ok(pageCount > 3, `Expected more than three pages, received ${pageCount}`);
+  assert.equal((source.match(/\\/Type \\/Page\\b/g) ?? []).length, pageCount);
+});
+
 test("PDF build creates a base64 PDF download artifact rather than a Markdown download", () => {
   const plan = validateAgentBuildPlan({
     outputType: "pdf",
