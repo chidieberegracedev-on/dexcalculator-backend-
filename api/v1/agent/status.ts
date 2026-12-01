@@ -421,7 +421,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       );
 
       let activeRuns: Array<Record<string, unknown>> = [];
-      if (!beforeCreatedAt) {
+      if (beforeSeq === undefined && !beforeCreatedAt) {
         const { data: runs, error: runsError } = await context.db.from("agent_runs")
           .select("id,status,started_at,updated_at")
           .eq("thread_id", threadId)
