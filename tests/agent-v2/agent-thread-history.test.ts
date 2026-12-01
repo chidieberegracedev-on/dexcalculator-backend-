@@ -119,6 +119,7 @@ test("thread history page returns the newest messages chronologically and a stab
     in() { return { data: [], error: null }; },
     or(filter: string) { cursorFilter = filter; return this; },
     lt(column: string, value: number) { cursorFilter = `${column}.lt.${value}`; return this; },
+    gt(column: string, value: number) { cursorFilter = `${column}.gt.${value}`; return this; },
     order(column: string, options: { ascending: boolean }) {
       orderCalls.push({ column, ascending: options.ascending });
       return this;
@@ -128,6 +129,9 @@ test("thread history page returns the newest messages chronologically and a stab
       if (cursorFilter?.startsWith("seq.lt.")) {
         const beforeSeq = Number(cursorFilter.slice("seq.lt.".length));
         eligible = eligible.filter((row) => row.seq < beforeSeq);
+      } else if (cursorFilter?.startsWith("seq.gt.")) {
+        const afterSeq = Number(cursorFilter.slice("seq.gt.".length));
+        eligible = eligible.filter((row) => row.seq > afterSeq);
       } else if (cursorFilter) {
         const match = cursorFilter.match(/created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)/);
         assert.ok(match);
@@ -172,6 +176,27 @@ test("thread history page returns the newest messages chronologically and a stab
   assert.deepEqual(olderPage.messages.map((item) => item.content), ["Question one"]);
   assert.equal(olderPage.hasMore, false);
   assert.equal(olderPage.nextCursor, null);
+
+  cursorFilter = null;
+  orderCalls.length = 0;
+  const firstForwardPage = await getThreadHistoryPage(db, "thread-1", "user-1", {
+    limit: 2,
+    afterSeq: 0,
+  });
+  assert.deepEqual(firstForwardPage.messages.map((item) => item.content), ["Question one", "Question two"]);
+  assert.equal(firstForwardPage.hasMore, true);
+  assert.equal(firstForwardPage.nextAfterSeq, 2);
+  assert.equal(firstForwardPage.nextCursor, null);
+
+  cursorFilter = null;
+  orderCalls.length = 0;
+  const secondForwardPage = await getThreadHistoryPage(db, "thread-1", "user-1", {
+    limit: 2,
+    afterSeq: firstForwardPage.nextAfterSeq!,
+  });
+  assert.deepEqual(secondForwardPage.messages.map((item) => item.content), ["Answer three"]);
+  assert.equal(secondForwardPage.hasMore, false);
+  assert.equal(secondForwardPage.nextAfterSeq, 3);
 });
 
 test("thread titles are derived from the first message and normalized safely", () => {
