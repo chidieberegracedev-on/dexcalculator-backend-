@@ -10,6 +10,12 @@ import {
 } from "../../../src/server/agent-uploads.js";
 import { randomUUID } from "node:crypto";
 import {
+  getAgentHistoryProjects,
+  getAgentHistoryThreadsPage,
+  mutateAgentHistory,
+  searchAgentHistory,
+} from "../../../src/server/agent-history.js";
+import {
   getOpenAIResponse,
   getInteractionState,
   getActiveSkillsFromState,
@@ -17,7 +23,6 @@ import {
   getRunEvents,
   getThreadMessages,
   getThreadHistoryPage,
-  getAgentThreadListPage,
   handleAgentAuth,
   toAndroidRunStatus,
   toApprovalRequest,
@@ -179,9 +184,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
+  if (req.method === "POST") {
+    const body = getBody(req);
+    try {
+      const result = await mutateAgentHistory(context.db, context.user.id, body);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({ ok: true, ...result });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "HISTORY_ACTION_FAILED";
+      const statusCode = code === "THREAD_NOT_FOUND" || code === "PROJECT_NOT_FOUND" ? 404
+        : code === "PIN_LIMIT_REACHED" || code === "PROJECT_NAME_TAKEN" ? 409
+        : code.endsWith("_INVALID") || code === "HISTORY_ACTION_INVALID" ? 400
+        : 502;
+      sendError(res, statusCode, code, statusCode === 400
+        ? "Check the conversation-history action and its fields."
+        : statusCode === 404
+          ? "The requested conversation or project could not be found."
+          : statusCode === 409
+            ? "This action conflicts with your current pin or project limit."
+            : "DexCalc could not update your conversation history. Please retry.");
+    }
+    return;
+  }
+
   if (req.method !== "GET") {
-    res.setHeader("Allow", "GET");
-    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET for agent status.");
+    res.setHeader("Allow", "GET, POST");
+    sendError(res, 405, "METHOD_NOT_ALLOWED", "Use GET or POST for agent history.");
     return;
   }
 
@@ -189,6 +217,97 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   const mode = Array.isArray(rawMode) ? rawMode[0] : rawMode;
   const rawThreads = req.query.threads;
   const threadsFlag = Array.isArray(rawThreads) ? rawThreads[0] : rawThreads;
+
+  if (mode === "projects") {
+    try {
+      const result = await getAgentHistoryProjects(context.db, context.user.id);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({ ok: true, mode: "projects", ...result });
+    } catch {
+      sendError(res, 502, "PROJECT_LIST_FAILED", "DexCalc could not load your projects. Please retry.");
+    }
+    return;
+  }
+
+  if (mode === "search") {
+    const rawQuery = req.query.q;
+    const rawLimit = req.query.limit;
+    const query = Array.isArray(rawQuery) ? rawQuery[0] : rawQuery;
+    const limitText = Array.isArray(rawLimit) ? rawLimit[0] : rawLimit;
+    try {
+      const result = await searchAgentHistory(
+        context.db,
+        context.user.id,
+        query,
+        limitText === undefined ? undefined : limitText,
+      );
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({ ok: true, mode: "thread_search", ...result, hasMore: false, nextCursor: null });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "THREAD_SEARCH_FAILED";
+      sendError(res, code.endsWith("_INVALID") ? 400 : 502, code,
+        code.endsWith("_INVALID") ? "Enter a search term between 2 and 120 characters." : "DexCalc could not search your conversations.");
+    }
+    return;
+  }
+
+  if (mode === "archived" || mode === "project") {
+    const rawLimit = req.query.limit;
+    const limitText = Array.isArray(rawLimit) ? rawLimit[0] : rawLimit;
+    const limit = limitText === undefined ? 50 : Number(limitText);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      sendError(res, 400, "INVALID_THREAD_LIMIT", "limit must be an integer between 1 and 100.");
+      return;
+    }
+
+    const rawBeforeUpdatedAt = req.query.beforeUpdatedAt;
+    const beforeUpdatedAt = Array.isArray(rawBeforeUpdatedAt) ? rawBeforeUpdatedAt[0] : rawBeforeUpdatedAt;
+    const rawBeforeId = req.query.beforeId;
+    const beforeId = Array.isArray(rawBeforeId) ? rawBeforeId[0] : rawBeforeId;
+    if ((beforeUpdatedAt === undefined) !== (beforeId === undefined)
+      || (beforeUpdatedAt !== undefined && (typeof beforeUpdatedAt !== "string"
+        || !Number.isFinite(Date.parse(beforeUpdatedAt)) || !validUuid(beforeId)))) {
+      sendError(res, 400, "INVALID_THREAD_CURSOR", "Provide both beforeUpdatedAt and beforeId for older pages.");
+      return;
+    }
+
+    const rawProjectId = req.query.projectId;
+    const projectId = Array.isArray(rawProjectId) ? rawProjectId[0] : rawProjectId;
+    if (mode === "project" && !validUuid(projectId)) {
+      sendError(res, 400, "PROJECT_ID_INVALID", "Provide a valid projectId.");
+      return;
+    }
+
+    try {
+      const page = await getAgentHistoryThreadsPage(context.db, context.user.id, {
+        bucket: mode === "archived" ? "archived" : "project",
+        projectId: mode === "project" ? projectId as string : undefined,
+        limit,
+        before: beforeUpdatedAt && beforeId
+          ? { updatedAt: new Date(beforeUpdatedAt).toISOString(), id: beforeId as string }
+          : null,
+      });
+      res.setHeader("Cache-Control", "private, no-store");
+      res.status(200).json({
+        ok: true,
+        mode: mode === "archived" ? "archived_threads" : "project_threads",
+        projectId: mode === "project" ? projectId : null,
+        threads: page.threads,
+        pinnedThreads: page.pinnedThreads,
+        hasMore: page.hasMore,
+        nextCursor: page.nextCursor,
+        serverTime: new Date().toISOString(),
+      });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "THREAD_LIST_FAILED";
+      const statusCode = code === "PROJECT_NOT_FOUND" ? 404
+        : code.endsWith("_INVALID") ? 400 : 502;
+      sendError(res, statusCode, code, statusCode === 404
+        ? "This project was not found."
+        : "DexCalc could not load this conversation list. Please retry.");
+    }
+    return;
+  }
 
   // Account-scoped thread discovery is required on every signed-in device.
   // Incognito threads are intentionally excluded from cross-device sync.
@@ -213,7 +332,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     try {
-      const page = await getAgentThreadListPage(context.db, context.user.id, {
+      const page = await getAgentHistoryThreadsPage(context.db, context.user.id, {
+        bucket: "active",
         limit,
         before: beforeUpdatedAt && beforeId
           ? { updatedAt: new Date(beforeUpdatedAt).toISOString(), id: beforeId }
@@ -224,6 +344,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         ok: true,
         mode: "thread_list",
         threads: page.threads,
+        pinnedThreads: page.pinnedThreads,
         hasMore: page.hasMore,
         nextCursor: page.nextCursor,
         serverTime: new Date().toISOString(),
