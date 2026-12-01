@@ -32,7 +32,7 @@ const guide = [
   "- Review progress monthly.",
 ].join("\n");
 
-test("PDF renderer produces a valid exactly three-page PDF", () => {
+test("PDF renderer produces a valid PDF with the number of pages required by its content", () => {
   const pdf = renderMarkdownToPdf(guide, { title: "Saving for Your Dream Home" });
   const source = pdf.toString("ascii");
   assert.ok(source.startsWith("%PDF-1.4"));
