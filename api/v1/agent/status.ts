@@ -377,6 +377,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
+    const rawAfterSeq = req.query.afterSeq;
+    const afterSeqText = Array.isArray(rawAfterSeq) ? rawAfterSeq[0] : rawAfterSeq;
+    const afterSeq = afterSeqText === undefined ? undefined : Number(afterSeqText);
     const rawBeforeSeq = req.query.beforeSeq;
     const beforeSeqText = Array.isArray(rawBeforeSeq) ? rawBeforeSeq[0] : rawBeforeSeq;
     const beforeSeq = beforeSeqText === undefined ? undefined : Number(beforeSeqText);
@@ -385,7 +388,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const rawBeforeId = req.query.beforeId;
     const beforeId = Array.isArray(rawBeforeId) ? rawBeforeId[0] : rawBeforeId;
     const hasLegacyCursor = beforeCreatedAt !== undefined || beforeId !== undefined;
-    if ((beforeSeq !== undefined && (!Number.isSafeInteger(beforeSeq) || beforeSeq < 1))
+    if ((afterSeq !== undefined && (!Number.isSafeInteger(afterSeq) || afterSeq < 0))
+      || (afterSeq !== undefined && (beforeSeq !== undefined || hasLegacyCursor))
+      || (beforeSeq !== undefined && (!Number.isSafeInteger(beforeSeq) || beforeSeq < 1))
       || (beforeSeq !== undefined && hasLegacyCursor)
       || (beforeSeq === undefined && ((beforeCreatedAt === undefined) !== (beforeId === undefined)
         || (beforeCreatedAt !== undefined && (typeof beforeCreatedAt !== "string"
@@ -412,6 +417,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         context.user.id,
         {
           limit,
+          afterSeq,
           before: beforeSeq !== undefined
             ? { seq: beforeSeq, createdAt: "", id: "00000000-0000-4000-8000-000000000000" }
             : beforeCreatedAt && beforeId
@@ -421,7 +427,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       );
 
       let activeRuns: Array<Record<string, unknown>> = [];
-      if (beforeSeq === undefined && !beforeCreatedAt) {
+      if (beforeSeq === undefined && (afterSeq === undefined || afterSeq === 0) && !beforeCreatedAt) {
         const { data: runs, error: runsError } = await context.db.from("agent_runs")
           .select("id,status,started_at,updated_at")
           .eq("thread_id", threadId)
@@ -452,6 +458,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         messages: page.messages,
         hasMore: page.hasMore,
         nextCursor: page.nextCursor,
+        nextAfterSeq: page.nextAfterSeq,
         activeRuns,
         serverTime: new Date().toISOString(),
       });
