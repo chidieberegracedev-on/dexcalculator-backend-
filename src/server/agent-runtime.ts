@@ -985,7 +985,7 @@ export async function getThreadMessages(
 }
 
 export interface AgentThreadHistoryCursor {
-  seq: number;
+  seq?: number;
   createdAt: string;
   id: string;
 }
@@ -1012,10 +1012,17 @@ export async function getThreadHistoryPage(
     .eq("is_hidden", false);
 
   if (options.before) {
-    if (!Number.isInteger(options.before.seq) || options.before.seq < 1 || !validUuid(options.before.id)) {
-      throw new Error("THREAD_HISTORY_CURSOR_INVALID");
+    if (!validUuid(options.before.id)) throw new Error("THREAD_HISTORY_CURSOR_INVALID");
+    if (Number.isSafeInteger(options.before.seq) && Number(options.before.seq) > 0) {
+      query = query.lt("seq", Number(options.before.seq));
+    } else {
+      const timestamp = new Date(options.before.createdAt);
+      if (!Number.isFinite(timestamp.getTime())) throw new Error("THREAD_HISTORY_CURSOR_INVALID");
+      const normalizedTimestamp = timestamp.toISOString();
+      query = query.or(
+        `created_at.lt.${normalizedTimestamp},and(created_at.eq.${normalizedTimestamp},id.lt.${options.before.id})`,
+      );
     }
-    query = query.lt("seq", options.before.seq);
   }
 
   const { data, error } = await query
