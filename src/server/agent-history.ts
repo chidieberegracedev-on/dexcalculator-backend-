@@ -141,6 +141,7 @@ export async function getAgentHistoryThreadsPage(
 ): Promise<{
   threads: AgentHistoryThread[];
   pinnedThreads: AgentHistoryThread[];
+  archivedCount: number;
   hasMore: boolean;
   nextCursor: AgentHistoryCursor | null;
 }> {
@@ -158,7 +159,7 @@ export async function getAgentHistoryThreadsPage(
   }
 
   if (bucket === "active" && !projectId) {
-    const [pinned, regular] = await Promise.all([
+    const [pinned, regular, archivedCountResult] = await Promise.all([
       getThreadPageQuery(db, userId, {
         limit: 5,
         before: null,
@@ -171,7 +172,13 @@ export async function getAgentHistoryThreadsPage(
         archived: false,
         pinned: false,
       }),
+      db.from("agent_threads")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("incognito", false)
+        .not("archived_at", "is", null),
     ]);
+    if (archivedCountResult.error) throw new Error("ARCHIVED_THREAD_COUNT_FAILED");
     const pinnedThreads = pinned.rows.map(mapThread);
     const regularThreads = regular.rows.map(mapThread);
     return {
@@ -179,6 +186,7 @@ export async function getAgentHistoryThreadsPage(
       // The dedicated pinnedThreads field lets the redesigned UI render its own section.
       threads: before ? regularThreads : [...pinnedThreads, ...regularThreads],
       pinnedThreads,
+      archivedCount: archivedCountResult.count ?? 0,
       hasMore: regular.hasMore,
       nextCursor: regular.nextCursor,
     };
@@ -195,6 +203,7 @@ export async function getAgentHistoryThreadsPage(
   return {
     threads: result.rows.map(mapThread),
     pinnedThreads: [],
+    archivedCount: 0,
     hasMore: result.hasMore,
     nextCursor: result.nextCursor,
   };

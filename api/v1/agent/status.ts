@@ -294,6 +294,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         projectId: mode === "project" ? projectId : null,
         threads: page.threads,
         pinnedThreads: page.pinnedThreads,
+        archivedCount: page.archivedCount,
         hasMore: page.hasMore,
         nextCursor: page.nextCursor,
         serverTime: new Date().toISOString(),
