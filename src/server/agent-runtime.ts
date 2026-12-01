@@ -997,11 +997,13 @@ export async function getThreadHistoryPage(
   options: {
     limit?: number;
     before?: AgentThreadHistoryCursor | null;
+    afterSeq?: number;
   } = {},
 ): Promise<{
   messages: JsonObject[];
   hasMore: boolean;
   nextCursor: AgentThreadHistoryCursor | null;
+  nextAfterSeq: number | null;
 }> {
   const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
   const messageDb = db as any;
@@ -1010,6 +1012,14 @@ export async function getThreadHistoryPage(
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .eq("is_hidden", false);
+
+  const isForwardPage = options.afterSeq !== undefined;
+  if (isForwardPage) {
+    if (!Number.isSafeInteger(options.afterSeq) || Number(options.afterSeq) < 0 || options.before) {
+      throw new Error("THREAD_HISTORY_CURSOR_INVALID");
+    }
+    query = query.gt("seq", Number(options.afterSeq));
+  }
 
   if (options.before) {
     if (!validUuid(options.before.id)) throw new Error("THREAD_HISTORY_CURSOR_INVALID");
@@ -1026,15 +1036,15 @@ export async function getThreadHistoryPage(
   }
 
   const { data, error } = await query
-    .order("seq", { ascending: false })
-    .order("id", { ascending: false })
+    .order("seq", { ascending: isForwardPage })
+    .order("id", { ascending: isForwardPage })
     .limit(limit + 1);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
-  const descendingRows = data ?? [];
-  const hasMore = descendingRows.length > limit;
-  const pageRows = descendingRows.slice(0, limit);
-  const oldest = pageRows.at(-1);
-  const messages = pageRows.reverse().map((row: any) => {
+  const orderedRows = data ?? [];
+  const hasMore = orderedRows.length > limit;
+  const pageRows = orderedRows.slice(0, limit);
+  const oldest = isForwardPage ? pageRows[0] : pageRows.at(-1);
+  const messages = (isForwardPage ? pageRows : [...pageRows].reverse()).map((row: any) => {
     const rowContent = isRecord(row.content) ? row.content : {};
     const structured = row.role === "assistant" && Array.isArray(rowContent.blocks) ? rowContent : null;
     const messageText = typeof rowContent.text === "string" ? rowContent.text
@@ -1062,9 +1072,10 @@ export async function getThreadHistoryPage(
   return {
     messages: hydratedMessages,
     hasMore,
-    nextCursor: hasMore && oldest
+    nextCursor: !isForwardPage && hasMore && oldest
       ? { seq: Number(oldest.seq), createdAt: new Date(String(oldest.created_at)).toISOString(), id: String(oldest.id) }
       : null,
+    nextAfterSeq: isForwardPage ? Number(pageRows.at(-1)?.seq ?? options.afterSeq ?? 0) : null,
   };
 }
 
