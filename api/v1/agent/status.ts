@@ -377,14 +377,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
+    const rawBeforeSeq = req.query.beforeSeq;
+    const beforeSeqText = Array.isArray(rawBeforeSeq) ? rawBeforeSeq[0] : rawBeforeSeq;
+    const beforeSeq = beforeSeqText === undefined ? undefined : Number(beforeSeqText);
     const rawBeforeCreatedAt = req.query.beforeCreatedAt;
     const beforeCreatedAt = Array.isArray(rawBeforeCreatedAt) ? rawBeforeCreatedAt[0] : rawBeforeCreatedAt;
     const rawBeforeId = req.query.beforeId;
     const beforeId = Array.isArray(rawBeforeId) ? rawBeforeId[0] : rawBeforeId;
-    if ((beforeCreatedAt === undefined) !== (beforeId === undefined)
-      || (beforeCreatedAt !== undefined && (typeof beforeCreatedAt !== "string"
-        || !Number.isFinite(Date.parse(beforeCreatedAt)) || !validUuid(beforeId)))) {
-      sendError(res, 400, "INVALID_HISTORY_CURSOR", "Provide both a valid beforeCreatedAt timestamp and beforeId UUID.");
+    const hasLegacyCursor = beforeCreatedAt !== undefined || beforeId !== undefined;
+    if ((beforeSeq !== undefined && (!Number.isSafeInteger(beforeSeq) || beforeSeq < 1))
+      || (beforeSeq !== undefined && hasLegacyCursor)
+      || (beforeSeq === undefined && ((beforeCreatedAt === undefined) !== (beforeId === undefined)
+        || (beforeCreatedAt !== undefined && (typeof beforeCreatedAt !== "string"
+          || !Number.isFinite(Date.parse(beforeCreatedAt)) || !validUuid(beforeId))))) {
+      sendError(res, 400, "INVALID_HISTORY_CURSOR", "Provide a positive beforeSeq cursor or both beforeCreatedAt and beforeId.");
       return;
     }
 
@@ -406,9 +412,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         context.user.id,
         {
           limit,
-          before: beforeCreatedAt && beforeId
-            ? { createdAt: new Date(beforeCreatedAt).toISOString(), id: beforeId }
-            : null,
+          before: beforeSeq !== undefined
+            ? { seq: beforeSeq, createdAt: "", id: "00000000-0000-4000-8000-000000000000" }
+            : beforeCreatedAt && beforeId
+              ? { seq: 0, createdAt: new Date(beforeCreatedAt).toISOString(), id: beforeId }
+              : null,
         },
       );
 
