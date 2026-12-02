@@ -63,8 +63,8 @@ test("skill activation: calculator workflow requires registered calculator conte
   const active = activateAgentSkillInRoutePlan(initial, skill!);
   assert.deepEqual(active.skillIds, ["calculator-workflows"]);
   assert.deepEqual(active.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
-  assert.equal(active.skillVersions?.["calculator-workflows"], "0.4.0");
-  assert.equal(active.skillActivationReasons?.["calculator-workflows"], "on_demand_skill_load");
+  assert.equal(active.skillVersions?.["calculator-workflows"], skill!.version);
+  assert.equal(active.skillActivationReasons?.["calculator-workflows"], "primary_route:calc");
 });
 
 test("skill allowlists: a selected route cannot expose tools outside its active skill", () => {

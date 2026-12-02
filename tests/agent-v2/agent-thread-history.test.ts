@@ -143,6 +143,7 @@ test("account thread list is owner-scoped, excludes incognito threads and pagina
       return {
         select() { return this; },
         eq(column: string, value: unknown) { filters.push([column, value]); return this; },
+        is(column: string, value: unknown) { filters.push([column, value]); return this; },
         or(filter: string) { cursorFilter = filter; return this; },
         order(column: string, options: { ascending: boolean }) {
           orders.push({ column, ascending: options.ascending });
@@ -172,7 +173,7 @@ test("account thread list is owner-scoped, excludes incognito threads and pagina
   } as never;
 
   const first = await getAgentThreadListPage(db, "account-user", { limit: 2 });
-  assert.deepEqual(filters, [["user_id", "account-user"], ["incognito", false]]);
+  assert.deepEqual(filters, [["user_id", "account-user"], ["incognito", false], ["deleted_at", null]]);
   assert.deepEqual(orders, [
     { column: "updated_at", ascending: false },
     { column: "id", ascending: false },
