@@ -32,13 +32,42 @@ const guide = [
   "- Review progress monthly.",
 ].join("\n");
 
-test("PDF renderer produces a valid exactly three-page PDF", () => {
+function pageCount(pdf: Buffer): number {
+  return (pdf.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length;
+}
+
+test("PDF renderer produces a valid PDF sized to its content", () => {
   const pdf = renderMarkdownToPdf(guide, { title: "Saving for Your Dream Home" });
-  const source = pdf.toString("ascii");
+  const source = pdf.toString("latin1");
   assert.ok(source.startsWith("%PDF-1.4"));
-  assert.match(source, /\/Count 3/);
-  assert.equal((source.match(/\/Type \/Page\b/g) ?? []).length, 3);
   assert.ok(source.endsWith("%%EOF\n"));
+  assert.equal(pageCount(pdf), 1);
+  assert.match(source, /\/Count 1/);
+  assert.match(source, /Page 1 of 1/);
+});
+
+test("PDF renderer paginates long documents instead of rejecting them", () => {
+  const long = Array.from({ length: 40 }, (_, index) =>
+    `## Section ${index + 1}\n${"Plan your budget carefully and review every month. ".repeat(12)}\n- First point\n- Second point\n1. Step one\n2. Step two`).join("\n\n");
+  const pdf = renderMarkdownToPdf(long, { title: "Long guide" });
+  const pages = pageCount(pdf);
+  assert.ok(pages >= 8, `expected a long document to need many pages, got ${pages}`);
+  assert.match(pdf.toString("latin1"), new RegExp(`/Count ${pages}`));
+  assert.match(pdf.toString("latin1"), new RegExp(`Page ${pages} of ${pages}`));
+});
+
+test("PDF renderer handles code, tables, dividers and non-ASCII text", () => {
+  const md = "# Title\n\n```bash\nsupabase functions deploy x --no-verify-jwt\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n---\n\nPrice is \u20a6500 \u2014 caf\u00e9 \u2192 done \u{1F600}";
+  const pdf = renderMarkdownToPdf(md, { title: "Title" });
+  assert.equal(pageCount(pdf), 1);
+  assert.match(pdf.toString("latin1"), /\(NGN\)/);
+  assert.match(pdf.toString("latin1"), /\(500\)/);
+});
+
+test("PDF renderer rejects empty and absurdly long documents", () => {
+  assert.throws(() => renderMarkdownToPdf("  \n ", { title: "x" }), /PDF_DOCUMENT_EMPTY/);
+  const huge = "Paragraph text. ".repeat(40000);
+  assert.throws(() => renderMarkdownToPdf(huge, { title: "x", maxPages: 5 }), /PDF_CONTENT_TOO_LONG/);
 });
 
 test("PDF build creates a base64 PDF download artifact rather than a Markdown download", () => {
@@ -62,10 +91,10 @@ test("PDF build creates a base64 PDF download artifact rather than a Markdown do
   assert.equal(block.mime, "application/pdf");
   assert.equal(block.name, "saving-for-your-dream-home.pdf");
   assert.equal(block.encoding, "base64");
-  const pdf = Buffer.from(String(block.content), "base64").toString("ascii");
+  const pdf = Buffer.from(String(block.content), "base64").toString("latin1");
   assert.ok(pdf.startsWith("%PDF-1.4"));
-  assert.match(pdf, /\/Count 3/);
-  assert.equal((pdf.match(/\/Type \/Page\b/g) ?? []).length, 3);
+  assert.match(pdf, /\/Count 1/);
+  assert.equal((pdf.match(/\/Type \/Page\b/g) ?? []).length, 1);
 });
 
 test("PDF plans require one Markdown or text source file", () => {

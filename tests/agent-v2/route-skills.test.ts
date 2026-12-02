@@ -147,3 +147,18 @@ test("the prompt carries a catalog of every card and how to unlock it", () => {
   assert.match(prompt, /diagram/);
   assert.match(prompt, /SOURCES:/);
 });
+
+test("an exact duplicate card is dropped and the removal is reported", () => {
+  const table = { id: "p1", type: "table", title: null, headers: ["A", "B"], rows: [["1", "2"]], caption: null, fallbackText: null };
+  const removed: string[] = [];
+  const repaired = repairResponseBlocks({
+    summaryText: "Here you go.",
+    blocks: [
+      { id: "t", type: "paragraph", text: "Here you go.", tone: "normal", title: null, fallbackText: null },
+      table,
+      { ...table, id: "p2" },
+    ],
+  }, (types) => removed.push(...types));
+  assert.equal((repaired.blocks as unknown[]).length, 2);
+  assert.deepEqual(removed, ["table:duplicate"]);
+});

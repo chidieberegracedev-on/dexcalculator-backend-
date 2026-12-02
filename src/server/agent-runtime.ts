@@ -41,6 +41,10 @@ import {
 } from "./agent-v2.js";
 import { validateAgentResponse } from "./agent-response-validator.js";
 import { repairResponseBlocks } from "./agent-response-repair.js";
+
+function logRepairRemoval(types: string[]): void {
+  console.warn("agent_response_repair_removed", types.join(","));
+}
 import { recordAgentUsage, type AgentUsageContext } from "./agent-usage.js";
 import { enqueueAgentMemoryExtraction, processAgentMemoryExtraction } from "./agent-memory.js";
 import { buildAgentV2Instructions } from "./agent-prompts.js";
@@ -336,10 +340,26 @@ export async function createOpenAIResponse(args: {
       }
     }
     if (!routePlan) {
+      let previousRoute: string | null = null;
+      if (args.usageContext) {
+        try {
+          const { data: currentRun } = await args.usageContext.db.from("agent_runs")
+            .select("thread_id").eq("id", args.usageContext.runId).maybeSingle();
+          if (isRecord(currentRun) && typeof currentRun.thread_id === "string") {
+            const { data: previousRun } = await args.usageContext.db.from("agent_runs")
+              .select("route").eq("thread_id", currentRun.thread_id).neq("id", args.usageContext.runId)
+              .not("route", "is", null).order("started_at", { ascending: false }).limit(1).maybeSingle();
+            if (isRecord(previousRun) && typeof previousRun.route === "string") previousRoute = previousRun.route;
+          }
+        } catch {
+          previousRoute = null;
+        }
+      }
       const inferred = inferAgentRoute({
         message: args.message,
         hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
         hasToolResults: (args.functionResults?.length ?? 0) > 0,
+        previousRoute,
       });
       let route = inferred.route;
       let classified = false;
@@ -793,7 +813,7 @@ async function createValidatedAssistantResponse(args: {
   if (candidate) {
     const normalized = normalizeStructuredResponse(args.text);
     const result = validateAgentResponse(normalized, routeSchema);
-    if (result.valid) return normalizeAndroidRendererResponse(repairResponseBlocks(normalized));
+    if (result.valid) return normalizeAndroidRendererResponse(repairResponseBlocks(normalized, logRepairRemoval));
   }
 
   const validationMessage = candidate
@@ -831,7 +851,7 @@ async function createValidatedAssistantResponse(args: {
         const repairedText = extractText(repair);
         if (parseStructuredEnvelope(repairedText)) {
           const normalizedRepair = normalizeStructuredResponse(repairedText);
-          if (validateAgentResponse(normalizedRepair, routeSchema).valid) return normalizeAndroidRendererResponse(repairResponseBlocks(normalizedRepair));
+          if (validateAgentResponse(normalizedRepair, routeSchema).valid) return normalizeAndroidRendererResponse(repairResponseBlocks(normalizedRepair, logRepairRemoval));
         }
       }
     } catch {
@@ -938,6 +958,13 @@ async function hydrateMessageFeedback(
   });
 }
 
+/** An assistant row that begin_agent_run created but nothing has filled in yet. */
+function isBlankAssistantPlaceholder(row: any): boolean {
+  if (row?.role !== "assistant" || row?.status !== "running") return false;
+  const content = isRecord(row.content) ? row.content : {};
+  return !Array.isArray(content.blocks) && !(typeof content.text === "string" && content.text.trim());
+}
+
 export async function getThreadMessages(
   db: ReturnType<typeof createSupabaseAdminClient>,
   threadId: string,
@@ -946,17 +973,18 @@ export async function getThreadMessages(
 ): Promise<JsonObject[]> {
   const messageDb = db as any;
   const { data, error } = await messageDb.from("agent_messages")
-    .select("id,run_id,client_message_id,role,content,created_at,is_hidden")
+    .select("id,run_id,client_message_id,role,content,created_at,is_hidden,seq,status")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .eq("is_hidden", false)
-    .order("created_at", { ascending: true })
-    .order("id", { ascending: true })
+    .order("seq", { ascending: true })
     .limit(100);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
   const messages = (data ?? [])
     .filter((row: any) => !(row.role === "assistant" && excludeCurrentAssistantRunId
       && row.run_id === excludeCurrentAssistantRunId))
+    // An unfilled placeholder has no content yet; it must not reach the model or the history list.
+    .filter((row: any) => !isBlankAssistantPlaceholder(row))
     .map((row: any) => {
       const content = isRecord(row.content) ? row.content : {};
       const structured = row.role === "assistant" && Array.isArray(content.blocks) ? content : null;
@@ -976,6 +1004,8 @@ export async function getThreadMessages(
         content: structured ? "" : messageText,
         attachments: Array.isArray(content.attachments) ? content.attachments : [],
         createdAt: Date.parse(String(row.created_at)) || Date.now(),
+        seq: typeof row.seq === "number" ? row.seq : null,
+        status: typeof row.status === "string" ? row.status : null,
         structuredResponse: structured,
       };
     });
@@ -1004,7 +1034,7 @@ export async function getThreadHistoryPage(
   const limit = Math.max(1, Math.min(100, Math.floor(options.limit ?? 50)));
   const messageDb = db as any;
   let query = messageDb.from("agent_messages")
-    .select("id,run_id,client_message_id,role,content,created_at,is_hidden")
+    .select("id,run_id,client_message_id,role,content,created_at,is_hidden,seq,status")
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .eq("is_hidden", false);
@@ -1014,18 +1044,19 @@ export async function getThreadHistoryPage(
     if (!Number.isFinite(timestamp.getTime()) || !validUuid(options.before.id)) {
       throw new Error("THREAD_HISTORY_CURSOR_INVALID");
     }
-    const normalizedTimestamp = timestamp.toISOString();
-    query = query.or(
-      `created_at.lt.${normalizedTimestamp},and(created_at.eq.${normalizedTimestamp},id.lt.${options.before.id})`,
-    );
+    // Page by the server-assigned seq. created_at is identical for a user message and its
+    // assistant placeholder, so it cannot order them.
+    const { data: cursorRow } = await messageDb.from("agent_messages").select("seq")
+      .eq("id", options.before.id).eq("thread_id", threadId).eq("user_id", userId).maybeSingle();
+    if (typeof cursorRow?.seq !== "number") throw new Error("THREAD_HISTORY_CURSOR_INVALID");
+    query = query.lt("seq", cursorRow.seq);
   }
 
   const { data, error } = await query
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(limit + 1);
+    .order("seq", { ascending: false })
+    .limit(limit + 2); // one extra: a blank in-flight placeholder may be dropped below
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
-  const descendingRows = data ?? [];
+  const descendingRows = (data ?? []).filter((row: any) => !isBlankAssistantPlaceholder(row));
   const hasMore = descendingRows.length > limit;
   const pageRows = descendingRows.slice(0, limit);
   const oldest = pageRows.at(-1);
@@ -1048,6 +1079,8 @@ export async function getThreadHistoryPage(
       content: structured ? "" : messageText,
       attachments: Array.isArray(rowContent.attachments) ? rowContent.attachments : [],
       createdAt: Date.parse(String(row.created_at)) || Date.now(),
+      seq: typeof row.seq === "number" ? row.seq : null,
+      status: typeof row.status === "string" ? row.status : null,
       structuredResponse: structured,
     };
   });
@@ -1301,24 +1334,44 @@ async function saveAssistantMessage(
   const parentMessageId = initiatingMessage?.is_hidden === true
     && typeof initiatingMessage.parent_id === "string" ? initiatingMessage.parent_id : null;
 
-  const { data: inserted, error } = await tables.from("agent_messages").insert({
-    thread_id: threadId,
-    user_id: userId,
-    run_id: runId,
-    provider_response_id: providerResponseId,
-    role: "assistant",
-    content: response,
-    parent_id: parentMessageId,
-  }).select("id").maybeSingle();
-  if (error && error.code !== "23505") {
-    throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
-  }
-  let savedId = typeof inserted?.id === "string" ? inserted.id : null;
-  if (!savedId) {
-    const { data: existing } = await tables.from("agent_messages").select("id")
-      .eq("run_id", runId).eq("user_id", userId).eq("role", "assistant")
-      .eq("provider_response_id", providerResponseId).maybeSingle();
-    savedId = typeof existing?.id === "string" ? existing.id : null;
+  // begin_agent_run already created this run's assistant row (status running, empty). Fill that
+  // row in. Inserting a second visible assistant row is rejected by agent_messages_one_visible_
+  // assistant_per_run_uidx, which previously left every reply empty in history.
+  let savedId: string | null = null;
+  const { data: placeholder } = await tables.from("agent_messages").select("id")
+    .eq("run_id", runId).eq("user_id", userId).eq("role", "assistant").eq("is_hidden", false)
+    .order("seq", { ascending: true }).limit(1).maybeSingle();
+  if (typeof placeholder?.id === "string") {
+    const { error: updateError } = await tables.from("agent_messages").update({
+      content: response,
+      provider_response_id: providerResponseId,
+      status: "completed",
+    }).eq("id", placeholder.id).eq("user_id", userId);
+    if (updateError && updateError.code !== "23505") {
+      throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${updateError.message}`);
+    }
+    savedId = placeholder.id;
+  } else {
+    const { data: inserted, error } = await tables.from("agent_messages").insert({
+      thread_id: threadId,
+      user_id: userId,
+      run_id: runId,
+      provider_response_id: providerResponseId,
+      role: "assistant",
+      content: response,
+      status: "completed",
+      parent_id: parentMessageId,
+    }).select("id").maybeSingle();
+    if (error && error.code !== "23505") {
+      throw new Error(`AGENT_MESSAGE_WRITE_FAILED: ${error.message}`);
+    }
+    savedId = typeof inserted?.id === "string" ? inserted.id : null;
+    if (!savedId) {
+      const { data: existing } = await tables.from("agent_messages").select("id")
+        .eq("run_id", runId).eq("user_id", userId).eq("role", "assistant")
+        .eq("provider_response_id", providerResponseId).maybeSingle();
+      savedId = typeof existing?.id === "string" ? existing.id : null;
+    }
   }
   if (parentMessageId && savedId) {
     const { error: hideError } = await tables.from("agent_messages").update({
@@ -1461,6 +1514,25 @@ export async function getOwnedRun(
   return isRecord(data) ? data : null;
 }
 
+
+/** Marks the run's empty assistant placeholder as failed so history never shows a spinner or blank reply. */
+async function failAssistantPlaceholder(
+  db: ReturnType<typeof createSupabaseAdminClient>,
+  runId: string,
+  userId: string,
+  text: string,
+): Promise<void> {
+  try {
+    await (db as any).from("agent_messages").update({
+      content: { text },
+      status: "failed",
+    }).eq("run_id", runId).eq("user_id", userId).eq("role", "assistant")
+      .eq("is_hidden", false).eq("status", "running");
+  } catch {
+    // Best effort: the run itself is already marked failed.
+  }
+}
+
 async function writeInteractionFailure(
   db: ReturnType<typeof createSupabaseAdminClient>,
   runId: string,
@@ -1474,6 +1546,7 @@ async function writeInteractionFailure(
     completed_at: new Date().toISOString(),
   });
   await insertEvent(db, runId, userId, "failed", { label: "The agent could not complete this request." });
+  await failAssistantPlaceholder(db, runId, userId, "I couldn't finish that request. Please try again.");
 }
 
 export interface ProcessInteractionResult {
@@ -2095,6 +2168,9 @@ export async function processInteraction(args: {
       completed_at: new Date().toISOString(),
     });
     await insertEvent(args.db, args.runId, args.userId, terminalStatus, { label: message });
+    await failAssistantPlaceholder(args.db, args.runId, args.userId, status === "cancelled"
+      ? "This reply was stopped."
+      : "I couldn't finish that reply. Please try again.");
     return {
       status: terminalStatus,
       toolRequests: [],
@@ -2227,7 +2303,7 @@ export async function startAgentBuild(args: {
         content: [{ type: "input_text", text: JSON.stringify({ request: args.message.slice(0, 8000) }) }],
       }],
       reasoning: { effort: "none" },
-      max_output_tokens: 1100,
+      max_output_tokens: 1600,
       store: true,
       text: {
         format: {
@@ -2347,8 +2423,8 @@ async function readAgentBuildFileStream(args: {
           }),
         }],
       }],
-      reasoning: { effort: "medium" },
-      max_output_tokens: 3500,
+      reasoning: { effort: "low" },
+      max_output_tokens: 14000,
       store: true,
       stream: true,
     }),
