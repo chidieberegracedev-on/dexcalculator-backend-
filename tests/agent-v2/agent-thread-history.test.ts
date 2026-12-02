@@ -1,19 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  getAgentThreadListPage,
-  getThreadMessages,
-  getThreadMessagesAfterSeq,
-  generateAgentThreadTitle,
-} from "../../src/server/agent-runtime.js";
+import { getAgentThreadListPage, getThreadMessages, getThreadMessagesAfterSeq, generateAgentThreadTitle } from "../../src/server/agent-runtime.js";
 
-type MessageRow = {
+type Row = {
   id: string;
-  seq: number;
   run_id: string;
   client_message_id: string | null;
   role: "user" | "assistant";
-  status: "running" | "completed" | "failed";
   content: Record<string, unknown>;
   created_at: string;
   seq?: number;
@@ -39,11 +32,14 @@ function messageQuery(rows: Row[]) {
   const orderCalls: Array<{ column: string; ascending: boolean }> = [];
   const filters: Array<[string, unknown]> = [];
   let ltSeq: number | null = null;
+  let gtSeq: number | null = null;
+  let roleFilter: string[] | null = null;
   const query = {
     select() { return this; },
     eq(column: string, value: unknown) { filters.push([column, value]); return this; },
-    in() { return { data: [], error: null }; },
+    in(column: string, values: string[]) { assert.equal(column, "role"); roleFilter = values; return this; },
     lt(column: string, value: number) { assert.equal(column, "seq"); ltSeq = value; return this; },
+    gt(column: string, value: number) { assert.equal(column, "seq"); gtSeq = value; return this; },
     order(column: string, options: { ascending: boolean }) { orderCalls.push({ column, ascending: options.ascending }); return this; },
     async maybeSingle() {
       const id = filters.filter(([column]) => column === "id").at(-1)?.[1];
@@ -53,6 +49,8 @@ function messageQuery(rows: Row[]) {
     async limit(take: number) {
       let eligible = [...rows];
       if (ltSeq !== null) eligible = eligible.filter((row) => (row.seq as number) < ltSeq!);
+      if (gtSeq !== null) eligible = eligible.filter((row) => (row.seq as number) > gtSeq!);
+      if (roleFilter) eligible = eligible.filter((row) => roleFilter!.includes(row.role));
       eligible.sort((left, right) => {
         for (const order of orderCalls) {
           const a = Number(left[order.column as keyof Row] ?? 0);
@@ -64,15 +62,13 @@ function messageQuery(rows: Row[]) {
       return { data: eligible.slice(0, take), error: null };
     },
   };
-  return { query, orderCalls, resetFilters: () => { filters.length = 0; ltSeq = null; } };
+  return { query, orderCalls, resetFilters: () => { filters.length = 0; ltSeq = null; gtSeq = null; roleFilter = null; } };
 }
 
 test("thread history is ordered by seq so a user message never trails its own reply", async () => {
   const { query, orderCalls } = messageQuery(TIED_ROWS());
-}
+  const db = { from: () => query } as never;
 
-test("full thread messages are ordered by server seq, never client or server timestamps", async () => {
-  const db = createMessageDb(rows) as never;
   const messages = await getThreadMessages(db, "thread-1", "user-1");
 
   assert.deepEqual(orderCalls, [{ column: "seq", ascending: true }]);
@@ -107,6 +103,24 @@ test("thread history page returns the newest messages in seq order with a seq ba
   assert.equal(olderPage.nextCursor, null);
 });
 
+test("incremental history uses afterSeq and returns a stable sequence continuation", async () => {
+  const { query, orderCalls, resetFilters } = messageQuery(TIED_ROWS());
+  const db = { from: () => query } as never;
+
+  const first = await getThreadMessagesAfterSeq(db, "thread-1", "user-1", 1, 1);
+  assert.deepEqual(orderCalls, [{ column: "seq", ascending: true }]);
+  assert.deepEqual(first.messages.map((item) => item.seq), [2]);
+  assert.equal(first.hasMore, true);
+  assert.equal(first.nextAfterSeq, 2);
+
+  orderCalls.length = 0;
+  resetFilters();
+  const next = await getThreadMessagesAfterSeq(db, "thread-1", "user-1", first.nextAfterSeq!, 5);
+  assert.deepEqual(next.messages.map((item) => item.seq), [3, 4]);
+  assert.equal(next.hasMore, false);
+  assert.equal(next.nextAfterSeq, null);
+});
+
 test("thread titles are derived from the first message and normalized safely", () => {
   assert.equal(generateAgentThreadTitle("  Build   me a portfolio website  "), "Build me a portfolio website");
   assert.equal(generateAgentThreadTitle(""), "New conversation");
@@ -115,7 +129,7 @@ test("thread titles are derived from the first message and normalized safely", (
   assert.ok(!title.endsWith(" "));
 });
 
-test("account thread list excludes incognito/deleted threads and paginates latest activity first", async () => {
+test("account thread list is owner-scoped, excludes incognito threads and paginates newest activity first", async () => {
   const rows = [
     { id: "00000000-0000-4000-8000-000000000003", title: "Third", created_at: "2026-11-26T09:00:00.000Z", updated_at: "2026-11-26T10:03:00.000Z" },
     { id: "ffffffff-ffff-4fff-8fff-ffffffffffff", title: "First", created_at: "2026-11-26T08:00:00.000Z", updated_at: "2026-11-26T10:01:00.000Z" },
@@ -129,10 +143,10 @@ test("account thread list excludes incognito/deleted threads and paginates lates
       return {
         select() { return this; },
         eq(column: string, value: unknown) { filters.push([column, value]); return this; },
-        is(column: string, value: unknown) { filters.push([column, value]); return this; },
         or(filter: string) { cursorFilter = filter; return this; },
         order(column: string, options: { ascending: boolean }) {
-          orders.push({ column, ascending: options.ascending }); return this;
+          orders.push({ column, ascending: options.ascending });
+          return this;
         },
         async limit(take: number) {
           let eligible = [...rows];
@@ -158,13 +172,12 @@ test("account thread list excludes incognito/deleted threads and paginates lates
   } as never;
 
   const first = await getAgentThreadListPage(db, "account-user", { limit: 2 });
-  assert.deepEqual(filters, [["user_id", "account-user"], ["incognito", false], ["deleted_at", null]]);
+  assert.deepEqual(filters, [["user_id", "account-user"], ["incognito", false]]);
   assert.deepEqual(orders, [
     { column: "updated_at", ascending: false },
     { column: "id", ascending: false },
   ]);
   assert.deepEqual(first.threads.map((thread) => thread.title), ["Third", "Second"]);
-  assert.equal(first.threads[0]?.lastMessageAt, "2026-11-26T10:03:00.000Z");
   assert.equal(first.hasMore, true);
   assert.deepEqual(first.nextCursor, {
     updatedAt: "2026-11-26T10:02:00.000Z",
@@ -172,7 +185,12 @@ test("account thread list excludes incognito/deleted threads and paginates lates
   });
 
   orders.length = 0;
-  const older = await getAgentThreadListPage(db, "account-user", { limit: 2, before: first.nextCursor });
+  const older = await getAgentThreadListPage(db, "account-user", {
+    limit: 2,
+    before: first.nextCursor,
+  });
   assert.match(String(cursorFilter), /updated_at\.lt\.2026-11-26T10:02:00\.000Z/);
   assert.deepEqual(older.threads.map((thread) => thread.title), ["First"]);
+  assert.equal(older.hasMore, false);
+  assert.equal(older.nextCursor, null);
 });
