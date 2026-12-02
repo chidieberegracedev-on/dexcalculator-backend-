@@ -1,0 +1,248 @@
+[
+  {
+    "id": "render-01-currency",
+    "message": "what is 6 dollars in naira",
+    "expectedRoute": "calc",
+    "expectedSkills": [
+      "calculator-workflows"
+    ],
+    "availableToolIds": [
+      "calc.list",
+      "calc.get_schema",
+      "calc.run"
+    ],
+    "availableContextIds": [
+      "availableCalculatorIds",
+      "defaultCurrency"
+    ],
+    "expectedBlockTypes": [
+      "calculation_card"
+    ]
+  },
+  {
+    "id": "render-02-mortgage",
+    "message": "calculate a mortgage on 350000, 20% down, 6.5%, 30 years",
+    "expectedRoute": "calc",
+    "expectedSkills": [
+      "calculator-workflows"
+    ],
+    "availableToolIds": [
+      "calc.list",
+      "calc.get_schema",
+      "calc.run"
+    ],
+    "availableContextIds": [
+      "availableCalculatorIds",
+      "defaultCurrency"
+    ],
+    "expectedBlockTypes": [
+      "calculation_card"
+    ]
+  },
+  {
+    "id": "render-03-compound-widget",
+    "message": "let me play with compound interest",
+    "expectedRoute": "calc",
+    "expectedSkills": [
+      "calculator-workflows"
+    ],
+    "availableToolIds": [
+      "calc.list",
+      "calc.get_schema",
+      "calc.run"
+    ],
+    "availableContextIds": [
+      "availableCalculatorIds",
+      "defaultCurrency"
+    ],
+    "expectedBlockTypes": [
+      "interactive_calculator"
+    ]
+  },
+  {
+    "id": "render-04-savings-chart",
+    "message": "chart 500 a month saved for 5 years at 7%",
+    "expectedRoute": "visual",
+    "expectedSkills": [
+      "visual-output"
+    ],
+    "availableToolIds": [
+      "calc.list",
+      "calc.get_schema",
+      "calc.run"
+    ],
+    "availableContextIds": [
+      "availableCalculatorIds",
+      "defaultCurrency"
+    ],
+    "expectedBlockTypes": [
+      "chart"
+    ]
+  },
+  {
+    "id": "render-05-loan-flowchart",
+    "message": "draw a flowchart of how a loan application works",
+    "expectedRoute": "visual",
+    "expectedSkills": [
+      "visual-output"
+    ],
+    "availableToolIds": [],
+    "availableContextIds": [],
+    "expectedBlockTypes": [
+      "diagram"
+    ]
+  },
+  {
+    "id": "render-06-savings-plan",
+    "message": "make me a savings plan to reach 10000 in a year",
+    "expectedRoute": "plan",
+    "expectedSkills": [
+      "financial-planning"
+    ],
+    "availableToolIds": [
+      "plan.list",
+      "plan.get_detail",
+      "plan.create",
+      "calc.list",
+      "calc.get_schema",
+      "calc.run"
+    ],
+    "availableContextIds": [
+      "defaultCurrency"
+    ],
+    "expectedBlockTypes": [
+      "plan_preview",
+      "checklist"
+    ]
+  },
+  {
+    "id": "render-07-rent-reminder",
+    "message": "remind me to pay rent on the 1st",
+    "expectedRoute": "schedule",
+    "expectedSkills": [
+      "plans-and-scheduling"
+    ],
+    "availableToolIds": [
+      "calendar.list_upcoming",
+      "calendar.search",
+      "calendar.create_reminder"
+    ],
+    "availableContextIds": [
+      "timezone"
+    ],
+    "expectedBlockTypes": [
+      "schedule_preview"
+    ]
+  },
+  {
+    "id": "render-08-invoice-email",
+    "message": "write an email asking a client to pay my invoice",
+    "expectedRoute": "chat",
+    "expectedSkills": [
+      "native-content"
+    ],
+    "availableToolIds": [],
+    "availableContextIds": [],
+    "expectedBlockTypes": [
+      "draft"
+    ]
+  },
+  {
+    "id": "render-09-jollof-recipe",
+    "message": "give me a recipe for jollof rice",
+    "expectedRoute": "chat",
+    "expectedSkills": [
+      "native-content"
+    ],
+    "availableToolIds": [],
+    "availableContextIds": [],
+    "expectedBlockTypes": [
+      "recipe"
+    ]
+  },
+  {
+    "id": "render-10-pdf-summary",
+    "message": "summarize the attached PDF",
+    "hasAttachments": true,
+    "expectedRoute": "document",
+    "expectedSkills": [
+      "document-analysis"
+    ],
+    "availableToolIds": [],
+    "availableContextIds": [
+      "attachmentManifest"
+    ],
+    "expectedBlockTypes": [
+      "document_summary"
+    ]
+  },
+  {
+    "id": "render-11-budget-pdf",
+    "message": "make me a PDF guide on budgeting",
+    "expectedRoute": "build",
+    "expectedSkills": [
+      "artifact-builder"
+    ],
+    "availableToolIds": [],
+    "availableContextIds": [],
+    "expectedBlockTypes": [
+      "download"
+    ]
+  },
+  {
+    "id": "render-12-account-comparison",
+    "message": "compare three savings accounts",
+    "expectedRoute": "chat",
+    "expectedSkills": [],
+    "availableToolIds": [],
+    "availableContextIds": [],
+    "expectedBlockTypes": [
+      "table"
+    ],
+    "forbiddenOutputBlockTypes": [
+      "calculation_card",
+      "interactive_calculator",
+      "chart",
+      "diagram"
+    ]
+  },
+  {
+    "id": "render-13-greeting",
+    "message": "hi",
+    "expectedRoute": "chat",
+    "expectedSkills": [],
+    "availableToolIds": [],
+    "availableContextIds": [],
+    "expectedBlockTypes": [
+      "paragraph"
+    ],
+    "noSuggestions": true,
+    "forbiddenOutputBlockTypes": [
+      "draft",
+      "recipe",
+      "map",
+      "images",
+      "action_buttons"
+    ]
+  },
+  {
+    "id": "render-14-image-analysis",
+    "message": "analyze the attached image",
+    "hasAttachments": true,
+    "expectedRoute": "document",
+    "expectedSkills": [
+      "document-analysis"
+    ],
+    "availableToolIds": [],
+    "availableContextIds": [
+      "attachmentManifest"
+    ],
+    "expectedBlockTypes": [
+      "document_summary",
+      "paragraph"
+    ],
+    "forbiddenOutputBlockTypes": [
+      "partial_result"
+    ]
+  }
+]

@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { renderMarkdownToPdf } from "./agent-pdf.js";
-
 export type AgentBuildOutputType = "website" | "bundle" | "download" | "pdf";
 
 export interface AgentBuildPlannedFile {
@@ -148,24 +146,25 @@ export function createAgentBuildStructuredResponse(
 
   const blockId = stableBlockId ?? randomUUID();
   if (plan.outputType === "pdf") {
-    const pdf = renderMarkdownToPdf(entry.content, { title: plan.title });
     const baseName = plan.title.toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
       .slice(0, 64) || "dexcalc-document";
     const fileName = baseName + ".pdf";
     return {
-      summaryText: "Your PDF, " + plan.title + ", has been created and is ready to download.",
+      summaryText: "Your PDF source is prepared. The backend is converting it into the downloadable PDF.",
       blocks: [{
         id: blockId,
         type: "download",
         title: plan.title,
         fallbackText: null,
         name: fileName,
+        format: "pdf",
+        sourceFormat: "markdown",
         mime: "application/pdf",
         size: "",
-        content: pdf.toString("base64"),
-        encoding: "base64",
+        content: entry.content,
+        encoding: "utf8",
         url: null,
         artifactId: null,
         downloadUrl: null,
@@ -176,15 +175,38 @@ export function createAgentBuildStructuredResponse(
   }
 
   if (plan.outputType === "download") {
+    const extension = (entry.path.split(".").pop() ?? "").toLowerCase();
+    const formatByExtension: Record<string, {format: string; sourceFormat: string; mime: string}> = {
+      md: {format:"md",sourceFormat:"markdown",mime:"text/markdown"},
+      markdown: {format:"md",sourceFormat:"markdown",mime:"text/markdown"},
+      txt: {format:"txt",sourceFormat:"plain",mime:"text/plain"},
+      csv: {format:"csv",sourceFormat:"csv",mime:"text/csv"},
+      json: {format:"json",sourceFormat:"json",mime:"application/json"},
+      html: {format:"html",sourceFormat:"html",mime:"text/html"},
+      htm: {format:"html",sourceFormat:"html",mime:"text/html"},
+      pdf: {format:"pdf",sourceFormat:"markdown",mime:"application/pdf"},
+      docx: {format:"docx",sourceFormat:"markdown",mime:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+      xlsx: {format:"xlsx",sourceFormat:"sheets_json",mime:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+      pptx: {format:"pptx",sourceFormat:"slides_json",mime:"application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+    };
+    const mapped = formatByExtension[extension]
+      ?? (entry.contentType === "text/markdown" ? formatByExtension.md
+        : entry.contentType === "text/plain" ? formatByExtension.txt
+        : entry.contentType === "text/csv" ? formatByExtension.csv
+        : entry.contentType === "application/json" ? formatByExtension.json
+        : entry.contentType === "text/html" ? formatByExtension.html : null);
+    if (!mapped) throw new Error("AGENT_BUILD_DOWNLOAD_FORMAT_UNSUPPORTED");
     return {
-      summaryText: `Your file, ${plan.title}, is ready for download.`,
+      summaryText: `Your file source, ${plan.title}, is prepared. The backend is materializing the requested download.`,
       blocks: [{
         id: blockId,
         type: "download",
         title: plan.title,
         fallbackText: null,
         name: entry.path.split("/").pop() ?? entry.path,
-        mime: entry.contentType,
+        format: mapped.format,
+        sourceFormat: mapped.sourceFormat,
+        mime: mapped.mime,
         size: "",
         content: entry.content,
         encoding: "utf8",

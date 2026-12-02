@@ -1,0 +1,80 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_calculation_card",
+      "type": "calculation_card",
+      "title": "Calculation result",
+      "calculation": {
+        "calculatorId": "COMPOUND",
+        "calculatorTitle": "Compound Interest",
+        "primaryLabel": "Future value",
+        "primaryValue": "₦2,000",
+        "currencyCode": "NGN",
+        "inputsSummary": "Principal ₦1,000; 10 years",
+        "savedCalculationId": null,
+        "supportingMetrics": [
+          {
+            "id": "support_1",
+            "label": "Interest earned",
+            "value": "₦1,000",
+            "unit": null,
+            "comparison": null,
+            "trend": "up",
+            "description": null
+          }
+        ],
+        "breakdown": [
+          {
+            "label": "Principal",
+            "value": "₦1,000"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "id": "action_open_calculator",
+          "label": "Open calculator",
+          "actionType": "open_calculator",
+          "prompt": null,
+          "isPrimary": true,
+          "copyText": null,
+          "calculatorId": "COMPOUND"
+        },
+        {
+          "id": "action_copy",
+          "label": "Copy result",
+          "actionType": "copy_text",
+          "prompt": null,
+          "isPrimary": false,
+          "copyText": "₦2,000",
+          "targetId": null
+        }
+      ],
+      "fallbackText": null,
+      "badgeText": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

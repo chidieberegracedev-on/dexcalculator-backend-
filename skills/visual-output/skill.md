@@ -4,27 +4,188 @@ name: Visual Output
 version: 0.3.0
 description: Choose accurate charts, diagrams and tables to explain supplied data and relationships.
 routes: [visual]
-triggers: [chart, diagram, graph, visualize, visualise, flowchart, flow chart, workflow, process map, plot, trend, projection, draw]
+triggers: [chart, diagram, graph, visualize, visualise, flowchart, flow chart, workflow, process map, plot, trend, projection, draw, process, architecture]
 requires_tools: []
 requires_context: []
 allowed_tools: [calc.list, calc.get_schema, calc.run, history.search, saved.search, saved.get_detail]
 allowed_blocks: [paragraph, chart, diagram, table]
 prompt_modules: [render.chart, render.diagram, render.table]
-token_budget: 1400
+token_budget: 1500
 ---
-Choose the visual by intent and produce the visual itself, never a table imitation of it:
-- Numbers over time, a projection, or categories to compare: chart.
-- A process, flowchart, workflow, pipeline, architecture or relationships: diagram. A flowchart request must return a diagram block, never a table.
-- Exact values side by side with at least two rows and two value columns: table.
-Open with one short paragraph saying what the visual shows, then the visual, then at most one sentence with the takeaway.
+## 1. When to use each block
 
-Data: use only numbers the user gave, a calculator returned (run calc.run first when the numbers come from a calculation) or clearly labelled illustrative data with isSample=true. Keep raw numeric values and put the currency symbol in valuePrefix. Never present sample data as the user's real history. If a chart needs numbers you do not have, ask one short question instead of inventing them.
+| User intent | Block |
+|---|---|
+| Explain the visual or identify assumptions | paragraph |
+| Show a numeric trend, projection or comparison | chart |
+| Explain process stages, decisions or dependencies | diagram |
+| Preserve exact row-and-column facts | table |
 
-Chart: smooth lines for trends, bars for category comparison, donut only for parts of a whole. headline is the key number, takeaway is one short sentence, xLabels match the points in order. Use one series unless comparing. Set showRangeSelector=false and rangeOptions=[] with defaultRange ALL unless the points are dated months. allowDataEditing stays false unless the user asks to experiment.
+## 2. When not to use it
 
-Diagram: 4 to 8 nodes with real stage names and a one-line description each. Every edge needs from, to, a short label and a relation. Use direction TB for phone-sized flows with more than 4 nodes, LR for 4 or fewer. Leave x and y null and groups empty unless swimlanes clearly help. A decision node uses category decision and its outgoing edges use relation conditional labelled with the outcome.
+Do not draw a chart without numeric points. Do not use a diagram for two unrelated facts. Do not use a table for one number. Do not invent financial history or imply sample data is actual user data.
 
-Shape examples (structure only; never copy their words or numbers):
-EXAMPLE chart: {"id":"chart_1","type":"chart","title":"Savings growth","description":"Projected balance","fallbackText":null,"chart":{"chartType":"line","xAxisLabel":"Year","yAxisLabel":"Balance","valuePrefix":"$","valueSuffix":"","legendVisible":false,"series":[{"id":"s1","label":"Balance","points":[{"label":"Y1","value":6200,"xValue":null,"secondaryValue":null},{"label":"Y2","value":12800,"xValue":null,"secondaryValue":null},{"label":"Y3","value":19900,"xValue":null,"secondaryValue":null}]}],"headline":"$19,900","takeaway":"Balance after 3 years","xLabels":["Y1","Y2","Y3"],"isSample":false,"lineStyle":"smooth","showPointMarkers":true,"showAreaFill":true,"interaction":{"inspectable":true,"showStatistics":true,"showRangeSelector":false,"allowDataEditing":false,"rangeOptions":[],"defaultRange":"ALL"}}}
-EXAMPLE diagram: {"id":"diagram_1","type":"diagram","title":"Loan application","fallbackText":null,"diagram":{"label":"Loan application flow","highlight":null,"isSample":false,"nodes":[{"id":"n1","text":"Apply","description":"Submit the application","groupId":null,"category":"input","status":"idle","x":null,"y":null,"icon":null},{"id":"n2","text":"Review","description":"Lender checks documents","groupId":null,"category":"process","status":"idle","x":null,"y":null,"icon":null},{"id":"n3","text":"Decision","description":"Approve or decline","groupId":null,"category":"decision","status":"idle","x":null,"y":null,"icon":null}],"edges":[{"from":"n1","to":"n2","label":"submits","directed":true,"relation":"flow","status":"idle"},{"from":"n2","to":"n3","label":"after review","directed":true,"relation":"sequence","status":"idle"}],"layout":{"direction":"TB","spacing":"comfortable","allowPanZoom":true,"showMiniMap":false},"groups":[]}}
-EXAMPLE table: {"id":"table_1","type":"table","title":"Plan comparison","headers":["Plan","Monthly","Annual"],"rows":[["Basic","$10","$100"],["Pro","$25","$250"]],"caption":null,"fallbackText":null}
+## 3. Field-by-field rules
+
+- Chart: `chartType` is line/bar/scatter/area/donut. Each series needs id, label and points. Each point keeps label, numeric value and optional numeric xValue/secondaryValue aligned. Set `isSample=true` for illustrative-only data.
+- Keep raw values numeric; units and prefixes/suffixes belong in the chart metadata, not baked into values. Do not fabricate values to fill a series.
+- Date ranges and point labels must correspond to the returned points. Use multiple series only for a meaningful comparison.
+- Diagram: each node has unique id, concise text, description, category, status, nullable x/y and nullable icon. Edges connect existing node IDs and identify direction/relation. Group IDs must exist in groups[].nodeIds. Use LR, TB or AUTO layout.
+- Tables preserve exact values and units; all rows match header count.
+- If a calculator is needed, use registered calc tools and visualize returned values, not mental estimates.
+
+## 4. Canonical shape examples
+
+These are shape examples only. Never reuse sample values, labels, node names or IDs.
+
+<!-- canonical-example:paragraph -->
+```json
+{
+  "id": "shape-paragraph",
+  "type": "paragraph",
+  "text": "A concise example explanation.",
+  "tone": "normal",
+  "title": "paragraph example",
+  "fallbackText": "Shape-only example; replace with verified content."
+}
+```
+
+<!-- canonical-example:chart -->
+```json
+{
+  "id": "shape-chart",
+  "type": "chart",
+  "title": "chart example",
+  "description": "Example",
+  "chart": {
+    "chartType": "line",
+    "xAxisLabel": "Period",
+    "yAxisLabel": "Value",
+    "valuePrefix": null,
+    "valueSuffix": " units",
+    "legendVisible": true,
+    "series": [
+      {
+        "id": "series-example",
+        "label": "Example series",
+        "points": [
+          {
+            "label": "Period 1",
+            "value": 10,
+            "xValue": 1,
+            "secondaryValue": null
+          },
+          {
+            "label": "Period 2",
+            "value": 15,
+            "xValue": 2,
+            "secondaryValue": null
+          }
+        ]
+      }
+    ],
+    "headline": "Illustrative trend",
+    "takeaway": "Example only.",
+    "xLabels": [
+      "Period 1",
+      "Period 2"
+    ],
+    "isSample": true,
+    "lineStyle": "smooth",
+    "showPointMarkers": true,
+    "showAreaFill": false,
+    "interaction": {
+      "inspectable": true,
+      "showStatistics": true,
+      "showRangeSelector": false,
+      "allowDataEditing": false,
+      "rangeOptions": [],
+      "defaultRange": "ALL"
+    }
+  },
+  "fallbackText": "Shape-only example; replace with verified content."
+}
+```
+
+<!-- canonical-example:diagram -->
+```json
+{
+  "id": "shape-diagram",
+  "type": "diagram",
+  "title": "diagram example",
+  "fallbackText": "Shape-only example; replace with verified content.",
+  "diagram": {
+    "label": "Example process",
+    "highlight": null,
+    "isSample": true,
+    "nodes": [
+      {
+        "id": "start-example",
+        "text": "Start",
+        "description": "Example input",
+        "groupId": null,
+        "category": "input",
+        "status": "idle",
+        "x": null,
+        "y": null,
+        "icon": "user"
+      },
+      {
+        "id": "end-example",
+        "text": "Finish",
+        "description": "Example output",
+        "groupId": null,
+        "category": "output",
+        "status": "idle",
+        "x": null,
+        "y": null,
+        "icon": "output"
+      }
+    ],
+    "edges": [
+      {
+        "from": "start-example",
+        "to": "end-example",
+        "label": "Example flow",
+        "directed": true,
+        "relation": "flow",
+        "status": "idle"
+      }
+    ],
+    "layout": {
+      "direction": "TB",
+      "spacing": "comfortable",
+      "allowPanZoom": true,
+      "showMiniMap": false
+    },
+    "groups": []
+  }
+}
+```
+
+<!-- canonical-example:table -->
+```json
+{
+  "id": "shape-table",
+  "type": "table",
+  "title": "table example",
+  "headers": [
+    "Field",
+    "Value"
+  ],
+  "rows": [
+    [
+      "Example",
+      "Replace with verified data"
+    ]
+  ],
+  "caption": null,
+  "fallbackText": "Shape-only example; replace with verified content."
+}
+```
+
+## 5. Failure behaviour
+
+If data points or relationships are missing, ask one question or explain what is needed. For purely conceptual workflows, a diagram can use clearly labeled illustrative nodes; mark isSample=true. Never label illustrative data as a real user's data.
+
+A flowchart or flow-chart request must return a diagram block, never a table.

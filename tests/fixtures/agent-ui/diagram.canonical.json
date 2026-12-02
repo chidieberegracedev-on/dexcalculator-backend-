@@ -1,0 +1,190 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_diagram",
+      "type": "diagram",
+      "title": "Process",
+      "fallbackText": null,
+      "diagram": {
+        "label": "Workflow",
+        "highlight": null,
+        "isSample": false,
+        "nodes": [
+          {
+            "id": "node_1",
+            "text": "Step 1",
+            "description": null,
+            "groupId": "main",
+            "category": "process",
+            "status": "idle",
+            "x": null,
+            "y": null,
+            "icon": "other"
+          },
+          {
+            "id": "node_2",
+            "text": "Step 2",
+            "description": null,
+            "groupId": "main",
+            "category": "process",
+            "status": "idle",
+            "x": null,
+            "y": null,
+            "icon": "other"
+          },
+          {
+            "id": "node_3",
+            "text": "Step 3",
+            "description": null,
+            "groupId": "main",
+            "category": "process",
+            "status": "idle",
+            "x": null,
+            "y": null,
+            "icon": "other"
+          },
+          {
+            "id": "node_4",
+            "text": "Step 4",
+            "description": null,
+            "groupId": "main",
+            "category": "process",
+            "status": "idle",
+            "x": null,
+            "y": null,
+            "icon": "other"
+          },
+          {
+            "id": "node_5",
+            "text": "Step 5",
+            "description": null,
+            "groupId": "main",
+            "category": "process",
+            "status": "idle",
+            "x": null,
+            "y": null,
+            "icon": "other"
+          },
+          {
+            "id": "node_6",
+            "text": "Step 6",
+            "description": null,
+            "groupId": "main",
+            "category": "process",
+            "status": "idle",
+            "x": null,
+            "y": null,
+            "icon": "other"
+          },
+          {
+            "id": "node_7",
+            "text": "Step 7",
+            "description": null,
+            "groupId": "main",
+            "category": "process",
+            "status": "idle",
+            "x": null,
+            "y": null,
+            "icon": "other"
+          }
+        ],
+        "edges": [
+          {
+            "from": "node_1",
+            "to": "node_2",
+            "label": "next",
+            "directed": true,
+            "relation": "flow",
+            "status": "idle"
+          },
+          {
+            "from": "node_2",
+            "to": "node_3",
+            "label": "next",
+            "directed": true,
+            "relation": "flow",
+            "status": "idle"
+          },
+          {
+            "from": "node_3",
+            "to": "node_4",
+            "label": "next",
+            "directed": true,
+            "relation": "flow",
+            "status": "idle"
+          },
+          {
+            "from": "node_4",
+            "to": "node_5",
+            "label": "next",
+            "directed": true,
+            "relation": "flow",
+            "status": "idle"
+          },
+          {
+            "from": "node_5",
+            "to": "node_6",
+            "label": "next",
+            "directed": true,
+            "relation": "flow",
+            "status": "idle"
+          },
+          {
+            "from": "node_6",
+            "to": "node_7",
+            "label": "next",
+            "directed": true,
+            "relation": "flow",
+            "status": "idle"
+          }
+        ],
+        "layout": {
+          "direction": "LR",
+          "spacing": "comfortable",
+          "allowPanZoom": true,
+          "showMiniMap": true
+        },
+        "groups": [
+          {
+            "id": "main",
+            "label": "Main flow",
+            "description": null,
+            "tone": "neutral",
+            "nodeIds": [
+              "node_1",
+              "node_2",
+              "node_3",
+              "node_4",
+              "node_5",
+              "node_6",
+              "node_7"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

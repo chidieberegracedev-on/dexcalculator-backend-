@@ -6,6 +6,7 @@ export type AgentSkillReadiness = "enabled" | "disabled" | "unknown";
 
 export interface AgentSkillRegistryEntry {
   id: string;
+  kind: "capability" | "knowledge";
   name: string;
   description: string;
   version: string;
@@ -69,6 +70,7 @@ export function collectAvailableSkillContextIds(args: {
 
 export interface AgentSkillSearchResult {
   id: string;
+  kind: "capability" | "knowledge";
   name: string;
   description: string;
   version: string;
@@ -86,6 +88,28 @@ export interface AgentSkillAvailability {
   ready: boolean;
 }
 
+
+const SKILL_SEARCH_SYNONYMS: Record<string, string[]> = {
+  "flowchart": ["visual-output"], "process": ["visual-output"], "workflow": ["visual-output"], "architecture": ["visual-output"],
+  "graph": ["visual-output"], "plot": ["visual-output"], "trend": ["visual-output"], "projection": ["visual-output"],
+  "loan": ["calculator-workflows"], "mortgage": ["calculator-workflows"], "interest": ["calculator-workflows"],
+  "convert": ["calculator-workflows"], "currency": ["calculator-workflows"], "percentage": ["calculator-workflows"], "tax": ["calculator-workflows"],
+  "reminder": ["plans-and-scheduling"], "appointment": ["plans-and-scheduling"], "due date": ["plans-and-scheduling"],
+  "goal": ["financial-planning"], "budget": ["financial-planning"], "savings plan": ["financial-planning"], "milestone": ["financial-planning"],
+  "pdf": ["artifact-builder"], "word": ["artifact-builder"], "docx": ["artifact-builder"], "excel": ["artifact-builder"],
+  "xlsx": ["artifact-builder"], "csv": ["artifact-builder"], "markdown": ["artifact-builder"], "slides": ["artifact-builder"], "website": ["artifact-builder"],
+  "email": ["native-content"], "draft": ["native-content"], "recipe": ["native-content"], "map": ["native-content"],
+  "scores": ["native-content"], "images": ["native-content"],
+};
+const PRIMARY_SKILL_BY_ROUTE: Partial<Record<string, string>> = {
+  calc: "calculator-workflows",
+  visual: "visual-output",
+  plan: "financial-planning",
+  schedule: "plans-and-scheduling",
+  document: "document-analysis",
+  app: "app-control",
+  build: "artifact-builder",
+};
 
 const SEARCH_SYNONYMS: Record<string, string[]> = {
   flowchart: ["diagram", "visualize"], process: ["diagram"], workflow: ["diagram"], pipeline: ["diagram"],
@@ -111,7 +135,7 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
 };
 
 /** Search is metadata-only. Full instructions are returned only after an exact load. */
-export function searchAgentSkills(query: string, limit = 3): AgentSkillSearchResult[] {
+export function searchAgentSkills(query: string, limit = 3, currentRoute?: string): AgentSkillSearchResult[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [];
   const baseTerms = [...new Set(normalized.split(/[^a-z0-9_.-]+/).filter((term) => term.length > 1))];
@@ -119,7 +143,9 @@ export function searchAgentSkills(query: string, limit = 3): AgentSkillSearchRes
   // Models describe needs in their own words (flowchart, plot, mortgage). Expand them to the
   // words used in skill triggers so a broad query still finds the right skill.
   const terms = [...new Set(baseTerms.flatMap((term) => [term, ...(SEARCH_SYNONYMS[term] ?? [])]))];
-
+  const synonymMatches = Object.entries(SKILL_SEARCH_SYNONYMS)
+    .filter(([phrase]) => normalized.includes(phrase))
+    .flatMap(([, skillIds]) => skillIds);
   const scored = AGENT_SKILL_PACKAGES.map((skill) => {
     const fields = [skill.id, skill.name, skill.description, ...skill.routes, ...skill.triggers, ...skill.requiresTools]
       .map((value) => value.toLowerCase());
@@ -131,20 +157,19 @@ export function searchAgentSkills(query: string, limit = 3): AgentSkillSearchRes
       if (skill.routes.some((value) => value.toLowerCase() === term)) score += 4;
       if (fields.some((value) => value.includes(term))) score += 1;
     }
+    if (synonymMatches.includes(skill.id)) score += 14;
+    if (currentRoute && skill.routes.includes(currentRoute)) score += 20;
     return { skill, score };
   }).filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id))
-    .slice(0, Math.max(1, Math.min(5, Math.floor(limit))));
-
-  return scored.map(({ skill }) => ({
-    id: skill.id,
-    name: skill.name,
-    description: skill.description,
-    version: skill.version,
-    routes: [...skill.routes],
-    triggers: [...skill.triggers],
-    requiresTools: [...skill.requiresTools],
-    requiresContext: [...skill.requiresContext],
+    .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id));
+  if (!scored.length && currentRoute && PRIMARY_SKILL_BY_ROUTE[currentRoute]) {
+    const fallback = AGENT_SKILL_PACKAGES.find((skill) => skill.id === PRIMARY_SKILL_BY_ROUTE[currentRoute]);
+    if (fallback) scored.push({ skill: fallback, score: 1 });
+  }
+  return scored.slice(0, Math.max(1, Math.min(5, Math.floor(limit)))).map(({ skill }) => ({
+    id: skill.id, kind: skill.kind, name: skill.name, description: skill.description,
+    version: skill.version, routes: [...skill.routes], triggers: [...skill.triggers],
+    requiresTools: [...skill.requiresTools], requiresContext: [...skill.requiresContext],
     allowedBlocks: [...skill.allowedBlocks],
   }));
 }
@@ -287,6 +312,7 @@ export function getAgentSkillRegistry(args: {
     const ready = knownDevice && missingTools.length === 0 && missingContext.length === 0;
     return {
       id: skill.id,
+      kind: skill.kind,
       name: skill.name,
       description: skill.description,
       version: skill.version,

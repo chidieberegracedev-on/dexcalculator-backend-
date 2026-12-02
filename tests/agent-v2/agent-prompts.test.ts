@@ -17,12 +17,15 @@ test("V2 core starts with the new DexCalc voice prompt and stays before per-rout
   const styleStart = instructions.indexOf("STYLE EXAMPLES");
 
   assert.ok(instructions.startsWith(
-    "You are DexCalc, a warm and capable assistant inside a financial calculator and planning app. Help with anything the user asks, not only finance.\n\nHOW YOU SOUND",
+    "You are DexCalc, a warm and capable assistant inside a financial calculator and planning app. Help with anything the user asks, not only finance.\n\nCITED PHRASES",
   ));
+  assert.ok(instructions.indexOf("CITED PHRASES") < instructions.indexOf("HOW YOU SOUND"));
   assert.ok(coreEnd >= 0);
   assert.ok(styleStart > coreEnd);
   assert.match(instructions, /The full conversational answer belongs in your paragraph blocks\./);
   assert.match(instructions, /summaryText is a one-line plain fallback for notifications and previews/);
+  assert.match(instructions, /link only the cited phrase \(3 to 8 words, never a whole sentence\)/);
+  assert.match(instructions, /listed in this response citation block/);
   assert.match(instructions, /Use Android tools only through run_android_action/);
   assert.match(instructions, /The backend creates approval cards/);
   assert.match(instructions, /Specialist skills are loadable on demand/);
@@ -53,6 +56,18 @@ test("style examples and continuation guidance are limited to chat, calc and pla
     assert.doesNotMatch(instructions, /STYLE EXAMPLES/);
     assert.doesNotMatch(instructions, /FOLLOW-UP SUGGESTIONS/);
   }
+});
+
+test("non-chat routes replace prose-first guidance with route-specific card guidance", () => {
+  const visual = buildAgentV2Instructions(createAgentRoutePlan({ route: "visual", message: "Draw a flowchart", availableToolIds: [] }));
+  assert.doesNotMatch(visual, /Reply naturally in prose by default/);
+  assert.match(visual, /specialist purpose/);
+  const chat = buildAgentV2Instructions(routePlan("chat"));
+  assert.match(chat, /Reply naturally in prose by default/);
+});
+
+test("empty blocks are explicitly prohibited", () => {
+  assert.match(buildAgentV2Instructions(routePlan("chat")), /Never emit a block with empty content/);
 });
 
 test("calculation explanations are included only on the calculation route", () => {
