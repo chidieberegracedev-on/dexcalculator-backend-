@@ -942,7 +942,18 @@ async function createValidatedAssistantResponse(args: {
   if (candidate) {
     const normalized = normalizeStructuredResponse(args.text);
     const result = validateAgentResponse(normalized, routeSchema);
-    if (result.valid) return normalizeAndroidRendererResponse(repairResponseBlocks(normalized, logRepairRemoval));
+    if (result.valid) {
+      // Preserve PR #17's duplicate-block repair, then apply PR #15's canonical
+      // link, empty-block and tool-result-aware repairs before Android adaptation.
+      const deduped = repairResponseBlocks(normalized, logRepairRemoval);
+      const canonical = pruneEmptyBlocks(sanitizeCitedMarkdownLinks(
+        repairCanonicalAgentResponse(deduped, args.toolResults ?? []),
+      ));
+      return normalizeAndroidRendererResponse(
+        validateAgentResponse(canonical, routeSchema).valid ? canonical : deduped,
+        { toolResults: args.toolResults ?? [] },
+      );
+    }
   }
 
   const rawCandidate = parseStructuredEnvelope(args.text);
@@ -970,7 +981,16 @@ async function createValidatedAssistantResponse(args: {
         const repairedText = extractText(repair);
         if (parseStructuredEnvelope(repairedText)) {
           const normalizedRepair = normalizeStructuredResponse(repairedText);
-          if (validateAgentResponse(normalizedRepair, routeSchema).valid) return normalizeAndroidRendererResponse(repairResponseBlocks(normalizedRepair, logRepairRemoval));
+          if (validateAgentResponse(normalizedRepair, routeSchema).valid) {
+            const deduped = repairResponseBlocks(normalizedRepair, logRepairRemoval);
+            const canonical = pruneEmptyBlocks(sanitizeCitedMarkdownLinks(
+              repairCanonicalAgentResponse(deduped, args.toolResults ?? []),
+            ));
+            return normalizeAndroidRendererResponse(
+              validateAgentResponse(canonical, routeSchema).valid ? canonical : deduped,
+              { toolResults: args.toolResults ?? [] },
+            );
+          }
         }
       }
     } catch {
@@ -1117,7 +1137,7 @@ export async function getThreadMessages(
         id: String(row.id), messageId: String(row.id), seq: Number(row.seq),
         clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
         runId: typeof row.run_id === "string" ? row.run_id : null,
-        role: row.role, status: typeof row.status === "string" ? row.status : "completed",
+        role: row.role,
         content: structured ? "" : (messageText === "{}" ? "" : messageText),
         attachments: Array.isArray(content.attachments) ? content.attachments : [],
         createdAt: Date.parse(String(row.created_at)) || Date.now(),
@@ -1233,7 +1253,7 @@ export async function getThreadHistoryPage(
       id: String(row.id), messageId: String(row.id), seq: Number(row.seq),
       clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
       runId: typeof row.run_id === "string" ? row.run_id : null,
-      role: row.role, status: typeof row.status === "string" ? row.status : "completed",
+      role: row.role,
       content: structured ? "" : (messageText === "{}" ? "" : messageText),
       attachments: Array.isArray(rowContent.attachments) ? rowContent.attachments : [],
       createdAt: Date.parse(String(row.created_at)) || Date.now(),
