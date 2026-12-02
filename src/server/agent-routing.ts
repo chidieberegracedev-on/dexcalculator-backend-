@@ -28,6 +28,8 @@ export interface AgentRoutePlan {
   reasoningEffort: "none" | "low" | "medium";
   maxOutputTokens: number;
   verbosity: "low" | "medium";
+  /** Backward-compatible note consumed by the current Agent runtime. */
+  skillAvailabilityNote?: string;
 }
 
 const UNIVERSAL_BLOCKS = ["partial_result", "error_card"] as const;
@@ -150,6 +152,8 @@ export function createAgentRoutePlan(args: {
   availableToolIds: readonly string[];
   availableContextIds?: readonly string[];
   confidence?: RouteConfidence;
+  /** Kept for API compatibility; route selection is already resolved before plan creation. */
+  hasAttachments?: boolean;
 }): AgentRoutePlan {
   const message = args.message ?? "";
   const available = new Set(args.availableToolIds.filter(
@@ -254,4 +258,17 @@ export function createRouteResponseSchema<T extends Record<string, any>>(baseSch
 
 export function getRouteSchemaSize(schema: unknown): number {
   return JSON.stringify(schema).length;
+}
+
+
+/** Keeps the runtime's bounded retry budget helper available after the routing patch. */
+export function getIncompleteRetryConfig(
+  outputBudget: number,
+  reasoningEffort: AgentRoutePlan["reasoningEffort"],
+): { maxOutputTokens: number; reasoningEffort: AgentRoutePlan["reasoningEffort"] } {
+  const safeBudget = Number.isFinite(outputBudget) ? Math.max(1024, Math.floor(outputBudget)) : 2500;
+  return {
+    maxOutputTokens: Math.min(16000, Math.max(safeBudget + 1024, safeBudget * 2)),
+    reasoningEffort: reasoningEffort === "medium" ? "low" : reasoningEffort,
+  };
 }
