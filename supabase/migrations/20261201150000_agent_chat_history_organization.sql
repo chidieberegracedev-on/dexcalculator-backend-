@@ -351,7 +351,9 @@ as $function$
   order by p.updated_at desc, p.name asc;
 $function$;
 
-create or replace function public.search_agent_threads(
+drop function if exists public.search_agent_threads(uuid, text, integer);
+
+create function public.search_agent_threads(
   p_user_id uuid,
   p_query text,
   p_limit integer default 50
