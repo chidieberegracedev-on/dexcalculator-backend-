@@ -34,6 +34,8 @@ test("profile names are normalized and bounded", () => {
 test("Google identity metadata supplies a profile name and HTTPS avatar", () => {
   const account = user();
   assert.equal(resolveDefaultDisplayName(account), "Ada Example");
+  assert.equal(resolveDefaultDisplayName(user({ user_metadata: { name: "Ada" } })), "Ada");
+  assert.equal(resolveDefaultDisplayName(user({ user_metadata: {} })), null);
   assert.equal(resolveSignInMethod(account), "google");
   assert.deepEqual(resolveAuthProviders(account), ["google"]);
   assert.equal(resolveGoogleAvatarUrl(account), "https://lh3.googleusercontent.com/avatar");

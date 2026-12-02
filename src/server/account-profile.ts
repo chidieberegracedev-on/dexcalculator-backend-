@@ -122,6 +122,22 @@ async function readProfile(db: SupabaseClient, user: User): Promise<ProfileRow> 
     error = refreshed.error;
   }
   if (error || !data) throw new Error("ACCOUNT_PROFILE_READ_FAILED");
+
+  // Onboarding may have created the row before Google metadata was available.
+  // Seed only an empty display name and never overwrite an existing user edit.
+  if (!data.display_name) {
+    const defaultName = resolveDefaultDisplayName(user);
+    if (defaultName) {
+      const { error: seedError } = await db.from("profiles").update({
+        display_name: defaultName,
+        updated_at: new Date().toISOString(),
+      }).eq("id", user.id).is("display_name", null);
+      if (seedError) throw new Error("ACCOUNT_PROFILE_DEFAULT_NAME_WRITE_FAILED");
+      const refreshed = await query();
+      if (refreshed.error || !refreshed.data) throw new Error("ACCOUNT_PROFILE_READ_FAILED");
+      data = refreshed.data;
+    }
+  }
   return data as ProfileRow;
 }
 
