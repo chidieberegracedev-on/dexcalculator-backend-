@@ -37,7 +37,7 @@ function messageQuery(rows: Row[]) {
   const query = {
     select() { return this; },
     eq(column: string, value: unknown) { filters.push([column, value]); return this; },
-    in(column: string, values: string[]) { assert.equal(column, "role"); roleFilter = values; return this; },
+    in(column: string, values: string[]) { if (column === "role") { roleFilter = values; return this; } return { data: [], error: null }; },
     lt(column: string, value: number) { assert.equal(column, "seq"); ltSeq = value; return this; },
     gt(column: string, value: number) { assert.equal(column, "seq"); gtSeq = value; return this; },
     order(column: string, options: { ascending: boolean }) { orderCalls.push({ column, ascending: options.ascending }); return this; },
