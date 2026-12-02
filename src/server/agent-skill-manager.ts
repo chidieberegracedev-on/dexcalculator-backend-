@@ -89,6 +89,23 @@ export interface AgentSkillAvailability {
 }
 
 
+const SKILL_SEARCH_SYNONYMS: Record<string, string[]> = {
+  "flowchart": ["visual-output"], "process": ["visual-output"], "workflow": ["visual-output"], "architecture": ["visual-output"],
+  "graph": ["visual-output"], "plot": ["visual-output"], "trend": ["visual-output"], "projection": ["visual-output"],
+  "loan": ["calculator-workflows"], "mortgage": ["calculator-workflows"], "interest": ["calculator-workflows"],
+  "convert": ["calculator-workflows"], "currency": ["calculator-workflows"], "percentage": ["calculator-workflows"], "tax": ["calculator-workflows"],
+  "reminder": ["plans-and-scheduling"], "appointment": ["plans-and-scheduling"], "due date": ["plans-and-scheduling"],
+  "goal": ["financial-planning"], "budget": ["financial-planning"], "savings plan": ["financial-planning"], "milestone": ["financial-planning"],
+  "pdf": ["artifact-builder"], "word": ["artifact-builder"], "docx": ["artifact-builder"], "excel": ["artifact-builder"],
+  "xlsx": ["artifact-builder"], "csv": ["artifact-builder"], "markdown": ["artifact-builder"], "slides": ["artifact-builder"], "website": ["artifact-builder"],
+  "email": ["native-content"], "draft": ["native-content"], "recipe": ["native-content"], "map": ["native-content"],
+  "scores": ["native-content"], "images": ["native-content"],
+};
+const PRIMARY_SKILL_BY_ROUTE: Partial<Record<string, string>> = {
+  ...ROUTE_PRIMARY_SKILL,
+  build: "artifact-builder",
+};
+
 const SEARCH_SYNONYMS: Record<string, string[]> = {
   flowchart: ["diagram", "visualize"], process: ["diagram"], workflow: ["diagram"], pipeline: ["diagram"],
   architecture: ["diagram"], mindmap: ["diagram"], graph: ["chart"], plot: ["chart"], trend: ["chart"],

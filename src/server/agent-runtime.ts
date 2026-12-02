@@ -1134,7 +1134,7 @@ export async function getThreadMessages(
             ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\n")
           : JSON.stringify(row.content ?? {});
       return {
-        id: String(row.id), messageId: String(row.id), seq: Number(row.seq),
+        id: String(row.id), messageId: String(row.id),
         clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
         runId: typeof row.run_id === "string" ? row.run_id : null,
         role: row.role,
@@ -1175,7 +1175,7 @@ export async function getThreadMessagesAfterSeq(
       : typeof content.summaryText === "string" ? content.summaryText
       : typeof content.message === "string" ? content.message : "";
     return {
-      id: String(row.id), messageId: String(row.id), seq: Number(row.seq),
+      id: String(row.id), messageId: String(row.id),
       clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
       runId: typeof row.run_id === "string" ? row.run_id : null,
       role: row.role, status: typeof row.status === "string" ? row.status : "completed",
