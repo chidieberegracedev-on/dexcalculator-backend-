@@ -49,15 +49,15 @@ test("router: ambiguous longer requests are marked for fast classification", () 
   assert.equal(result.confidence, "low");
 });
 
-test("tool subsets: each plan is the intersection of route tools and device tools", () => {
+test("tool subsets: loaded calculator skill intersects route permissions and device tools", () => {
   const plan = createAgentRoutePlan({
     route: "calc",
     message: "Calculate my monthly repayment",
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "plan.delete", "saved.delete", "invented.tool"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(plan.skillIds, ["calculator-workflows"]);
-  assert.deepEqual(plan.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
+  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(plan.toolIds, []);
   const skill = getAgentSkillPackage("calculator-workflows");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill);
@@ -85,58 +85,59 @@ test("tool subsets: saving is exposed only when the user explicitly asks to save
   assert.deepEqual(saveActive.toolIds, ["calc.list", "calc.get_schema", "calc.run", "calc.save"]);
 });
 
-test("skills: only activate a route skill when its required tools are present", () => {
-  const missing = createAgentRoutePlan({
-    route: "calc",
-    message: "Calculate compound interest",
-    availableToolIds: ["calc.run"],
-  });
-  const ready = createAgentRoutePlan({
-    route: "calc",
-    message: "Calculate compound interest",
-    availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
-    availableContextIds: ["availableCalculatorIds"],
-  });
-  assert.deepEqual(missing.skillIds, []);
-  assert.match(missing.skillAvailabilityNote ?? "", /calc.get_schema/);
-  assert.deepEqual(ready.skillIds, ["calculator-workflows"]);
-  assert.deepEqual(ready.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
-  assert.equal(getAgentSkillAvailability({
+test("skills: explicit load checks required tools and context before activation", () => {
+  const missing = getAgentSkillAvailability({
     skillId: "calculator-workflows",
     availableToolIds: ["calc.run"],
     availableContextIds: [],
-  }).ready, false);
-  assert.equal(getAgentSkillAvailability({
+  });
+  const ready = getAgentSkillAvailability({
     skillId: "calculator-workflows",
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
     availableContextIds: ["availableCalculatorIds"],
-  }).ready, true);
+  });
+  assert.equal(missing.ready, false);
+  assert.ok(missing.missingTools.includes("calc.get_schema"));
+  assert.ok(missing.missingContext.includes("availableCalculatorIds"));
+  assert.equal(ready.ready, true);
+  const plan = createAgentRoutePlan({
+    route: "calc",
+    message: "Calculate compound interest",
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
+    availableContextIds: ["availableCalculatorIds"],
+  });
+  assert.deepEqual(plan.skillIds, []);
+  const skill = getAgentSkillPackage("calculator-workflows");
+  assert.ok(skill);
+  const active = activateAgentSkillInRoutePlan(plan, skill);
+  assert.ok(active.skillIds.includes("calculator-workflows"));
+  assert.deepEqual(active.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
 });
 
-test("tool subsets: reminder creation is exposed for an explicit reminder request", () => {
+test("tool subsets: reminder creation is exposed only after explicit scheduling skill load", () => {
   const plan = createAgentRoutePlan({
     route: "schedule",
     message: "Remind me tomorrow at 9am",
     availableToolIds: ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"],
     availableContextIds: ["timezone"],
   });
-  assert.deepEqual(plan.skillIds, ["plans-and-scheduling"]);
-  assert.deepEqual(plan.toolIds, ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"]);
+  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(plan.toolIds, []);
   const skill = getAgentSkillPackage("plans-and-scheduling");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill);
   assert.deepEqual(active.toolIds, ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"]);
 });
 
-test("tool subsets: explanatory planning questions do not expose write tools", () => {
+test("tool subsets: explicit financial-planning load exposes read tools but not writes", () => {
   const plan = createAgentRoutePlan({
     route: "plan",
     message: "Explain how budgeting and financial planning work",
     availableToolIds: ["plan.list", "plan.get_detail", "plan.create", "plan.delete"],
     availableContextIds: ["defaultCurrency"],
   });
-  assert.deepEqual(plan.skillIds, ["financial-planning"]);
-  assert.deepEqual(plan.toolIds, ["plan.list", "plan.get_detail"]);
+  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(plan.toolIds, []);
   const skill = getAgentSkillPackage("financial-planning");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill);
@@ -175,18 +176,19 @@ test("tool subsets: chat, documents and builds do not expose Android tools", () 
   }
 });
 
-test("tool subsets: app-control never receives unrelated plan deletion tools", () => {
+test("tool subsets: explicit app-control load never receives unrelated plan deletion tools", () => {
   const plan = createAgentRoutePlan({
     route: "app",
     message: "Open calculator",
     availableToolIds: [...ANDROID_TOOL_IDS],
     availableContextIds: ["availableToolIds"],
   });
-  assert.deepEqual(plan.skillIds, ["app-control"]);
-  assert.ok(plan.toolIds.includes("app.open_calculator"));
+  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(plan.toolIds, []);
   const skill = getAgentSkillPackage("app-control");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill);
+  assert.ok(active.skillIds.includes("app-control"));
   assert.ok(active.toolIds.includes("app.open_calculator"));
   assert.ok(!active.toolIds.includes("plan.delete"));
   assert.ok(!active.toolIds.includes("saved.delete"));
