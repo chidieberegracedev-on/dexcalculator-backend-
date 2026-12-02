@@ -134,7 +134,7 @@ test("skill activation: route and required context control document analysis", (
   }).ready, true);
 });
 
-test("skill activation: planning and scheduling require their baseline tools and context", () => {
+test("skill activation: planning and scheduling load only after baseline tools and context are confirmed", () => {
   const plan = createAgentRoutePlan({
     route: "plan",
     message: "Create a financial plan",
@@ -147,27 +147,29 @@ test("skill activation: planning and scheduling require their baseline tools and
     availableToolIds: ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"],
     availableContextIds: ["timezone"],
   });
-  assert.deepEqual(plan.skillIds, ["financial-planning"]);
-  assert.deepEqual(schedule.skillIds, ["plans-and-scheduling"]);
+  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(schedule.skillIds, []);
   const planningSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "financial-planning");
   const schedulingSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "plans-and-scheduling");
   assert.ok(planningSkill && schedulingSkill);
   const activePlan = activateAgentSkillInRoutePlan(plan, planningSkill);
   const activeSchedule = activateAgentSkillInRoutePlan(schedule, schedulingSkill);
+  assert.ok(activePlan.skillIds.includes("financial-planning"));
+  assert.ok(activeSchedule.skillIds.includes("plans-and-scheduling"));
   assert.ok(activePlan.toolIds.includes("plan.create"));
   assert.ok(activeSchedule.toolIds.includes("calendar.create_reminder"));
 });
 
-test("skill response blocks: active skill allowlist is intersected with its route schema", () => {
+test("skill response blocks: explicit skill activation is intersected with its route schema", () => {
   const plan = createAgentRoutePlan({
     route: "calc",
     message: "Calculate compound interest",
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.ok(plan.skillIds.includes("calculator-workflows"));
-  assert.ok(plan.allowedBlockTypes.includes("interactive_calculator"));
-  assert.ok(plan.allowedBlockTypes.includes("calculation_card"));
+  assert.deepEqual(plan.skillIds, []);
+  assert.ok(!plan.allowedBlockTypes.includes("interactive_calculator"));
+  assert.ok(!plan.allowedBlockTypes.includes("calculation_card"));
   assert.ok(plan.allowedBlockTypes.includes("heading"));
   assert.ok(plan.allowedBlockTypes.includes("partial_result"));
   assert.ok(plan.allowedBlockTypes.includes("error_card"));
@@ -175,6 +177,7 @@ test("skill response blocks: active skill allowlist is intersected with its rout
   const calculatorSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "calculator-workflows");
   assert.ok(calculatorSkill);
   const active = activateAgentSkillInRoutePlan(plan, calculatorSkill!);
+  assert.ok(active.skillIds.includes("calculator-workflows"));
   assert.ok(active.allowedBlockTypes.includes("interactive_calculator"));
   assert.ok(active.allowedBlockTypes.includes("calculation_card"));
 });
