@@ -40,7 +40,7 @@ test("skill packages: eight versioned packages have unique IDs and bounded promp
   }
 });
 
-test("skill activation: calculator workflow requires registered calculator context and exact required tools", () => {
+test("skill activation: calculator workflow loads only after registered context and exact tools are confirmed", () => {
   const missingContext = createAgentRoutePlan({
     route: "calc",
     message: "Calculate compound interest",
@@ -48,7 +48,11 @@ test("skill activation: calculator workflow requires registered calculator conte
   });
   assert.deepEqual(missingContext.skillIds, []);
   assert.deepEqual(missingContext.toolIds, []);
-  assert.match(missingContext.skillAvailabilityNote ?? "", /availableCalculatorIds/);
+  assert.equal(getAgentSkillAvailability({
+    skillId: "calculator-workflows",
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
+    availableContextIds: [],
+  }).ready, false);
 
   const initial = createAgentRoutePlan({
     route: "calc",
@@ -56,29 +60,34 @@ test("skill activation: calculator workflow requires registered calculator conte
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(initial.skillIds, ["calculator-workflows"]);
-  assert.deepEqual(initial.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
+  assert.deepEqual(initial.skillIds, []);
+  assert.deepEqual(initial.toolIds, []);
+  assert.equal(getAgentSkillAvailability({
+    skillId: "calculator-workflows",
+    availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
+    availableContextIds: ["availableCalculatorIds"],
+  }).ready, true);
   const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "calculator-workflows");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(initial, skill!);
   assert.deepEqual(active.skillIds, ["calculator-workflows"]);
   assert.deepEqual(active.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
   assert.equal(active.skillVersions?.["calculator-workflows"], skill!.version);
-  assert.equal(active.skillActivationReasons?.["calculator-workflows"], "primary_route:calc");
 });
 
-test("skill allowlists: a selected route cannot expose tools outside its active skill", () => {
+test("skill allowlists: a route exposes tools only after its skill is explicitly activated", () => {
   const plan = createAgentRoutePlan({
     route: "app",
     message: "Open the tax calculator",
     availableToolIds: ["app.get_capabilities", "app.open_calculator", "plan.delete", "saved.delete"],
     availableContextIds: ["availableToolIds"],
   });
-  assert.deepEqual(plan.skillIds, ["app-control"]);
-  assert.ok(plan.toolIds.includes("app.open_calculator"));
+  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(plan.toolIds, []);
   const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "app-control");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill!);
+  assert.deepEqual(active.skillIds, ["app-control"]);
   assert.ok(active.toolIds.includes("app.open_calculator"));
   assert.ok(!active.toolIds.includes("plan.delete"));
   assert.ok(!active.toolIds.includes("saved.delete"));
@@ -105,7 +114,7 @@ test("skill allowlists: calculator save remains hidden until the user asks to sa
   assert.ok(explicitActive.toolIds.includes("calc.save"));
 });
 
-test("skill activation: route and required context control document analysis", () => {
+test("skill activation: document analysis requires attachment context before explicit loading", () => {
   const withoutAttachment = createAgentRoutePlan({
     route: "document",
     message: "Summarize this document",
@@ -118,20 +127,24 @@ test("skill activation: route and required context control document analysis", (
     availableContextIds: ["attachmentManifest"],
   });
   assert.deepEqual(withoutAttachment.skillIds, []);
-  assert.match(withoutAttachment.skillAvailabilityNote ?? "", /attachmentManifest/);
-  assert.deepEqual(withAttachment.skillIds, ["document-analysis"]);
+  assert.deepEqual(withAttachment.skillIds, []);
   const documentSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "document-analysis");
   assert.ok(documentSkill);
-  assert.equal(getAgentSkillAvailability({
+  const unavailable = getAgentSkillAvailability({
     skillId: documentSkill.id,
     availableToolIds: [],
     availableContextIds: withoutAttachment.availableContextIds ?? [],
-  }).ready, false);
-  assert.equal(getAgentSkillAvailability({
+  });
+  const available = getAgentSkillAvailability({
     skillId: documentSkill.id,
     availableToolIds: [],
     availableContextIds: withAttachment.availableContextIds ?? [],
-  }).ready, true);
+  });
+  assert.equal(unavailable.ready, false);
+  assert.ok(unavailable.missingContext.includes("attachmentManifest"));
+  assert.equal(available.ready, true);
+  const active = activateAgentSkillInRoutePlan(withAttachment, documentSkill);
+  assert.ok(active.skillIds.includes("document-analysis"));
 });
 
 test("skill activation: planning and scheduling load only after baseline tools and context are confirmed", () => {
