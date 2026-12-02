@@ -53,8 +53,8 @@ export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
 };
 
 const ROUTE_LIMITS: Record<AgentRoute, number> = {
-  chat: 2500, calc: 2500, plan: 3500, schedule: 1500,
-  document: 3000, visual: 2500, build: 12000, app: 800,
+  chat: 6000, calc: 4500, plan: 7000, schedule: 2500,
+  document: 8000, visual: 5000, build: 16000, app: 1500,
 };
 const ROUTE_TIER: Record<AgentRoute, AgentModelTier> = {
   chat: "fast", calc: "fast", plan: "main", schedule: "fast",
@@ -62,7 +62,7 @@ const ROUTE_TIER: Record<AgentRoute, AgentModelTier> = {
 };
 const ROUTE_EFFORT: Record<AgentRoute, AgentRoutePlan["reasoningEffort"]> = {
   chat: "low", calc: "low", plan: "medium", schedule: "low",
-  document: "medium", visual: "low", build: "medium", app: "none",
+  document: "low", visual: "low", build: "low", app: "none",
 };
 
 export function hasExplicitWriteIntent(message: string, toolId: AndroidToolId): boolean {
@@ -104,6 +104,8 @@ export function inferAgentRoute(args: {
   message?: string;
   hasAttachments?: boolean;
   hasToolResults?: boolean;
+  /** Route of the previous run in this thread, so "make it shorter" after a build stays a build. */
+  previousRoute?: string | null;
 }): { route: AgentRoute; confidence: RouteConfidence } {
   if (args.hasAttachments) return { route: "document", confidence: "high" };
   if (args.hasToolResults) return { route: "chat", confidence: "high" };
@@ -116,8 +118,12 @@ export function inferAgentRoute(args: {
   const conceptualQuestion = /\b(explain|describe|define|difference between|what is|what are|how does|how do|teach me about)\b/.test(text);
   const explicitPdfCreation = /\b(create|generate|make|produce|prepare|export|build|write)\b.{0,70}\b(pdf|pdf file|pdf guide|pdf report)\b/.test(text)
     || /\b(pdf|pdf file|pdf guide|pdf report)\b.{0,45}\b(create|generate|make|produce|prepare|export)\b/.test(text);
-  const buildAssetMention = /\b(website|landing page|web page|html|downloadable|download|file generation|bundle|zip file|build an app)\b/.test(text);
+  const buildAssetMention = /\b(website|webpage|web ?page|landing page|one[- ]?pager|html|downloadable|download|file generation|bundle|zip file|build an app|word (?:document|doc|file)|docx|excel|xlsx|spreadsheet file|csv file|markdown file|\.md file|powerpoint|pptx|slide deck)\b/.test(text);
   if ((buildAssetMention || explicitPdfCreation) && !conceptualQuestion) return { route: "build", confidence: "high" };
+  // A short follow-up that edits something we just built ("make it one page", "shorter", "try again").
+  const buildFollowUp = args.previousRoute === "build" && text.length <= 140
+    && /\b(make it|change|shorter|longer|one page|two pages|add|remove|redo|again|try again|fix|update|rewrite|improve|where is it)\b/.test(text);
+  if (buildFollowUp && !conceptualQuestion) return { route: "build", confidence: "high" };
   if (/\b(chart|diagram|graph|visuali[sz]e|plot|flowchart)\b/.test(text)) return { route: "visual", confidence: "high" };
   if (/\b(remind|reminder|schedule|calendar|event|appointment|due date)\b/.test(text)) return { route: "schedule", confidence: "high" };
   if (/\b(plan|financial plans?|financial goals?|savings goals?|milestones?|checklists?|action plan|budget plan|budgeting)\b|\bbudget\b/.test(text)) return { route: "plan", confidence: "high" };
