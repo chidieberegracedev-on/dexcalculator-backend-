@@ -20,19 +20,19 @@ const calculatorTools = [
   "calc.save",
 ];
 
-test("primary route skills auto-activate only when device prerequisites are ready", () => {
+test("specialist route plans start with base renderers and keep skills unloaded", () => {
   const calc = createAgentRoutePlan({
     route: "calc", message: "Calculate compound interest",
     availableToolIds: calculatorTools,
     availableContextIds: ["availableCalculatorIds", "defaultCurrency"],
   });
-  assert.ok(calc.skillIds.includes("calculator-workflows"));
-  assert.ok(calc.allowedBlockTypes.includes("calculation_card"));
-  assert.ok(calc.toolIds.includes("calc.run"));
+  assert.deepEqual(calc.skillIds, []);
+  assert.ok(!calc.allowedBlockTypes.includes("calculation_card"));
+  assert.deepEqual(calc.toolIds, []);
 
   const visual = createAgentRoutePlan({ route: "visual", message: "Draw a flowchart", availableToolIds: [] });
-  assert.ok(visual.skillIds.includes("visual-output"));
-  assert.ok(visual.allowedBlockTypes.includes("diagram"));
+  assert.deepEqual(visual.skillIds, []);
+  assert.ok(!visual.allowedBlockTypes.includes("diagram"));
 
   const missingCalcContext = createAgentRoutePlan({
     route: "calc", message: "Calculate interest",
@@ -40,30 +40,35 @@ test("primary route skills auto-activate only when device prerequisites are read
     availableContextIds: [],
   });
   assert.deepEqual(missingCalcContext.skillIds, []);
-  assert.match(missingCalcContext.skillAvailabilityNote ?? "", /availableCalculatorIds/);
 
   const chat = createAgentRoutePlan({ route: "chat", message: "hi", availableToolIds: [] });
   assert.deepEqual(chat.skillIds, []);
   assert.deepEqual(chat.allowedBlockTypes.filter((item) => ["draft","recipe","map","images","sports","election","connector","action_buttons"].includes(item)), []);
 
   const email = createAgentRoutePlan({ route: "chat", message: "Write an email to a client", availableToolIds: [] });
-  assert.ok(email.skillIds.includes("native-content"));
-  assert.ok(email.allowedBlockTypes.includes("draft"));
-  assert.ok(email.allowedBlockTypes.includes("action_buttons"));
+  assert.deepEqual(email.skillIds, []);
+  assert.ok(!email.allowedBlockTypes.includes("draft"));
+  assert.ok(!email.allowedBlockTypes.includes("action_buttons"));
 });
 
-test("auto-activated route prompt includes relevant specialist renderer instructions", () => {
+test("base route prompt omits specialist renderer instructions until a skill is explicitly loaded", () => {
   const plan = createAgentRoutePlan({
     route: "calc", message: "Calculate compound interest",
     availableToolIds: calculatorTools,
     availableContextIds: ["availableCalculatorIds"],
   });
-  const prompt = buildAgentV2Instructions(plan);
-  assert.match(prompt, /BASE RENDERING/);
-  assert.match(prompt, /Prefer its relevant card/);
-  assert.match(prompt, /INTERACTIVE CALCULATOR:/);
-  assert.match(prompt, /CALCULATION CARD:/);
-  assert.doesNotMatch(prompt, /The initial response schema permits only/);
+  const basePrompt = buildAgentV2Instructions(plan);
+  assert.match(basePrompt, /BASE RENDERING/);
+  assert.doesNotMatch(basePrompt, /INTERACTIVE CALCULATOR:/);
+  assert.doesNotMatch(basePrompt, /CALCULATION CARD:/);
+
+  const skill = getAgentSkillPackage("calculator-workflows");
+  assert.ok(skill);
+  const active = activateAgentSkillInRoutePlan(plan, skill);
+  const activePrompt = buildAgentV2Instructions(active);
+  assert.match(activePrompt, /INTERACTIVE CALCULATOR:/);
+  assert.match(activePrompt, /CALCULATION CARD:/);
+  assert.doesNotMatch(activePrompt, /The initial response schema permits only/);
 });
 
 test("skill search returns metadata only, never specialist instructions", () => {
@@ -118,7 +123,7 @@ test("specialist load fails closed when device prerequisites are missing", () =>
   assert.ok(availability.missingContext.includes("availableCalculatorIds"));
 });
 
-test("app-control auto-activates on its route while writes remain intent-gated", () => {
+test("app-control remains unloaded until explicit skill activation while writes remain intent-gated", () => {
   const plan = createAgentRoutePlan({
     route: "app",
     message: "Open the calculator",
@@ -128,16 +133,13 @@ test("app-control auto-activates on its route while writes remain intent-gated",
     ],
     availableContextIds: ["availableToolIds"],
   });
-  assert.ok(plan.skillIds.includes("app-control"));
-  assert.ok(plan.toolIds.includes("app.navigate"));
-  assert.ok(plan.toolIds.includes("app.open_calculator"));
-  assert.ok(plan.toolIds.includes("app.get_capabilities"));
-  assert.ok(plan.toolIds.includes("settings.get"));
-  assert.ok(!plan.toolIds.includes("settings.set_theme"));
+  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(plan.toolIds, []);
 
   const skill = getAgentSkillPackage("app-control");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill);
+  assert.ok(active.skillIds.includes("app-control"));
   assert.ok(active.toolIds.includes("app.navigate"));
   assert.ok(active.toolIds.includes("app.open_calculator"));
   assert.ok(active.toolIds.includes("app.get_capabilities"));
