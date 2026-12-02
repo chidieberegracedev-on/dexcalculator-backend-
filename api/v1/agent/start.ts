@@ -3,6 +3,7 @@ import { resolveIdempotentSubmissionThreadId } from "../../../src/server/agent-i
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
+import { loadPreferredNameContext } from "../../../src/server/account-profile.js";
 import { loadAgentMemoryContext, setThreadIncognito } from "../../../src/server/agent-memory.js";
 import {
   buildAgentAttachmentContext,
@@ -442,6 +443,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         }));
       }
     }
+    const preferredNameContext = agentV2Enabled
+      ? await loadPreferredNameContext(context.db, context.user.id)
+      : [];
     const memoryContext = agentV2Enabled
       ? await loadAgentMemoryContext(context.db, {
           userId: context.user.id,
@@ -460,6 +464,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         })
       : null;
     const conversationInput = [
+      ...preferredNameContext,
       ...(memoryContext?.input ?? []),
       ...(threadContext?.input ?? []),
       ...(attachmentContext?.input ?? []),
