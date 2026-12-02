@@ -198,6 +198,11 @@ export function buildAgentV2Instructions(plan: AgentRoutePlan, knowledgeSkills: 
     modules.push(STYLE_EXAMPLES_MODULE);
   }
   modules.push(buildBaseRenderingModule(plan));
+  if (plan.skillIds.length > 0) {
+    // Keep PR #17's base renderer guidance and add PR #15's specialist-card
+    // preference for both auto-activated and on-demand skills.
+    modules.push("A specialist skill is active for this route. Prefer its relevant card for the main result over a plain table or prose-only substitute. Keep context concise and never emit a block outside the schema.");
+  }
   if (["chat", "calc", "plan"].includes(plan.route)) {
     modules.push(FOLLOW_UP_CHIPS_MODULE);
   }
