@@ -46,10 +46,39 @@ export function isEmptyBlock(block: unknown): boolean {
 
 const TEXT_OPENERS = new Set(["paragraph", "heading", "partial_result", "error_card"]);
 
-export function repairResponseBlocks<T extends JsonRecord>(response: T): T {
+function duplicateKey(block: unknown): string {
+  if (!isRecord(block)) return "";
+  const { id: _id, fallbackText: _fallback, ...rest } = block;
+  return JSON.stringify(rest);
+}
+
+/**
+ * Drops empty blocks and exact duplicates (the model sometimes emits the same card twice),
+ * and makes the reply open with text. `onRemoved` receives the block types that were dropped.
+ */
+export function repairResponseBlocks<T extends JsonRecord>(
+  response: T,
+  onRemoved?: (types: string[]) => void,
+): T {
   if (!Array.isArray(response.blocks)) return response;
   const summary = hasText(response.summaryText) ? String(response.summaryText).trim() : "";
-  let blocks = (response.blocks as unknown[]).filter((block) => !isEmptyBlock(block));
+  const removed: string[] = [];
+  const seenContent = new Set<string>();
+  let blocks = (response.blocks as unknown[]).filter((block) => {
+    const type = isRecord(block) ? String(block.type ?? "unknown") : "unknown";
+    if (isEmptyBlock(block)) {
+      removed.push(`${type}:empty`);
+      return false;
+    }
+    const key = duplicateKey(block);
+    if (key && seenContent.has(key)) {
+      removed.push(`${type}:duplicate`);
+      return false;
+    }
+    if (key) seenContent.add(key);
+    return true;
+  });
+  if (removed.length && onRemoved) onRemoved(removed);
 
   const leadParagraph = (text: string): JsonRecord => ({
     id: "paragraph_lead", type: "paragraph", text, tone: "normal", title: null, fallbackText: null,
