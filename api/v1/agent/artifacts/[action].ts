@@ -1,8 +1,12 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import {
   handleArtifactPreview,
+  handleArtifactLibraryList,
+  handleArtifactLibraryRename,
+  handleArtifactLibraryDelete,
   handleArtifactResolve,
   handleArtifactResolveFile,
+  handleArtifactTypedPreview,
 } from "../../../../src/server/agent-artifact-routes.js";
 import { sendError } from "../../../../src/server/agent-runtime.js";
 
@@ -20,6 +24,15 @@ export default async function handler(
   res: VercelResponse,
 ): Promise<void> {
   switch (routeAction(req.query.action)) {
+    case "list":
+      await handleArtifactLibraryList(req, res);
+      return;
+    case "rename":
+      await handleArtifactLibraryRename(req, res);
+      return;
+    case "delete":
+      await handleArtifactLibraryDelete(req, res);
+      return;
     case "preview":
       await handleArtifactPreview(req, res);
       return;
@@ -28,6 +41,9 @@ export default async function handler(
       return;
     case "resolve-file":
       await handleArtifactResolveFile(req, res);
+      return;
+    case "typed-preview":
+      await handleArtifactTypedPreview(req, res);
       return;
     default:
       sendError(res, 404, "ARTIFACT_ROUTE_NOT_FOUND", "The requested artifact endpoint does not exist.");

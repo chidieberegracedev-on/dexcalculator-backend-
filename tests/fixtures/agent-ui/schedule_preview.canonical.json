@@ -1,0 +1,57 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_schedule_preview",
+      "type": "schedule_preview",
+      "title": "Reminder",
+      "schedule": {
+        "scheduleId": "schedule_12",
+        "title": "Monthly savings",
+        "scheduleType": "reminder",
+        "formattedDateTime": "2026-12-01 09:00",
+        "timezone": "Africa/Lagos",
+        "allDay": false,
+        "recurrenceSummary": "Monthly",
+        "reminderOffsetMinutes": 15,
+        "amountFormatted": null,
+        "category": "Savings",
+        "status": "scheduled"
+      },
+      "actions": [
+        {
+          "id": "schedule_action",
+          "label": "Open schedule",
+          "kind": "open_schedule",
+          "targetId": "schedule_12",
+          "prompt": null,
+          "isPrimary": true,
+          "copyText": null
+        }
+      ],
+      "fallbackText": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

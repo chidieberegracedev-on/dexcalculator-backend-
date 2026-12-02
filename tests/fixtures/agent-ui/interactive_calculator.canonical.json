@@ -1,0 +1,111 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_interactive_calculator",
+      "type": "interactive_calculator",
+      "title": "Compound interest",
+      "fallbackText": null,
+      "calculator": {
+        "calculatorId": "compound",
+        "calculatorTitle": "Compound Interest",
+        "description": "Explore growth.",
+        "currencyCode": "NGN",
+        "inputs": [
+          {
+            "id": "principal",
+            "label": "Principal",
+            "control": "slider",
+            "value": 1000,
+            "min": 100,
+            "max": 10000,
+            "step": 100,
+            "unit": null,
+            "valuePrefix": "₦",
+            "valueSuffix": null,
+            "precision": 0
+          },
+          {
+            "id": "years",
+            "label": "Years",
+            "control": "number",
+            "value": 10,
+            "min": 1,
+            "max": 100,
+            "step": 1,
+            "unit": "years",
+            "valuePrefix": null,
+            "valueSuffix": null,
+            "precision": 0
+          },
+          {
+            "id": "annualRatePercent",
+            "label": "Annual rate",
+            "control": "slider",
+            "value": 8,
+            "min": 0,
+            "max": 30,
+            "step": 0.5,
+            "unit": null,
+            "valuePrefix": null,
+            "valueSuffix": "%",
+            "precision": 1
+          },
+          {
+            "id": "monthlyContribution",
+            "label": "Monthly contribution",
+            "control": "number",
+            "value": 50,
+            "min": 0,
+            "max": 10000,
+            "step": 10,
+            "unit": null,
+            "valuePrefix": "₦",
+            "valueSuffix": null,
+            "precision": 0
+          }
+        ],
+        "result": {
+          "id": "future_value",
+          "label": "Future value",
+          "unit": null,
+          "valuePrefix": "₦",
+          "valueSuffix": null,
+          "precision": 0
+        },
+        "fixedInputs": [
+          {
+            "key": "compoundingFrequency",
+            "value": "12"
+          },
+          {
+            "key": "currencySymbol",
+            "value": "₦"
+          }
+        ]
+      }
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { resolveIdempotentSubmissionThreadId } from "../../../src/server/agent-idempotency.js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
@@ -11,10 +12,11 @@ import {
 } from "../../../src/server/agent-attachment-index.js";
 import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
 import { inferAgentRoute } from "../../../src/server/agent-routing.js";
-import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments } from "../../../src/server/agent-attachments.js";
+import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments, shouldSendOriginalAgentAttachmentToModel } from "../../../src/server/agent-attachments.js";
 import { linkLibraryUploadsToThread, resolveAttachmentReferences } from "../../../src/server/agent-uploads.js";
 import {
   failRunSafely,
+  failStaleAgentRunsForThread,
   getBody,
   getRunEvents,
   getThreadMessages,
@@ -74,9 +76,12 @@ async function respondWithExistingRun(
   const response = isRecord(run.response) ? run.response : null;
   const messageDb = context.db as any;
   const { data: assistantMessage } = await messageDb.from("agent_messages")
-    .select("id").eq("run_id", runId).eq("user_id", context.user.id)
+    .select("id,seq,status").eq("run_id", runId).eq("user_id", context.user.id)
     .eq("role", "assistant").eq("is_hidden", false)
-    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    .order("seq", { ascending: true }).limit(1).maybeSingle();
+  const { data: userMessage } = await messageDb.from("agent_messages")
+    .select("id,seq,client_message_id").eq("run_id", runId).eq("user_id", context.user.id)
+    .eq("role", "user").order("seq", { ascending: true }).limit(1).maybeSingle();
   res.setHeader("Cache-Control", "private, no-store");
   res.status(200).json({
     ok: true,
@@ -95,6 +100,12 @@ async function respondWithExistingRun(
     messages: await getThreadMessages(context.db, String(run.thread_id), context.user.id, runId),
     structuredResponse: response,
     messageId: typeof assistantMessage?.id === "string" ? assistantMessage.id : null,
+    assistantMessageId: typeof assistantMessage?.id === "string" ? assistantMessage.id : null,
+    assistantSeq: typeof assistantMessage?.seq === "number" ? assistantMessage.seq : null,
+    assistantMessageStatus: typeof assistantMessage?.status === "string" ? assistantMessage.status : null,
+    userMessageId: typeof userMessage?.id === "string" ? userMessage.id : null,
+    userSeq: typeof userMessage?.seq === "number" ? userMessage.seq : null,
+    clientMessageId: typeof userMessage?.client_message_id === "string" ? userMessage.client_message_id : null,
     assistant: response,
     toolRequests: pendingCalls.map((call) => toToolRequest(call)),
     approval,
@@ -199,7 +210,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       .select("content").eq("run_id", previousAssistant.run_id)
       .eq("thread_id", previousAssistant.thread_id).eq("user_id", context.user.id)
       .eq("role", "user").eq("is_hidden", false)
-      .order("created_at", { ascending: true }).limit(1).maybeSingle();
+      .order("seq", { ascending: true }).limit(1).maybeSingle();
     if (originalError || !originalUser || !isRecord(originalUser.content)) {
       sendError(res, 409, "REGENERATE_SOURCE_UNAVAILABLE", "The original question is no longer available to retry.");
       return;
@@ -262,12 +273,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     sendError(res, 400, "INVALID_CLIENT_MESSAGE_ID", "clientMessageId must be a UUID generated once for this user submission.");
     return;
   }
+  if (regenerationParentMessageId === null && !clientMessageId) {
+    sendError(res, 400, "CLIENT_MESSAGE_ID_REQUIRED", "Send a UUID clientMessageId with each new user message and reuse it only for retries.");
+    return;
+  }
 
   let runId: string | null = null;
   try {
     // Atomic beginRun validates that an idempotency key is bound to this exact
     // thread, message and attachment set before replaying an existing run.
-    const threadIdInput = threadIdInputOverride ?? body.conversationId ?? body.threadId ?? null;
+    const requestedThreadValue = threadIdInputOverride ?? body.conversationId ?? body.threadId ?? null;
+    const requestedThreadId = typeof requestedThreadValue === "string" ? requestedThreadValue : null;
+
+    // Resolve an idempotent retry to its original thread BEFORE ensureThread.
+    // Otherwise a retry with a lost/omitted threadId can create a second thread
+    // and then fail because the same clientMessageId is bound to the first one.
+    let existingSubmissionThreadId: string | null = null;
+    if (clientMessageId && regenerationParentMessageId === null) {
+      const { data: priorSubmission, error: priorSubmissionError } = await (context.db as any)
+        .from("agent_messages")
+        .select("thread_id")
+        .eq("user_id", context.user.id)
+        .eq("role", "user")
+        .eq("client_message_id", clientMessageId)
+        .maybeSingle();
+      if (priorSubmissionError) throw new Error("IDEMPOTENCY_LOOKUP_FAILED");
+      existingSubmissionThreadId = typeof priorSubmission?.thread_id === "string"
+        ? priorSubmission.thread_id
+        : null;
+    }
+
+    let threadIdInput: string | null;
+    try {
+      threadIdInput = resolveIdempotentSubmissionThreadId(
+        existingSubmissionThreadId,
+        requestedThreadId,
+      );
+    } catch {
+      sendError(res, 409, "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST",
+        "This clientMessageId is already tied to another conversation. Generate a new UUID for a new message.");
+      return;
+    }
+
     const thread = await ensureThread(context.db, context.user.id, threadIdInput, message);
     if (!thread) {
       sendError(res, 404, "THREAD_NOT_FOUND", "The requested conversation was not found.");
@@ -315,6 +362,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       attachmentIds,
     });
 
+    // Recover abandoned runs on the next new request for this thread.
+    // A clientMessageId replay must not fail its own still-running submission.
+    if (!existingSubmissionThreadId) {
+      await failStaleAgentRunsForThread(context.db, context.user.id, thread.id);
+    }
+
     const begun = await beginRun({
       db: context.db,
       userId: context.user.id,
@@ -355,6 +408,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         toolRequests: [],
         approval: null,
       });
+      envelope.userMessageId = begun.userMessageId;
+      envelope.userSeq = begun.userSeq;
+      envelope.assistantMessageId = begun.assistantMessageId;
+      envelope.assistantSeq = begun.assistantSeq;
+      envelope.assistantMessageStatus = "running";
+      envelope.messageId = begun.assistantMessageId;
+      envelope.clientMessageId = clientMessageId;
       envelope.thread = { id: thread.id, title: thread.title };
       envelope.threadTitle = thread.title;
       envelope.activeSkills = getActiveSkillsFromState(await getInteractionState(context.db, begun.runId));
@@ -407,7 +467,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     // Once extraction is ready, pass only retrieved chunks and a manifest.
     // Until then, preserve the existing native-file route as a safe fallback.
     const nativeAttachments = agentV2Enabled
-      ? threadFiles.filter((item) => item.extractionStatus !== "ready")
+      ? threadFiles.filter((item) => shouldSendOriginalAgentAttachmentToModel(item))
       : attachments;
 
     const interaction = await createOpenAIResponse({
@@ -457,6 +517,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     res.setHeader("Cache-Control", "private, no-store");
     const envelope = successEnvelope(thread.id, runId, result);
+    envelope.userMessageId = begun.userMessageId;
+    envelope.userSeq = begun.userSeq;
+    envelope.assistantMessageId = begun.assistantMessageId;
+    envelope.assistantSeq = begun.assistantSeq;
+    envelope.clientMessageId = clientMessageId;
     envelope.thread = { id: thread.id, title: thread.title };
     envelope.threadTitle = thread.title;
     const routeState = await getInteractionState(context.db, runId);
@@ -467,25 +532,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     envelope.messages = await getThreadMessages(context.db, thread.id, context.user.id, runId);
     const messageDb = context.db as any;
     const { data: assistantMessage } = await messageDb.from("agent_messages")
-      .select("id").eq("run_id", runId).eq("user_id", context.user.id)
+      .select("id,seq,status").eq("run_id", runId).eq("user_id", context.user.id)
       .eq("role", "assistant").eq("is_hidden", false)
-      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      .order("seq", { ascending: true }).limit(1).maybeSingle();
     envelope.messageId = typeof assistantMessage?.id === "string" ? assistantMessage.id : null;
+    envelope.assistantMessageId = typeof assistantMessage?.id === "string" ? assistantMessage.id : begun.assistantMessageId;
+    envelope.assistantSeq = typeof assistantMessage?.seq === "number" ? assistantMessage.seq : begun.assistantSeq;
+    envelope.assistantMessageStatus = typeof assistantMessage?.status === "string" ? assistantMessage.status : "running";
+    envelope.userMessageId = begun.userMessageId;
+    envelope.userSeq = begun.userSeq;
+    envelope.clientMessageId = clientMessageId;
     res.status(200).json(envelope);
   } catch (error) {
     if (runId) await failRunSafely(context.db, runId, context.user.id, error);
     const code = error instanceof Error ? error.message : "AGENT_START_FAILED";
-    const idempotencyConflict = code === "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST";
-    const attachmentConflict = code === "ATTACHMENT_NOT_READY_OR_NOT_OWNED"
-      || code === "ATTACHMENT_NOT_FOUND"
-      || code === "UPLOAD_NOT_FOUND_OR_NOT_OWNED";
-    const status = idempotencyConflict || attachmentConflict
+    const idempotencyConflict = code.includes("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST");
+    const runInProgress = code.includes("RUN_IN_PROGRESS");
+    const attachmentConflict = code.includes("ATTACHMENT_NOT_READY_OR_NOT_OWNED")
+      || code.includes("ATTACHMENT_NOT_FOUND")
+      || code.includes("UPLOAD_NOT_FOUND_OR_NOT_OWNED");
+    const status = idempotencyConflict || runInProgress || attachmentConflict
       ? 409
-      : code === "TOO_MANY_ATTACHMENTS" || code === "UPLOAD_TYPE_NOT_ALLOWED" || code === "UPLOAD_SIZE_INVALID"
+      : code.includes("TOO_MANY_ATTACHMENTS") || code.includes("UPLOAD_TYPE_NOT_ALLOWED") || code.includes("UPLOAD_SIZE_INVALID")
         ? 400
         : 502;
-    sendError(res, status, code, idempotencyConflict
+    sendError(res, status,
+      idempotencyConflict ? "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"
+        : runInProgress ? "RUN_IN_PROGRESS" : code,
+      idempotencyConflict
       ? "This clientMessageId was already used for a different submission. Generate a new UUID for every new message, and reuse an ID only when retrying that same submission."
+      : runInProgress
+        ? "This conversation already has an active run. Wait for it to finish before sending another message."
       : attachmentConflict
         ? "One or more attachments are not available to this account or conversation."
         : status === 400

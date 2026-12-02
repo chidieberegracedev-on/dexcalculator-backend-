@@ -1,0 +1,45 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_metrics",
+      "type": "metrics",
+      "title": "Summary",
+      "metrics": [
+        {
+          "id": "metric_1",
+          "label": "Revenue",
+          "value": "₦1,000",
+          "unit": null,
+          "comparison": null,
+          "trend": "up",
+          "description": null,
+          "positive": true
+        }
+      ],
+      "fallbackText": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

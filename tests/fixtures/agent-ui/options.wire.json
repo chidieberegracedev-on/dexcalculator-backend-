@@ -1,0 +1,54 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_options",
+      "type": "options",
+      "title": "Choose",
+      "fallbackText": null,
+      "options": {
+        "question": "Select one option.",
+        "select": "single",
+        "choices": [
+          {
+            "id": "option_1",
+            "text": "Option A",
+            "detail": null,
+            "selected": false,
+            "prompt": null
+          },
+          {
+            "id": "option_2",
+            "text": "Option B",
+            "detail": null,
+            "selected": false,
+            "prompt": null
+          }
+        ],
+        "submitLabel": "Continue"
+      }
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

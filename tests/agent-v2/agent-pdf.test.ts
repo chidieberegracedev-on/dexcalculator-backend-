@@ -70,7 +70,7 @@ test("PDF renderer rejects empty and absurdly long documents", () => {
   assert.throws(() => renderMarkdownToPdf(huge, { title: "x", maxPages: 5 }), /PDF_CONTENT_TOO_LONG/);
 });
 
-test("PDF build creates a base64 PDF download artifact rather than a Markdown download", () => {
+test("PDF build returns UTF-8 Markdown source for backend conversion, not model-generated binary", () => {
   const plan = validateAgentBuildPlan({
     outputType: "pdf",
     title: "Saving for Your Dream Home",

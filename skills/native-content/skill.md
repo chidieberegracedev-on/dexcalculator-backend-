@@ -8,7 +8,7 @@ triggers: [draft, email, e-mail, write a message, message to, social post, capti
 requires_tools: []
 requires_context: []
 allowed_tools: []
-allowed_blocks: [draft, recipe, map, images, sports, election, connector, action_buttons]
+allowed_blocks: [paragraph, draft, recipe, map, images, sports, election, connector, action_buttons, document_reference]
 prompt_modules: []
 token_budget: 1200
 ---

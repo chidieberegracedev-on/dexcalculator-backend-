@@ -1,0 +1,55 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_bundle",
+      "type": "bundle",
+      "title": "Starter bundle",
+      "fallbackText": null,
+      "name": "Starter bundle",
+      "entry": "index.html",
+      "files": [
+        {
+          "path": "index.html",
+          "mime": "text/html",
+          "size": "11 B",
+          "content": "<h1>Hi</h1>"
+        },
+        {
+          "path": "styles.css",
+          "mime": "text/css",
+          "size": "6 B",
+          "content": "body{}"
+        }
+      ],
+      "artifactId": "artifact_bundle_001",
+      "previewUrl": "https://example.com/preview",
+      "downloadUrl": "https://example.com/bundle.zip",
+      "fileCount": 2,
+      "byteSize": 18,
+      "downloadExpiresInSeconds": 3600
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

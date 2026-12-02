@@ -1,6 +1,6 @@
 // Generated from skills/{skill-id}/skill.md by scripts/generate-agent-skills.mjs. Do not edit by hand.
 export interface AgentSkillPackage {
-  id: string; name: string; version: string; description: string;
+  id: string; kind: "capability" | "knowledge"; name: string; version: string; description: string;
   routes: string[]; triggers: string[]; requiresTools: string[]; requiresContext: string[];
   allowedTools: string[]; allowedBlocks: string[]; promptModules: string[];
   tokenBudget: number; instructions: string;
@@ -84,6 +84,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "calculator-workflows",
+    "kind": "capability",
     "name": "Calculator Workflows",
     "version": "0.4.0",
     "description": "Select and run registered DexCalc calculators, explain verified results, and prepare explicitly requested saves.",
@@ -170,9 +171,10 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "financial-planning",
+    "kind": "capability",
     "name": "Financial Planning",
-    "version": "0.3.0",
-    "description": "Build practical financial plans from user-stated goals, constraints, calculations and app data.",
+    "version": "0.4.0",
+    "description": "Build and manage measurable financial plans from user-stated goals, constraints and verified app data.",
     "routes": [
       "plan"
     ],
@@ -181,7 +183,9 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
       "savings goal",
       "milestone",
       "action plan",
-      "budget plan"
+      "budget plan",
+      "savings plan",
+      "goal"
     ],
     "requiresTools": [
       "plan.list",
@@ -217,8 +221,8 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
       "metrics"
     ],
     "promptModules": [],
-    "tokenBudget": 700,
-    "instructions": "Start with the user's stated goal, time horizon and constraints. Inspect existing plans before proposing a new one. Use only actual balances, figures and calculations returned by the user or device; never invent income, savings or commitments. Use the device's default currency consistently. Create, rename, update, archive or delete a plan only when the user clearly requests that change. Break recommendations into measurable milestones and practical next steps."
+    "tokenBudget": 1600,
+    "instructions": "## 1. When to use each block\n\n| User intent | Block |\n|---|---|\n| Explain options, constraints or a recommendation | paragraph |\n| Show an existing or newly confirmed saved plan | plan_preview |\n| Give the user an actionable, trackable task set | checklist |\n| Highlight several plan targets or progress values | metrics |\n\n## 2. When not to use it\n\nDo not emit plan_preview for a plan that has not been returned by Android. Do not fabricate plan IDs, balances, progress or deadlines. Do not create or edit a plan just because the user asks for an explanation. Do not use a checklist card for a simple explanatory list.\n\n## 3. Field-by-field rules\n\n- Start with the user's stated goal, timeframe, income/constraints and currency. Use actual device data only when returned by tools.\n- Inspect existing plans using plan.list/get_detail before creating another.\n- `planId`, `checklistId` and other IDs must be exact IDs returned by Android. Never invent them.\n- `progressPercent` is on a 0–100 scale, not 0–1. `completedCount` cannot exceed `totalCount`.\n- `targetAmountFormatted` and `deadlineFormatted` must match the actual plan and app locale/currency. Null if unknown.\n- A checklist item has text, optional detail, checked and canToggle fields; only allow toggles for real item IDs.\n- Metrics use human-readable values, exact units and a trend derived from comparable data. Do not infer a positive trend merely because a value is larger.\n- Writes require explicit user instructions and successful Android tool results.\n\n## 4. Canonical shape examples\n\nThese are shape examples only. Never reuse the sample plan names, IDs, target values or metrics.\n\n<!-- canonical-example:paragraph -->\n```json\n{\n  \"id\": \"shape-paragraph\",\n  \"type\": \"paragraph\",\n  \"text\": \"A concise example explanation.\",\n  \"tone\": \"normal\",\n  \"title\": \"paragraph example\",\n  \"fallbackText\": \"Shape-only example; replace with verified content.\"\n}\n```\n\n<!-- canonical-example:plan_preview -->\n```json\n{\n  \"id\": \"shape-plan_preview\",\n  \"type\": \"plan_preview\",\n  \"title\": \"plan preview example\",\n  \"plan\": {\n    \"planId\": \"00000000-0000-4000-8000-000000000001\",\n    \"title\": \"Example savings plan\",\n    \"planType\": \"SAVINGS\",\n    \"description\": \"Shape-only example.\",\n    \"targetAmountFormatted\": \"₦10,000\",\n    \"deadlineFormatted\": \"Example date\",\n    \"progressPercent\": 0,\n    \"completedCount\": 0,\n    \"totalCount\": 1,\n    \"status\": \"active\",\n    \"highlights\": [\n      \"Illustrative milestone\"\n    ]\n  },\n  \"actions\": [],\n  \"fallbackText\": \"Shape-only example; replace with verified content.\"\n}\n```\n\n<!-- canonical-example:checklist -->\n```json\n{\n  \"id\": \"shape-checklist\",\n  \"type\": \"checklist\",\n  \"title\": \"checklist example\",\n  \"checklist\": {\n    \"checklistId\": \"00000000-0000-4000-8000-000000000003\",\n    \"planId\": null,\n    \"title\": \"Example checklist\",\n    \"completedCount\": 0,\n    \"totalCount\": 1,\n    \"items\": [\n      {\n        \"id\": \"check-example\",\n        \"text\": \"Example task\",\n        \"detail\": null,\n        \"checked\": false,\n        \"canToggle\": false\n      }\n    ]\n  },\n  \"fallbackText\": \"Shape-only example; replace with verified content.\"\n}\n```\n\n<!-- canonical-example:metrics -->\n```json\n{\n  \"id\": \"shape-metrics\",\n  \"type\": \"metrics\",\n  \"title\": \"metrics example\",\n  \"metrics\": [\n    {\n      \"id\": \"metric-example\",\n      \"label\": \"Example metric\",\n      \"value\": \"12\",\n      \"unit\": \"units\",\n      \"comparison\": null,\n      \"trend\": \"unknown\",\n      \"description\": null,\n      \"positive\": false\n    }\n  ],\n  \"fallbackText\": \"Shape-only example; replace with verified content.\"\n}\n```\n\n## 5. Failure behaviour\n\nIf the user's target, date or currency is materially unclear, ask one question. If current plan data is unavailable, explain that and provide a clearly labeled planning outline in prose rather than fabricating a saved plan."
   },
   {
     "id": "native-content",
@@ -274,9 +278,10 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "plans-and-scheduling",
+    "kind": "capability",
     "name": "Plans and Scheduling",
-    "version": "0.3.0",
-    "description": "Inspect and manage reminders, tasks, events and financial dates using the device calendar tools.",
+    "version": "0.4.0",
+    "description": "Inspect and manage reminders, tasks, events and financial dates using the device calendar.",
     "routes": [
       "schedule"
     ],
@@ -317,6 +322,7 @@ export const AGENT_SKILL_PACKAGES: AgentSkillPackage[] = [
   },
   {
     "id": "visual-output",
+    "kind": "capability",
     "name": "Visual Output",
     "version": "0.3.0",
     "description": "Choose accurate charts, diagrams and tables to explain supplied data and relationships.",

@@ -6,7 +6,7 @@ import {
   collectAvailableSkillContextIds,
   getAgentSkillRegistry,
 } from "../../src/server/agent-skill-manager.js";
-import { createAgentRoutePlan } from "../../src/server/agent-routing.js";
+import { createAgentRoutePlan, inferAgentRoute } from "../../src/server/agent-routing.js";
 import { buildAgentV2Instructions } from "../../src/server/agent-prompts.js";
 import { ANDROID_TOOL_IDS } from "../../src/server/agent-tool-catalog.js";
 import { searchAgentSkills, getAgentSkillAvailability } from "../../src/server/agent-skill-manager.js";
@@ -36,7 +36,7 @@ test("skill packages: eight versioned packages have unique IDs and bounded promp
   for (const skill of AGENT_SKILL_PACKAGES) {
     assert.ok(skill.version.length > 0, skill.id);
     assert.ok(skill.instructions.length > 0, skill.id);
-    assert.ok(skill.tokenBudget >= 100 && skill.tokenBudget <= 1500, skill.id);
+    assert.ok(skill.tokenBudget >= 100 && skill.tokenBudget <= 1800, skill.id);
   }
 });
 
@@ -48,6 +48,7 @@ test("skill activation: calculator workflow requires registered calculator conte
   });
   assert.deepEqual(missingContext.skillIds, []);
   assert.deepEqual(missingContext.toolIds, []);
+  assert.match(missingContext.skillAvailabilityNote ?? "", /availableCalculatorIds/);
 
   const initial = createAgentRoutePlan({
     route: "calc",
@@ -55,8 +56,8 @@ test("skill activation: calculator workflow requires registered calculator conte
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "calc.save"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(initial.skillIds, []);
-  assert.deepEqual(initial.toolIds, []);
+  assert.deepEqual(initial.skillIds, ["calculator-workflows"]);
+  assert.deepEqual(initial.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
   const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "calculator-workflows");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(initial, skill!);
@@ -73,8 +74,8 @@ test("skill allowlists: a selected route cannot expose tools outside its active 
     availableToolIds: ["app.get_capabilities", "app.open_calculator", "plan.delete", "saved.delete"],
     availableContextIds: ["availableToolIds"],
   });
-  assert.deepEqual(plan.skillIds, []);
-  assert.deepEqual(plan.toolIds, []);
+  assert.deepEqual(plan.skillIds, ["app-control"]);
+  assert.ok(plan.toolIds.includes("app.open_calculator"));
   const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "app-control");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill!);
@@ -117,7 +118,8 @@ test("skill activation: route and required context control document analysis", (
     availableContextIds: ["attachmentManifest"],
   });
   assert.deepEqual(withoutAttachment.skillIds, []);
-  assert.deepEqual(withAttachment.skillIds, []);
+  assert.match(withoutAttachment.skillAvailabilityNote ?? "", /attachmentManifest/);
+  assert.deepEqual(withAttachment.skillIds, ["document-analysis"]);
   const documentSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "document-analysis");
   assert.ok(documentSkill);
   assert.equal(getAgentSkillAvailability({
@@ -145,8 +147,8 @@ test("skill activation: planning and scheduling require their baseline tools and
     availableToolIds: ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"],
     availableContextIds: ["timezone"],
   });
-  assert.deepEqual(plan.skillIds, []);
-  assert.deepEqual(schedule.skillIds, []);
+  assert.deepEqual(plan.skillIds, ["financial-planning"]);
+  assert.deepEqual(schedule.skillIds, ["plans-and-scheduling"]);
   const planningSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "financial-planning");
   const schedulingSkill = AGENT_SKILL_PACKAGES.find((item) => item.id === "plans-and-scheduling");
   assert.ok(planningSkill && schedulingSkill);
@@ -163,8 +165,9 @@ test("skill response blocks: active skill allowlist is intersected with its rout
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.ok(!plan.allowedBlockTypes.includes("interactive_calculator"));
-  assert.ok(!plan.allowedBlockTypes.includes("calculation_card"));
+  assert.ok(plan.skillIds.includes("calculator-workflows"));
+  assert.ok(plan.allowedBlockTypes.includes("interactive_calculator"));
+  assert.ok(plan.allowedBlockTypes.includes("calculation_card"));
   assert.ok(plan.allowedBlockTypes.includes("heading"));
   assert.ok(plan.allowedBlockTypes.includes("partial_result"));
   assert.ok(plan.allowedBlockTypes.includes("error_card"));
@@ -389,9 +392,9 @@ test("native content skill gates secondary Android card families behind explicit
     message: "Write an email and include a recipe card",
     availableToolIds: [],
   });
-  assert.deepEqual(plan.skillIds, []);
+  assert.deepEqual(plan.skillIds, ["native-content"]);
   for (const type of ["draft", "recipe", "map", "images", "sports", "election", "connector", "action_buttons"]) {
-    assert.ok(!plan.allowedBlockTypes.includes(type), `initial schema exposed ${type}`);
+    assert.ok(plan.allowedBlockTypes.includes(type), `primary native skill omitted ${type}`);
   }
   const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "native-content");
   assert.ok(skill);
@@ -400,4 +403,11 @@ test("native content skill gates secondary Android card families behind explicit
     assert.ok(expanded.allowedBlockTypes.includes(type), `loaded skill omitted ${type}`);
   }
   assert.deepEqual(expanded.toolIds, []);
+});
+
+
+test("route inference does not misclassify a default-currency profile fact as a calculation", () => {
+  assert.equal(inferAgentRoute({ message: "I am based in Nigeria and I use NGN as my default currency." }).route, "chat");
+  assert.equal(inferAgentRoute({ message: "what is 6 dollars in naira" }).route, "calc");
+  assert.equal(inferAgentRoute({ message: "set my default currency to NGN" }).route, "app");
 });

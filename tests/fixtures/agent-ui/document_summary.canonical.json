@@ -1,0 +1,63 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_document_summary",
+      "type": "document_summary",
+      "title": "Invoice summary",
+      "document": {
+        "fileName": "invoice.pdf",
+        "mimeType": "application/pdf",
+        "pageCount": 1,
+        "summary": "One-page invoice.",
+        "keyFigures": [
+          {
+            "id": "figure_1",
+            "label": "Total",
+            "value": "₦5,000",
+            "unit": null,
+            "comparison": null,
+            "trend": "unknown",
+            "description": null
+          }
+        ],
+        "dates": [
+          {
+            "label": "Due date",
+            "date": "2026-12-01"
+          }
+        ],
+        "warnings": [],
+        "sourceReferences": [
+          {
+            "label": "Total",
+            "page": 1
+          }
+        ]
+      },
+      "fallbackText": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

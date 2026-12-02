@@ -1,0 +1,43 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_list",
+      "type": "list",
+      "title": "Steps",
+      "ordered": true,
+      "items": [
+        {
+          "id": "item_1",
+          "text": "First step",
+          "detail": "Details"
+        }
+      ],
+      "fallbackText": null,
+      "badgeText": null,
+      "listStyle": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

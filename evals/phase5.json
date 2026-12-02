@@ -11,7 +11,9 @@
     "availableContextIds": [
       "availableCalculatorIds"
     ],
-    "expectedSkills": []
+    "expectedSkills": [
+      "calculator-workflows"
+    ]
   },
   {
     "id": "phase5-calc-no-registry-context",
@@ -37,7 +39,9 @@
     "availableContextIds": [
       "defaultCurrency"
     ],
-    "expectedSkills": []
+    "expectedSkills": [
+      "financial-planning"
+    ]
   },
   {
     "id": "phase5-schedule-ready",
@@ -51,7 +55,9 @@
     "availableContextIds": [
       "timezone"
     ],
-    "expectedSkills": []
+    "expectedSkills": [
+      "plans-and-scheduling"
+    ]
   },
   {
     "id": "phase5-document-attached",
@@ -61,7 +67,9 @@
     "availableContextIds": [
       "attachmentManifest"
     ],
-    "expectedSkills": []
+    "expectedSkills": [
+      "document-analysis"
+    ]
   },
   {
     "id": "phase5-document-no-attachment",
@@ -74,13 +82,17 @@
     "id": "phase5-visual",
     "message": "Create a chart for revenue in 2024 100 and 2025 150",
     "expectedRoute": "visual",
-    "expectedSkills": []
+    "expectedSkills": [
+      "visual-output"
+    ]
   },
   {
     "id": "phase5-build",
     "message": "Build a website for my business",
     "expectedRoute": "build",
-    "expectedSkills": []
+    "expectedSkills": [
+      "artifact-builder"
+    ]
   },
   {
     "id": "phase5-app-ready",
@@ -93,7 +105,9 @@
     "availableContextIds": [
       "availableToolIds"
     ],
-    "expectedSkills": []
+    "expectedSkills": [
+      "app-control"
+    ]
   },
   {
     "id": "phase5-app-no-capabilities",

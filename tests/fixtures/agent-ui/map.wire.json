@@ -1,0 +1,52 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_map",
+      "type": "map",
+      "title": "Locations",
+      "fallbackText": null,
+      "map": {
+        "mode": "markers",
+        "title": "Places",
+        "travelMode": null,
+        "providerConnected": false,
+        "isSample": false,
+        "locations": [
+          {
+            "id": "location_1",
+            "name": "Warri",
+            "lat": 5.516,
+            "lng": 5.75,
+            "distanceLabel": null,
+            "note": "Starting point",
+            "placeId": null
+          }
+        ],
+        "days": []
+      }
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

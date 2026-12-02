@@ -71,6 +71,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       status: "cancelled",
       completed_at: new Date().toISOString(),
     });
+    const { error: assistantStatusError } = await (context.db as any).from("agent_messages")
+      .update({ status: "failed", edited_at: new Date().toISOString() })
+      .eq("run_id", body.runId).eq("user_id", context.user.id)
+      .eq("role", "assistant").eq("is_hidden", false);
+    if (assistantStatusError) throw new Error("AGENT_ASSISTANT_CANCEL_STATUS_WRITE_FAILED");
     await insertAgentRunEvent(context.db, body.runId, context.user.id, "cancelled", {
       label: "Cancelled by user",
       reason: typeof body.reason === "string" ? body.reason.slice(0, 300) : undefined,

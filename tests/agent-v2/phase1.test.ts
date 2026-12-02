@@ -56,7 +56,8 @@ test("tool subsets: each plan is the intersection of route tools and device tool
     availableToolIds: ["calc.list", "calc.get_schema", "calc.run", "plan.delete", "saved.delete", "invented.tool"],
     availableContextIds: ["availableCalculatorIds"],
   });
-  assert.deepEqual(plan.toolIds, []);
+  assert.deepEqual(plan.skillIds, ["calculator-workflows"]);
+  assert.deepEqual(plan.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
   const skill = getAgentSkillPackage("calculator-workflows");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill);
@@ -97,7 +98,9 @@ test("skills: only activate a route skill when its required tools are present", 
     availableContextIds: ["availableCalculatorIds"],
   });
   assert.deepEqual(missing.skillIds, []);
-  assert.deepEqual(ready.skillIds, []);
+  assert.match(missing.skillAvailabilityNote ?? "", /calc.get_schema/);
+  assert.deepEqual(ready.skillIds, ["calculator-workflows"]);
+  assert.deepEqual(ready.toolIds, ["calc.list", "calc.get_schema", "calc.run"]);
   assert.equal(getAgentSkillAvailability({
     skillId: "calculator-workflows",
     availableToolIds: ["calc.run"],
@@ -117,7 +120,8 @@ test("tool subsets: reminder creation is exposed for an explicit reminder reques
     availableToolIds: ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"],
     availableContextIds: ["timezone"],
   });
-  assert.deepEqual(plan.toolIds, []);
+  assert.deepEqual(plan.skillIds, ["plans-and-scheduling"]);
+  assert.deepEqual(plan.toolIds, ["calendar.list_upcoming", "calendar.search", "calendar.create_reminder"]);
   const skill = getAgentSkillPackage("plans-and-scheduling");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill);
@@ -131,7 +135,8 @@ test("tool subsets: explanatory planning questions do not expose write tools", (
     availableToolIds: ["plan.list", "plan.get_detail", "plan.create", "plan.delete"],
     availableContextIds: ["defaultCurrency"],
   });
-  assert.deepEqual(plan.toolIds, []);
+  assert.deepEqual(plan.skillIds, ["financial-planning"]);
+  assert.deepEqual(plan.toolIds, ["plan.list", "plan.get_detail"]);
   const skill = getAgentSkillPackage("financial-planning");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill);
@@ -177,7 +182,8 @@ test("tool subsets: app-control never receives unrelated plan deletion tools", (
     availableToolIds: [...ANDROID_TOOL_IDS],
     availableContextIds: ["availableToolIds"],
   });
-  assert.deepEqual(plan.toolIds, []);
+  assert.deepEqual(plan.skillIds, ["app-control"]);
+  assert.ok(plan.toolIds.includes("app.open_calculator"));
   const skill = getAgentSkillPackage("app-control");
   assert.ok(skill);
   const active = activateAgentSkillInRoutePlan(plan, skill);
