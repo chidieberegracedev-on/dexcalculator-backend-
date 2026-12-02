@@ -283,3 +283,8 @@ These are shape examples only. All IDs, labels, coordinates, URLs, names and val
 ## 5. Failure behaviour
 
 If verified data is unavailable, answer in prose or return an honest unavailable state. Ask one concise question when a required detail is missing. Never imply that a draft was sent, a button was executed, or a provider is connected when it is not.
+
+Canonical machine-checked examples (shape only; replace every value with verified data):
+EXAMPLE draft: {"id":"shape-draft","type":"draft","title":"draft example","fallbackText":"Shape-only example; replace with verified content.","draft":{"kind":"email","recipient":null,"variants":[{"id":"variant-example","label":"Professional","subject":"Example subject","body":"Example draft text."}]}}
+EXAMPLE recipe: {"id":"shape-recipe","type":"recipe","title":"recipe example","fallbackText":"Shape-only example; replace with verified content.","recipe":{"title":"Example recipe","baseServings":2,"ingredients":[{"id":"ingredient-example","name":"Example ingredient","amount":1,"unit":"cup"}],"steps":[{"id":"step-example","title":"Prepare","text":"Example instruction.","timerSeconds":null}],"notes":"Shape only; replace with verified recipe details."}}
+EXAMPLE action_buttons: {"id":"shape-action_buttons","type":"action_buttons","title":"action buttons example","fallbackText":"Shape-only example; replace with verified content.","actions":[{"id":"action-example","label":"Copy example","kind":"copy_text","targetId":null,"prompt":null,"isPrimary":true,"copyText":"Example text"}]}
