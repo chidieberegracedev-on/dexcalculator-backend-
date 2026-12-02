@@ -14,6 +14,14 @@ import {
 } from "../../../src/server/agent-memory.js";
 import { getBody, handleAgentAuth, sendError, validUuid } from "../../../src/server/agent-runtime.js";
 import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
+import {
+  completeUserAvatarUpload,
+  createUserAvatarUpload,
+  deleteUserAccount,
+  deleteUserAvatar,
+  getUserAccountProfile,
+  updateUserAccountProfile,
+} from "../../../src/server/account-profile.js";
 
 function queryValue(value: string | string[] | undefined): string {
   return Array.isArray(value) ? String(value[0] ?? "") : String(value ?? "");
@@ -25,12 +33,13 @@ function errorResponse(res: VercelResponse, error: unknown): void {
     : code === "AGENT_MEMORY_FEATURE_DISABLED" ? 503
     : code === "MEMORY_DISABLED" ? 409
     : code === "MEMORY_CONSENT_REQUIRED" ? 428
+    : code === "ACCOUNT_AVATAR_NOT_UPLOADED" ? 409
     : code.includes("NOT_OWNED") ? 403
     : code.includes("INVALID") || code.includes("NOT_ALLOWED") || code.includes("REQUIRED")
       || code.includes("REJECTED") || code.includes("CONFIRMATION") || code === "MEMORY_UPDATE_EMPTY" ? 400
     : 500;
   sendError(res, status, code, status >= 500
-    ? "DexCalc could not complete this memory operation. Please retry."
+    ? "DexCalc could not complete this account or memory operation. Please retry."
     : "The memory request was not accepted. Check the supplied values and try again.");
 }
 
@@ -48,6 +57,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         return;
       }
 
+      if (mode === "profile") {
+        const profile = await getUserAccountProfile(context.db, context.user);
+        res.status(200).json({ ok: true, profile });
+        return;
+      }
       if (mode === "settings") {
         const settings = await getUserMemorySettings(context.db, {
           userId: context.user.id,
@@ -93,13 +107,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         res.status(200).json({ ok: true, memoryData });
         return;
       }
-      sendError(res, 400, "INVALID_MEMORY_MODE", "Supported modes are settings, list, summary, history and export.");
+      sendError(res, 400, "INVALID_MEMORY_MODE", "Supported modes are profile, settings, list, summary, history and export.");
       return;
     }
 
     if (req.method === "POST") {
       const body = getBody(req);
       const action = typeof body.action === "string" ? body.action : "";
+      if (action === "update_profile") {
+        const patch: Record<string, unknown> = {};
+        if (Object.prototype.hasOwnProperty.call(body, "displayName")) patch.displayName = body.displayName;
+        if (Object.prototype.hasOwnProperty.call(body, "preferredName")) patch.preferredName = body.preferredName;
+        const profile = await updateUserAccountProfile(context.db, context.user, patch);
+        res.status(200).json({ ok: true, profile });
+        return;
+      }
+      if (action === "create_avatar_upload") {
+        const upload = await createUserAvatarUpload(context.db, context.user.id, {
+          contentType: body.contentType,
+          byteSize: body.byteSize,
+        });
+        res.status(200).json({ ok: true, upload });
+        return;
+      }
+      if (action === "complete_avatar_upload") {
+        const profile = await completeUserAvatarUpload(context.db, context.user, body.path);
+        res.status(200).json({ ok: true, profile });
+        return;
+      }
+      if (action === "delete_avatar") {
+        const profile = await deleteUserAvatar(context.db, context.user);
+        res.status(200).json({ ok: true, profile });
+        return;
+      }
+      if (action === "delete_account") {
+        if (body.confirm !== true) {
+          sendError(res, 400, "ACCOUNT_DELETE_CONFIRMATION_REQUIRED", "Set confirm to true to delete the account.");
+          return;
+        }
+        await deleteUserAccount(context.db, context.user, body.confirmationEmail);
+        res.status(200).json({ ok: true, deleted: true });
+        return;
+      }
       if (action === "set_enabled") {
         if (body.enabled === true && !isAgentV2EnabledForUser(context.user.id)) {
           sendError(res, 503, "AGENT_MEMORY_FEATURE_DISABLED", "Memory is not enabled on this backend yet.");
@@ -183,7 +232,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         res.status(200).json({ ok: true, deletedAll: true });
         return;
       }
-      sendError(res, 400, "INVALID_MEMORY_ACTION", "Supported actions are set_enabled, set_incognito, save, update, delete and delete_all.");
+      sendError(res, 400, "INVALID_MEMORY_ACTION", "Supported actions are update_profile, create_avatar_upload, complete_avatar_upload, delete_avatar, delete_account, set_enabled, set_incognito, save, update, delete and delete_all.");
       return;
     }
 
