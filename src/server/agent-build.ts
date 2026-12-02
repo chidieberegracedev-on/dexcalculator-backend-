@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { renderMarkdownToPdf } from "./agent-pdf.js";
 export type AgentBuildOutputType = "website" | "bundle" | "download" | "pdf";
 
 export interface AgentBuildPlannedFile {
@@ -146,25 +147,24 @@ export function createAgentBuildStructuredResponse(
 
   const blockId = stableBlockId ?? randomUUID();
   if (plan.outputType === "pdf") {
+    const pdf = renderMarkdownToPdf(entry.content, { title: plan.title });
     const baseName = plan.title.toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
       .slice(0, 64) || "dexcalc-document";
     const fileName = baseName + ".pdf";
     return {
-      summaryText: "Your PDF source is prepared. The backend is converting it into the downloadable PDF.",
+      summaryText: "Your PDF, " + plan.title + ", has been created and is ready to download.",
       blocks: [{
         id: blockId,
         type: "download",
         title: plan.title,
         fallbackText: null,
         name: fileName,
-        format: "pdf",
-        sourceFormat: "markdown",
         mime: "application/pdf",
         size: "",
-        content: entry.content,
-        encoding: "utf8",
+        content: pdf.toString("base64"),
+        encoding: "base64",
         url: null,
         artifactId: null,
         downloadUrl: null,

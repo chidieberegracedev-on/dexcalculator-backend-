@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { inferPhase0Route, getPhase0OutputTokenLimit } from "../src/server/agent-v2.js";
-import { inferAgentRoute, createAgentRoutePlan } from "../src/server/agent-routing.js";
+import { inferAgentRoute, createAgentRoutePlan, activateAgentSkillInRoutePlan } from "../src/server/agent-routing.js";
+import { getAgentSkillAvailability, getAgentSkillPackage } from "../src/server/agent-skill-manager.js";
 
 interface EvalCase {
   id: string;
@@ -12,6 +13,28 @@ interface EvalCase {
   availableToolIds?: string[];
   availableContextIds?: string[];
   expectedSkills?: string[];
+}
+
+function activateExpectedSkills(
+  plan: ReturnType<typeof createAgentRoutePlan>,
+  item: EvalCase,
+): ReturnType<typeof createAgentRoutePlan> {
+  const tools = item.availableToolIds ?? [];
+  const context = item.availableContextIds ?? [];
+  let active = plan;
+  for (const skillId of item.expectedSkills ?? []) {
+    const availability = getAgentSkillAvailability({
+      skillId,
+      availableToolIds: tools,
+      availableContextIds: context,
+    });
+    assert.equal(availability.ready, true, `Skill prerequisites unavailable: ${item.id}/${skillId}`);
+    const skill = getAgentSkillPackage(skillId);
+    assert.ok(skill, `Skill package missing: ${item.id}/${skillId}`);
+    active = activateAgentSkillInRoutePlan(active, skill);
+  }
+  assert.deepEqual(active.skillIds, item.expectedSkills ?? [], `Explicit skill activation mismatch: ${item.id}`);
+  return active;
 }
 
 const phase0 = JSON.parse(readFileSync(resolve(process.cwd(), "evals/phase0.json"), "utf8")) as EvalCase[];
@@ -72,8 +95,9 @@ for (const item of phase5) {
     availableContextIds: item.availableContextIds ?? [],
     confidence: inferred.confidence,
   });
-  assert.deepEqual(plan.skillIds, item.expectedSkills ?? [], `Phase 5 skill activation mismatch: ${item.id}`);
-  assert.ok(plan.toolIds.every((toolId) => (item.availableToolIds ?? []).includes(toolId)), `Phase 5 exposed unavailable tool: ${item.id}`);
+  assert.deepEqual(plan.skillIds, [], `Phase 5 initial route must not preload specialist skills: ${item.id}`);
+  const activePlan = activateExpectedSkills(plan, item);
+  assert.ok(activePlan.toolIds.every((toolId) => (item.availableToolIds ?? []).includes(toolId)), `Phase 5 exposed unavailable tool: ${item.id}`);
 }
 
 const phase6 = JSON.parse(readFileSync(resolve(process.cwd(), "evals/phase6.json"), "utf8")) as EvalCase[];
@@ -88,9 +112,10 @@ for (const item of phase6) {
     availableContextIds: item.availableContextIds ?? [],
     confidence: inferred.confidence,
   });
-  assert.deepEqual(plan.skillIds, item.expectedSkills ?? [], `Phase 6 skill mismatch: ${item.id}`);
-  assert.ok(plan.allowedBlockTypes.includes("partial_result"));
-  assert.ok(plan.allowedBlockTypes.includes("error_card"));
+  assert.deepEqual(plan.skillIds, [], `Phase 6 initial route must not preload specialist skills: ${item.id}`);
+  const activePlan = activateExpectedSkills(plan, item);
+  assert.ok(activePlan.allowedBlockTypes.includes("partial_result"));
+  assert.ok(activePlan.allowedBlockTypes.includes("error_card"));
 }
 const rendering = JSON.parse(readFileSync(resolve(process.cwd(), "evals/rendering.json"), "utf8")) as Array<EvalCase & {
   expectedSkills: string[];
@@ -107,8 +132,9 @@ for (const item of rendering) {
     availableContextIds: item.availableContextIds ?? [],
     confidence: inferred.confidence,
   });
-  assert.deepEqual(plan.skillIds, item.expectedSkills, `Rendering skill mismatch: ${item.id}`);
-  for (const blockType of item.expectedBlockTypes) assert.ok(plan.allowedBlockTypes.includes(blockType), `Block unavailable: ${item.id}/${blockType}`);
+  assert.deepEqual(plan.skillIds, [], `Rendering initial route must not preload specialist skills: ${item.id}`);
+  const activePlan = activateExpectedSkills(plan, item);
+  for (const blockType of item.expectedBlockTypes) assert.ok(activePlan.allowedBlockTypes.includes(blockType), `Block unavailable after explicit skill activation: ${item.id}/${blockType}`);
   // forbiddenOutputBlockTypes are checked against real model output, not route schema availability.
 }
 process.stdout.write("Rendering route/skill preflight passed: 14 cases.\\n");
