@@ -1163,9 +1163,11 @@ export async function getThreadMessagesAfterSeq(
     .select("id,seq,run_id,client_message_id,role,content,created_at,status")
     .eq("thread_id", threadId).eq("user_id", userId).eq("is_hidden", false)
     .in("role", ["user","assistant"]).gt("seq", afterSeq)
-    .order("seq", { ascending: true }).limit(boundedLimit + 1);
+    .order("seq", { ascending: true }).limit(boundedLimit + 2);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
-  const rows = data ?? [];
+  // Match PR #17 history behavior: hide empty, still-running assistant placeholders
+  // before calculating page size and continuation cursors.
+  const rows = (data ?? []).filter((row: any) => !isBlankAssistantPlaceholder(row));
   const hasMore = rows.length > boundedLimit;
   const page = rows.slice(0, boundedLimit);
   const messages = page.map((row: any) => {
