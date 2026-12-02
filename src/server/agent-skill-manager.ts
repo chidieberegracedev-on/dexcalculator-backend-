@@ -102,7 +102,12 @@ const SKILL_SEARCH_SYNONYMS: Record<string, string[]> = {
   "scores": ["native-content"], "images": ["native-content"],
 };
 const PRIMARY_SKILL_BY_ROUTE: Partial<Record<string, string>> = {
-  ...ROUTE_PRIMARY_SKILL,
+  calc: "calculator-workflows",
+  visual: "visual-output",
+  plan: "financial-planning",
+  schedule: "plans-and-scheduling",
+  document: "document-analysis",
+  app: "app-control",
   build: "artifact-builder",
 };
 

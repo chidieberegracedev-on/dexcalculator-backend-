@@ -1182,6 +1182,7 @@ export async function getThreadMessagesAfterSeq(
       content: structured ? "" : messageText,
       attachments: Array.isArray(content.attachments) ? content.attachments : [],
       createdAt: Date.parse(String(row.created_at)) || Date.now(),
+      seq: Number(row.seq),
       structuredResponse: structured,
     };
   });
@@ -1250,7 +1251,7 @@ export async function getThreadHistoryPage(
           ? block.text : typeof block.body === "string" ? block.body : "").filter(Boolean).join("\n")
         : JSON.stringify(row.content ?? {});
     return {
-      id: String(row.id), messageId: String(row.id), seq: Number(row.seq),
+      id: String(row.id), messageId: String(row.id),
       clientMessageId: typeof row.client_message_id === "string" ? row.client_message_id : null,
       runId: typeof row.run_id === "string" ? row.run_id : null,
       role: row.role,
