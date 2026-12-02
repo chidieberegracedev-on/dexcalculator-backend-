@@ -90,11 +90,10 @@ test("PDF build returns UTF-8 Markdown source for backend conversion, not model-
   assert.equal(block.type, "download");
   assert.equal(block.mime, "application/pdf");
   assert.equal(block.name, "saving-for-your-dream-home.pdf");
-  assert.equal(block.encoding, "base64");
-  const pdf = Buffer.from(String(block.content), "base64").toString("latin1");
-  assert.ok(pdf.startsWith("%PDF-1.4"));
-  assert.match(pdf, /\/Count 1/);
-  assert.equal((pdf.match(/\/Type \/Page\b/g) ?? []).length, 1);
+  assert.equal(block.format, "pdf");
+  assert.equal(block.sourceFormat, "markdown");
+  assert.equal(block.encoding, "utf8");
+  assert.equal(block.content, guide);
 });
 
 test("PDF plans require one Markdown or text source file", () => {
