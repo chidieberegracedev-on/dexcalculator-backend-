@@ -229,11 +229,13 @@ test("Phase 6 response factory: website, bundle and download blocks preserve the
     availableToolIds: [],
     availableContextIds: [],
   });
-  assert.ok(initialBuildPlan.skillIds.includes("artifact-builder"));
-  assert.ok(initialBuildPlan.allowedBlockTypes.includes("website"));
+  assert.deepEqual(initialBuildPlan.skillIds, []);
+  assert.ok(!initialBuildPlan.allowedBlockTypes.includes("website"));
   const artifactSkill = getAgentSkillPackage("artifact-builder");
   assert.ok(artifactSkill);
   const activeBuildPlan = activateAgentSkillInRoutePlan(initialBuildPlan, artifactSkill);
+  assert.ok(activeBuildPlan.skillIds.includes("artifact-builder"));
+  assert.ok(activeBuildPlan.allowedBlockTypes.includes("website"));
 
   for (const item of cases) {
     const schema = createRouteResponseSchema(

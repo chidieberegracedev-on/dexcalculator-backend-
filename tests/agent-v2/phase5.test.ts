@@ -392,9 +392,9 @@ test("native content skill gates secondary Android card families behind explicit
     message: "Write an email and include a recipe card",
     availableToolIds: [],
   });
-  assert.deepEqual(plan.skillIds, ["native-content"]);
+  assert.deepEqual(plan.skillIds, []);
   for (const type of ["draft", "recipe", "map", "images", "sports", "election", "connector", "action_buttons"]) {
-    assert.ok(plan.allowedBlockTypes.includes(type), `primary native skill omitted ${type}`);
+    assert.ok(!plan.allowedBlockTypes.includes(type), `native skill block ${type} must stay locked before discovery`);
   }
   const skill = AGENT_SKILL_PACKAGES.find((item) => item.id === "native-content");
   assert.ok(skill);
