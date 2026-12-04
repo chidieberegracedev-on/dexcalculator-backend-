@@ -66,3 +66,30 @@ test("TAX interactive calculator requires a fixed country and otherwise stays in
   assert.equal(blocks.length, 1);
   assert.equal(blocks[0]?.type, "paragraph");
 });
+
+test("an inline base64 download keeps its base64 encoding for the Android client", () => {
+  const wire: any = normalizeAndroidRendererResponse({
+    summaryText: "Done",
+    blocks: [{
+      id: "d1", type: "download", title: "Report", fileName: "report.pdf", contentType: "application/pdf",
+      mimeType: "application/pdf", format: "pdf", sourceFormat: "markdown",
+      content: "JVBERi0xLjQK", encoding: "base64", artifactId: null,
+    }],
+  } as never);
+  const download = wire.blocks[0].download;
+  assert.equal(download.encoding, "base64");
+  assert.equal(download.content, "JVBERi0xLjQK");
+});
+
+test("an artifact-backed download never ships inline content", () => {
+  const wire: any = normalizeAndroidRendererResponse({
+    summaryText: "Done",
+    blocks: [{
+      id: "d2", type: "download", title: "Report", fileName: "report.pdf", mimeType: "application/pdf",
+      format: "pdf", content: "ignored", encoding: "base64", artifactId: "art-1",
+      downloadUrl: "https://example.test/x",
+    }],
+  } as never);
+  assert.equal(wire.blocks[0].download.content, null);
+  assert.equal(wire.blocks[0].download.encoding, "utf8");
+});
