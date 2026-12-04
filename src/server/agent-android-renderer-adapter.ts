@@ -462,7 +462,8 @@ function normalizedDownload(block: Record<string, any>): Record<string, any> {
     artifactId,
     fileName,
     mimeType: isPdf ? "application/pdf" : mime,
-    encoding: "utf8",
+    // Inline binary payloads (e.g. a PDF) are base64; labelling them utf8 makes the client write base64 text.
+    encoding: !artifactId && block.encoding === "base64" ? "base64" : "utf8",
     content: artifactId ? null : (typeof block.content === "string" && block.content ? block.content : null),
     format,
     byteSize: typeof block.byteSize === "number" ? block.byteSize : 0,
