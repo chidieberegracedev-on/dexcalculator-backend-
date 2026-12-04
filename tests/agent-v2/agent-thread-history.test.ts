@@ -66,7 +66,8 @@ test("thread history is ordered by seq so a user message never trails its own re
 
   const messages = await getThreadMessages(db, "thread-1", "user-1");
 
-  assert.deepEqual(orderCalls, [{ column: "seq", ascending: true }]);
+  // Fetched newest-first (so the 100-row cap drops the oldest rows) then returned oldest-first.
+  assert.deepEqual(orderCalls, [{ column: "seq", ascending: false }]);
   assert.deepEqual(messages.map((item) => item.content), [
     "Question one", "Answer one", "Question two", "Answer two",
   ]);
