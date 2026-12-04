@@ -1115,10 +1115,13 @@ export async function getThreadMessages(
     .eq("thread_id", threadId)
     .eq("user_id", userId)
     .eq("is_hidden", false)
-    .order("seq", { ascending: true })
+    // Tool rows share the thread's seq counter but are never shown; they must not eat the row cap.
+    .in("role", ["user", "assistant"])
+    // Newest 100 rows (a plain ascending limit would drop the latest messages of a long thread).
+    .order("seq", { ascending: false })
     .limit(100);
   if (error) throw new Error(`AGENT_MESSAGE_READ_FAILED: ${error.message}`);
-  const messages = (data ?? [])
+  const messages = [...(data ?? [])].reverse()
     .filter((row: any) => !(row.role === "assistant" && excludeCurrentAssistantRunId
       && row.run_id === excludeCurrentAssistantRunId))
     // An unfilled placeholder has no content yet; it must not reach the model or the history list.
