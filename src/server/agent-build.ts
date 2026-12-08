@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { renderMarkdownToPdf } from "./agent-pdf.js";
 export type AgentBuildOutputType = "website" | "bundle" | "download" | "pdf";
 
 export interface AgentBuildPlannedFile {
@@ -147,24 +146,27 @@ export function createAgentBuildStructuredResponse(
 
   const blockId = stableBlockId ?? randomUUID();
   if (plan.outputType === "pdf") {
-    const pdf = renderMarkdownToPdf(entry.content, { title: plan.title });
+    // Hand the markdown source to the backend materializer (same path as every other download):
+    // it validates, renders the PDF, stores a private artifact and returns a signed download link.
+    // Never ship raw PDF bytes through the model-repair path: a truncated base64 string reads as "incomplete".
     const baseName = plan.title.toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "")
       .slice(0, 64) || "dexcalc-document";
-    const fileName = baseName + ".pdf";
     return {
-      summaryText: "Your PDF, " + plan.title + ", has been created and is ready to download.",
+      summaryText: "Your PDF, " + plan.title + ", is ready to download.",
       blocks: [{
         id: blockId,
         type: "download",
         title: plan.title,
         fallbackText: null,
-        name: fileName,
+        name: baseName + ".pdf",
+        format: "pdf",
+        sourceFormat: "markdown",
         mime: "application/pdf",
         size: "",
-        content: pdf.toString("base64"),
-        encoding: "base64",
+        content: entry.content,
+        encoding: "utf8",
         url: null,
         artifactId: null,
         downloadUrl: null,
@@ -246,7 +248,7 @@ export function createAgentBuildStructuredResponse(
   }
 
   return {
-    summaryText: `Your website, ${plan.title}, has been generated. Its private preview and source download are being prepared.`,
+    summaryText: `Your website, ${plan.title}, is ready. Open it to preview the page or download its source.`,
     blocks: [{
       id: blockId,
       type: "website",

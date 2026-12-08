@@ -24,3 +24,10 @@ test("ordinary chat stays chat", () => {
   assert.notEqual(inferAgentRoute({ message: "how do websites work?" }).route, "build");
   assert.notEqual(inferAgentRoute({ message: "thanks", previousRoute: "build" }).route, "build");
 });
+
+test("asking for earlier text in a copy card after a build is NOT a build", () => {
+  assert.notEqual(inferAgentRoute({
+    message: "can i see that inspiration post again, give me in a copy card", previousRoute: "build",
+  }).route, "build");
+  assert.notEqual(inferAgentRoute({ message: "give me that caption again", previousRoute: "build" }).route, "build");
+});

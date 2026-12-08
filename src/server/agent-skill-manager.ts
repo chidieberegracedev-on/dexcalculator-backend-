@@ -248,6 +248,41 @@ export function autoActivateRouteSkills(
   );
 }
 
+/** Compact, always-current brief for the model router: every route and every skill with when to use it. */
+export function buildRouterInstructions(): string {
+  const skills = AGENT_SKILL_PACKAGES
+    .filter((skill) => skill.id !== "artifact-builder")
+    .map((skill) => `- ${skill.id} (routes: ${skill.routes.join("/")}): ${skill.description}`);
+  return [
+    "You are the DexCalc request router. Read the user's message (and the hints) and decide how the assistant should handle it. Do not answer the user.",
+    "Choose exactly one route: chat (conversation, general knowledge, writing text the user will post or send, advice); calc (a number to compute: loans, tax, interest, margins, conversion); plan (goals, financial plans, checklists, budgets); schedule (reminders, calendar, due dates); document (analysing an attached file); visual (a chart or diagram); build (create a website, PDF, document or downloadable file); app (navigate DexCalc or change its settings).",
+    "Then list up to two skills to switch on BEFORE the assistant answers, so it never has to search for them. Choose a skill only when its cards would clearly improve the answer; use an empty list for plain conversation.",
+    "Skills (a skill only works on the routes listed for it):",
+    ...skills,
+    "Rules: a request for text the user will post, send or paste (LinkedIn post, caption, email, message, bio) is route chat with native-content. A request to repeat or tweak earlier text in a different card is chat, not build. 'Previous route' is only context, never a reason to repeat it.",
+  ].join("\n");
+}
+
+/** Activates skills chosen by the router, honouring route, device tools and context. */
+export function selectModelChosenSkills(args: {
+  route: string;
+  skillIds: readonly string[];
+  availableToolIds: readonly string[];
+  availableContextIds: readonly string[];
+}): Array<{ skill: AgentSkillPackage; reason: string }> {
+  const tools = new Set(args.availableToolIds);
+  const context = new Set(args.availableContextIds);
+  const picked: Array<{ skill: AgentSkillPackage; reason: string }> = [];
+  for (const id of args.skillIds) {
+    const skill = getAgentSkillPackage(id);
+    if (!skill || skill.id === "artifact-builder" || !skill.routes.includes(args.route)) continue;
+    if (!skill.requiresTools.every((toolId) => tools.has(toolId))) continue;
+    if (!skill.requiresContext.every((ctx) => context.has(ctx))) continue;
+    picked.push({ skill, reason: `router_selected:${args.route}` });
+  }
+  return picked.slice(0, 2);
+}
+
 export function getAgentSkillPackage(skillId: string): AgentSkillPackage | undefined {
   return AGENT_SKILL_PACKAGES.find((skill) => skill.id === skillId);
 }
