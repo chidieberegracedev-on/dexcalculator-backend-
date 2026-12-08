@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { convertDownloadSource } from "../../src/server/agent-office-converters.js";
 import { renderMarkdownToPdf } from "../../src/server/agent-pdf.js";
 import { createAgentBuildStructuredResponse, validateAgentBuildPlan } from "../../src/server/agent-build.js";
 
@@ -70,7 +71,7 @@ test("PDF renderer rejects empty and absurdly long documents", () => {
   assert.throws(() => renderMarkdownToPdf(huge, { title: "x", maxPages: 5 }), /PDF_CONTENT_TOO_LONG/);
 });
 
-test("PDF build creates a base64 PDF download artifact rather than a Markdown download", () => {
+test("PDF build emits a valid markdown->pdf download block for the artifact materializer", () => {
   const plan = validateAgentBuildPlan({
     outputType: "pdf",
     title: "Saving for Your Dream Home",
@@ -90,13 +91,55 @@ test("PDF build creates a base64 PDF download artifact rather than a Markdown do
   assert.equal(block.type, "download");
   assert.equal(block.mime, "application/pdf");
   assert.equal(block.name, "saving-for-your-dream-home.pdf");
-  assert.equal(block.encoding, "base64");
-  const pdf = Buffer.from(String(block.content), "base64").toString("latin1");
+  assert.equal(block.format, "pdf");
+  assert.equal(block.sourceFormat, "markdown");
+  assert.equal(block.encoding, "utf8");
+  assert.equal(block.content, guide);
+  // The materializer turns this source into real PDF bytes.
+  const converted = convertDownloadSource({
+    format: "pdf", sourceFormat: "markdown", content: String(block.content),
+    title: "Saving for Your Dream Home", fileName: String(block.name),
+  });
+  const pdf = Buffer.from(converted.bytes).toString("latin1");
   assert.ok(pdf.startsWith("%PDF-1.4"));
   assert.match(pdf, /\/Count 1/);
-  assert.equal((pdf.match(/\/Type \/Page\b/g) ?? []).length, 1);
 });
 
+test("the PDF build block survives strict validation in canonical shape (no 'PDF not verified' repair)", async () => {
+  const { createValidatedAssistantResponse } = await import("../../src/server/agent-runtime.js");
+  const block = {
+    id: "b2", type: "download", title: "T", fallbackText: null, name: "t.pdf", format: "pdf",
+    sourceFormat: "markdown", mime: "application/pdf", size: "", content: "# Hello", encoding: "utf8",
+    url: null, artifactId: null, downloadUrl: null, byteSize: 0, downloadExpiresInSeconds: 0,
+  };
+  const result: any = await createValidatedAssistantResponse({
+    text: JSON.stringify({ summaryText: "ready", blocks: [block] }),
+    responseId: null, clientContext: {}, db: {} as never, runId: "r", userId: "u",
+  });
+  const download = result.blocks.find((item: any) => item.type === "download");
+  assert.ok(download, "download block must survive validation");
+  // Canonical (un-nested) fields are what the artifact materializer reads.
+  assert.equal(download.content, "# Hello");
+  assert.equal(download.format, "pdf");
+  assert.ok(!result.blocks.some((item: any) => item.type === "partial_result"));
+});
+
+test("website blocks stay canonical until artifacts are saved (html is not nested away)", async () => {
+  const { createValidatedAssistantResponse } = await import("../../src/server/agent-runtime.js");
+  const block = {
+    id: "w1", type: "website", title: "Site", fallbackText: null, description: "d",
+    html: "<!doctype html><html><body>hi</body></html>", entryFile: "index.html", files: [],
+    devices: ["phone", "tablet", "desktop"], height: null, artifactId: null, previewUrl: null,
+    downloadUrl: null, fileCount: 0, byteSize: 0, downloadExpiresInSeconds: 0,
+  };
+  const result: any = await createValidatedAssistantResponse({
+    text: JSON.stringify({ summaryText: "ready", blocks: [block] }),
+    responseId: null, clientContext: {}, db: {} as never, runId: "r", userId: "u",
+  });
+  const website = result.blocks.find((item: any) => item.type === "website");
+  assert.equal(website.html, block.html);
+  assert.equal(website.website, undefined);
+});
 test("PDF plans require one Markdown or text source file", () => {
   assert.throws(() => validateAgentBuildPlan({
     outputType: "pdf",

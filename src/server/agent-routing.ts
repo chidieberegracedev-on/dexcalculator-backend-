@@ -122,8 +122,12 @@ export function inferAgentRoute(args: {
     || /\b(pdf|pdf file|pdf guide|pdf report)\b.{0,45}\b(create|generate|make|produce|prepare|export)\b/.test(text);
   const buildAssetMention = /\b(website|webpage|web ?page|landing page|one[- ]?pager|html|downloadable|download|file generation|bundle|zip file|build an app|word (?:document|doc|file)|docx|excel|xlsx|spreadsheet file|csv file|markdown file|\.md file|powerpoint|pptx|slide deck)\b/.test(text);
   if ((buildAssetMention || explicitPdfCreation) && !conceptualQuestion) return { route: "build", confidence: "high" };
-  // A short follow-up that edits something we just built ("make it one page", "shorter", "try again").
-  const buildFollowUp = args.previousRoute === "build" && text.length <= 140
+  // A short follow-up that edits something we just built ("make the page shorter", "try the PDF again").
+  // It must point at the artifact and must not be a request for plain text (copy card, post, caption...),
+  // otherwise "give me that post again in a copy card" gets dragged into the builder.
+  const refersToArtifact = /\b(it|this|the (?:page|site|website|pdf|file|document|doc|design|landing page|download|bundle))\b/.test(text);
+  const wantsPlainText = /\b(copy card|copy-card|copyable|post|caption|tweet|email|message|bio|text|draft|summary|summarise|summarize|reply)\b/.test(text);
+  const buildFollowUp = args.previousRoute === "build" && text.length <= 140 && (refersToArtifact || text.length <= 40) && !wantsPlainText
     && /\b(make it|change|shorter|longer|one page|two pages|add|remove|redo|again|try again|fix|update|rewrite|improve|where is it)\b/.test(text);
   if (buildFollowUp && !conceptualQuestion) return { route: "build", confidence: "high" };
   if (/\b(chart|diagram|graph|visuali[sz]e|plot|flowchart)\b/.test(text)) return { route: "visual", confidence: "high" };
@@ -230,6 +234,47 @@ export function isAgentRoutePlan(value: unknown): value is AgentRoutePlan {
     && ["low", "medium"].includes(String(candidate.verbosity));
 }
 
+/**
+ * The model, not a keyword list, decides the route and which specialist skills to pre-load.
+ * The deterministic route from inferAgentRoute is only a hint and the fallback when the router fails.
+ */
+export function needsModelRouter(args: {
+  message?: string;
+  hasAttachments?: boolean;
+  hasToolResults?: boolean;
+  deterministic: { route: AgentRoute; confidence: RouteConfidence };
+}): boolean {
+  if (args.hasAttachments || args.hasToolResults) return false;
+  const message = (args.message ?? "").trim();
+  if (!message) return false;
+  // Explicit "create a PDF / website / file" requests are decided before the run starts (the builder pipeline).
+  if (args.deterministic.route === "build" && args.deterministic.confidence === "high") return false;
+  // Greetings and one-line small talk: a router call would only add latency.
+  const words = message.split(/\s+/).length;
+  if (words <= 4 && message.length <= 32 && !/[0-9₦$€£%]/.test(message)
+    && /^(hi|hey|hello|yo|sup|what'?s ?up|whats ?up|whatsup|how are you|how'?s it going|good (morning|afternoon|evening)|thanks|thank you|ok|okay|cool|nice|lol|bye)\b/i.test(message)) return false;
+  return true;
+}
+
+export const ROUTER_SKILL_LIMIT = 2;
+
+export function createRouteClassifierSchema(skillIds: readonly string[]) {
+  return {
+    type: "object",
+    properties: {
+      route: { type: "string", enum: ["chat", "calc", "plan", "schedule", "document", "visual", "build", "app"] },
+      skills: {
+        type: "array",
+        maxItems: ROUTER_SKILL_LIMIT,
+        items: { type: "string", enum: [...skillIds] },
+      },
+    },
+    required: ["route", "skills"],
+    additionalProperties: false,
+  } as const;
+}
+
+/** Kept for compatibility with existing callers/tests: route-only schema. */
 export const ROUTE_CLASSIFIER_SCHEMA = {
   type: "object",
   properties: {
@@ -243,6 +288,13 @@ export function parseRouteClassification(value: unknown): AgentRoute | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const route = (value as { route?: unknown }).route;
   return VALID_ROUTES.includes(route as AgentRoute) ? route as AgentRoute : null;
+}
+
+export function parseRouteSkills(value: unknown): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+  const skills = (value as { skills?: unknown }).skills;
+  if (!Array.isArray(skills)) return [];
+  return [...new Set(skills.filter((item): item is string => typeof item === "string"))].slice(0, ROUTER_SKILL_LIMIT);
 }
 
 export function createRouteResponseSchema<T extends Record<string, any>>(baseSchema: T, route: AgentRoute, allowedBlockTypes?: readonly string[]): T {

@@ -53,15 +53,20 @@ import {
   autoActivateRouteSkills,
   buildActiveSkillInstructions,
   collectAvailableSkillContextIds,
+  buildRouterInstructions,
   getAgentSkillPackage,
+  selectModelChosenSkills,
 } from "./agent-skill-manager.js";
+import { AGENT_SKILL_PACKAGES } from "./agent-skills.generated.js";
+import { describeEventDetail } from "./agent-thinking.js";
 import {
   normalizeThreadTitle,
   shouldRefreshThreadSummary,
 } from "./agent-context.js";
 import {
   activateAgentSkillInRoutePlan, createAgentRoutePlan, createRouteResponseSchema, inferAgentRoute,
-  getIncompleteRetryConfig, isAgentRoutePlan, parseRouteClassification, ROUTE_CLASSIFIER_SCHEMA,
+  getIncompleteRetryConfig, isAgentRoutePlan, parseRouteClassification, parseRouteSkills, needsModelRouter,
+  createRouteClassifierSchema,
   type AgentRoutePlan,
 } from "./agent-routing.js";
 
@@ -374,19 +379,32 @@ export async function createOpenAIResponse(args: {
       });
       let route = inferred.route;
       let classified = false;
-      if (inferred.confidence === "low" && args.message?.trim()) {
+      let routerSkillIds: string[] = [];
+      const routerSkillCatalog = AGENT_SKILL_PACKAGES.map((skill) => skill.id).filter((id) => id !== "artifact-builder");
+      const routerNeeded = needsModelRouter({
+        message: args.message,
+        hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
+        hasToolResults: (args.functionResults?.length ?? 0) > 0,
+        deterministic: inferred,
+      }) && Boolean(args.message?.trim());
+      if (routerNeeded) {
         let classifier: OpenAIResponse | null = null;
         try {
           classifier = await openAIRequest("", {
             method: "POST",
             body: JSON.stringify({
               model: serverConfig.openaiFastModelId,
-              instructions: "Classify the user's requested task into exactly one DexCalc route. Do not answer the user. Use chat for general knowledge and conversation; calc for calculations; plan for goals and financial plans; schedule for reminders and calendar work; document for file analysis; visual for charts and diagrams; build for website or downloadable artifact creation; app for navigation and settings.",
-              input: [{ role: "user", content: [{ type: "input_text", text: args.message.slice(0, 8000) }] }],
+              instructions: buildRouterInstructions(),
+              input: [{ role: "user", content: [{ type: "input_text", text: [
+                `Previous route in this chat: ${previousRoute ?? "none"}`,
+                `Keyword hint (may be wrong): ${inferred.route}`,
+                "User message:",
+                (args.message ?? "").slice(0, 4000),
+              ].join("\n") }] }],
               reasoning: { effort: "none" },
-              max_output_tokens: 80,
+              max_output_tokens: 120,
               store: true,
-              text: { format: { type: "json_schema", name: "dexcalc_agent_route", strict: true, schema: ROUTE_CLASSIFIER_SCHEMA }, verbosity: "low" },
+              text: { format: { type: "json_schema", name: "dexcalc_agent_route", strict: true, schema: createRouteClassifierSchema(routerSkillCatalog) }, verbosity: "low" },
             }),
           });
         } catch {
@@ -397,8 +415,14 @@ export async function createOpenAIResponse(args: {
         }
         if (classifier?.status === "completed") {
           try {
-            const selectedRoute = parseRouteClassification(JSON.parse(extractText(classifier)) as unknown);
-            if (selectedRoute) { route = selectedRoute; classified = true; }
+            const parsed = JSON.parse(extractText(classifier)) as unknown;
+            const selectedRoute = parseRouteClassification(parsed);
+            if (selectedRoute) {
+              // The builder pipeline is entered before a run starts; never switch into it mid-run.
+              route = selectedRoute === "build" && inferred.route !== "build" ? "chat" : selectedRoute;
+              routerSkillIds = parseRouteSkills(parsed);
+              classified = true;
+            }
           } catch {
             // Keep the deterministic route when classifier output is unusable.
           }
@@ -417,6 +441,20 @@ export async function createOpenAIResponse(args: {
         confidence: classified ? "high" : inferred.confidence,
         hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
       }), { message: args.message, availableToolIds, availableContextIds: planContextIds });
+      // Greetings and small talk: no reasoning pass and a small budget, so "hey" answers in about a second.
+      if (!routerNeeded && routePlan.route === "chat" && (args.functionResults?.length ?? 0) === 0
+        && !(args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0))
+        && (args.message ?? "").trim().length > 0) {
+        routePlan = { ...routePlan, reasoningEffort: "none", maxOutputTokens: Math.min(routePlan.maxOutputTokens, 1500) };
+      }
+      if (routerSkillIds.length > 0) {
+        routePlan = selectModelChosenSkills({
+          route: routePlan.route, skillIds: routerSkillIds, availableToolIds, availableContextIds: planContextIds,
+        }).reduce(
+          (current, { skill, reason }) => current.skillIds.includes(skill.id) ? current : activateAgentSkillInRoutePlan(current, skill, reason),
+          routePlan,
+        );
+      }
       if (args.usageContext) {
         const safeContext = normalizeClientContext(args.clientContext, true);
         const plannedModel = routePlan.modelTier === "fast" ? serverConfig.openaiFastModelId
@@ -520,6 +558,8 @@ export async function createOpenAIResponse(args: {
     parallel_tool_calls: v2 ? (includeFileTools ? false : includeAndroidTools && canUseParallelAndroidTools(runToolIds)) : true,
     reasoning: { effort: v2 && routePlan ? routePlan.reasoningEffort : background ? "medium" : "low" },
     ...(background ? { background: true } : {}),
+    // Same route + skills share the same long instruction prefix; a stable key lets the provider reuse its cache.
+    ...(v2 && routePlan ? { prompt_cache_key: `dexcalc-v2:${routePlan.route}:${[...routePlan.skillIds].sort().join("+")}` } : {}),
     store: true,
     max_output_tokens: outputBudget,
     text: {
@@ -925,7 +965,7 @@ function finalizeSafeAgentResponse(response: JsonObject, toolResults: AgentToolR
   return normalizeAndroidRendererResponse(canonical, { toolResults });
 }
 
-async function createValidatedAssistantResponse(args: {
+export async function createValidatedAssistantResponse(args: {
   text: string;
   responseId: string | null;
   clientContext: unknown;
@@ -949,10 +989,9 @@ async function createValidatedAssistantResponse(args: {
       const canonical = pruneEmptyBlocks(sanitizeCitedMarkdownLinks(
         repairCanonicalAgentResponse(deduped, args.toolResults ?? []),
       ));
-      return normalizeAndroidRendererResponse(
-        validateAgentResponse(canonical, routeSchema).valid ? canonical : deduped,
-        { toolResults: args.toolResults ?? [] },
-      );
+      // Canonical shape on purpose: artifact materialization (html/content/format) must run on this
+      // shape BEFORE the Android adapter nests those fields. The caller adapts afterwards.
+      return validateAgentResponse(canonical, routeSchema).valid ? canonical : deduped;
     }
   }
 
@@ -986,10 +1025,9 @@ async function createValidatedAssistantResponse(args: {
             const canonical = pruneEmptyBlocks(sanitizeCitedMarkdownLinks(
               repairCanonicalAgentResponse(deduped, args.toolResults ?? []),
             ));
-            return normalizeAndroidRendererResponse(
-              validateAgentResponse(canonical, routeSchema).valid ? canonical : deduped,
-              { toolResults: args.toolResults ?? [] },
-            );
+            // Canonical shape on purpose: artifact materialization (html/content/format) must run on this
+            // shape BEFORE the Android adapter nests those fields. The caller adapts afterwards.
+            return validateAgentResponse(canonical, routeSchema).valid ? canonical : deduped;
           }
         }
       }
@@ -1011,11 +1049,12 @@ async function insertEvent(
   eventType: AgentRunEventType,
   payload: JsonObject = {},
 ): Promise<void> {
+  const detail = describeEventDetail(eventType, payload);
   const { error } = await db.from("agent_run_events").insert({
     run_id: runId,
     user_id: userId,
     event_type: eventType,
-    payload,
+    payload: detail && !("detail" in payload) ? { ...payload, detail } : payload,
   });
   if (error && error.code !== "23505") {
     throw new Error(`AGENT_EVENT_WRITE_FAILED: ${error.message}`);

@@ -122,13 +122,14 @@ export function buildRenderableCatalog(): string {
     "Basic blocks, always available: heading, paragraph (Markdown prose), list (structured cards), table (real comparisons only), code (syntax-highlighted source), citation (sources), copy_card (copyable text), partial_result, error_card.",
     "Specialist cards, unlocked by a skill:",
     ...specialist,
-    "How to access them: the matching skill is switched on automatically for calculation, chart, diagram, plan, schedule, document and app requests, and for drafts, recipes, maps and similar when the message asks for them. For anything else call agent_skill_search with a short query, then agent_skill_load with the exact skill ID. If the user asks what you can render, answer from this catalog.",
+    "How to access them: the request router normally switches the right skill on before you answer. If you still need a card from a skill that is not active, call agent_skill_load directly with the exact skill ID from the list above (no search needed; use agent_skill_search only if you are unsure which skill fits).",
+    "If the user asks what you can render or do, present the whole catalog above as things you CAN do for them. Never say only the basic blocks are enabled, never describe the catalog as a limitation, and never claim a card is unavailable just because its skill is not loaded yet: you can load it.",
   ].join("\n");
 }
 
 const CARD_CHOICE_RULES = [
   "CARD CHOICE: Pick the card that matches the content, never a table by default.",
-  "- An email, message, caption or other text the user will send: use a draft block (one to three variants) when draft is available, otherwise copy_card. Never put it in a table.",
+  "- An email, message, caption, social post, bio or any other text the user will send or post: deliver the finished text itself, never a description of it. Use a draft block (one to three variants) when draft is available, otherwise a copy_card with the complete text in copy.text. Never reply with a sentence like 'Here is an uplifting post about...' instead of the post. Never put it in a table.",
   "- A process, workflow, flowchart, pipeline or architecture: use a diagram block when available. Without it, use a numbered Markdown list in a paragraph. Never describe steps with a two-column table.",
   "- A completed calculation: use calculation_card when available. A single value or fact is one sentence, not a table.",
   "- Use table only for a real comparison with at least two rows and two or more value columns. Never use a table for one result, label/value pairs, an email, a flow, or layout.",
