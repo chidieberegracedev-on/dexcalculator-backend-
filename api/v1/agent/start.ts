@@ -3,7 +3,6 @@ import { resolveIdempotentSubmissionThreadId } from "../../../src/server/agent-i
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
 import { loadThreadContext } from "../../../src/server/agent-context.js";
-import { loadPreferredNameContext } from "../../../src/server/account-profile.js";
 import { loadAgentMemoryContext, setThreadIncognito } from "../../../src/server/agent-memory.js";
 import {
   buildAgentAttachmentContext,
@@ -13,6 +12,7 @@ import {
 } from "../../../src/server/agent-attachment-index.js";
 import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
 import { inferAgentRoute } from "../../../src/server/agent-routing.js";
+import { isArtifactEditRequest, isExplicitArtifactEditIntent, loadEditableArtifact, splitArtifactReferences } from "../../../src/server/agent-artifact-edit.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments, shouldSendOriginalAgentAttachmentToModel } from "../../../src/server/agent-attachments.js";
 import { linkLibraryUploadsToThread, resolveAttachmentReferences } from "../../../src/server/agent-uploads.js";
 import {
@@ -331,6 +331,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       });
     }
 
+    // A generated file attached via "Ask AI to change this" / "From library" is an ARTIFACT id, not an upload.
+    const artifactSplit = await splitArtifactReferences(context.db, {
+      userId: context.user.id,
+      ids: [...legacyAttachmentIds, ...libraryUploadIds],
+    });
+    const referencedArtifactId = artifactSplit.artifactIds[0] ?? null;
+    if (artifactSplit.artifactIds.length > 0) {
+      legacyAttachmentIds = legacyAttachmentIds.filter((id) => !artifactSplit.artifactIds.includes(id));
+      libraryUploadIds = libraryUploadIds.filter((id) => !artifactSplit.artifactIds.includes(id));
+    }
+
     // Compatibility bridge: if an Android client still puts a Library
     // uploadId in attachmentIds, resolve it to the owning account's ready
     // uploads row and link it to this conversation. Real attachment IDs stay
@@ -392,7 +403,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       message,
       hasAttachments: attachments.length > 0,
     });
-    if (agentV2Enabled && requestedRoute.route === "build") {
+    // "Change it / add a dark theme": revise the newest artifact of this conversation as a new version
+    // instead of letting the chat model claim it edited a file it never rewrote.
+    const wantsEdit = referencedArtifactId
+      ? isExplicitArtifactEditIntent(message)
+      : isArtifactEditRequest(message);
+    const editBase = agentV2Enabled && requestedRoute.route !== "build" && attachments.length === 0 && wantsEdit
+      ? await loadEditableArtifact(context.db, {
+        userId: context.user.id,
+        threadId: thread.id,
+        ...(referencedArtifactId ? { artifactId: referencedArtifactId } : {}),
+      })
+      : null;
+    if (agentV2Enabled && (requestedRoute.route === "build" || editBase)) {
       await startAgentBuild({
         db: context.db,
         userId: context.user.id,
@@ -400,6 +423,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         runId: begun.runId,
         message,
         clientContext: body.clientContext,
+        ...(editBase ? { base: editBase } : {}),
       });
       const envelope = successEnvelope(thread.id, begun.runId, {
         status: "running",
@@ -443,9 +467,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         }));
       }
     }
-    const preferredNameContext = agentV2Enabled
-      ? await loadPreferredNameContext(context.db, context.user.id)
-      : [];
     const memoryContext = agentV2Enabled
       ? await loadAgentMemoryContext(context.db, {
           userId: context.user.id,
@@ -464,7 +485,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         })
       : null;
     const conversationInput = [
-      ...preferredNameContext,
       ...(memoryContext?.input ?? []),
       ...(threadContext?.input ?? []),
       ...(attachmentContext?.input ?? []),

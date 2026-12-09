@@ -121,7 +121,9 @@ export function createAgentBuildStructuredResponse(
   plan: AgentBuildPlan,
   generatedFiles: Array<AgentBuildPlannedFile & { content: string }>,
   stableBlockId?: string,
+  options: { revision?: boolean } = {},
 ): Record<string, unknown> {
+  const revisionNote = " This is a new version; the earlier one is still in your chat.";
   if (generatedFiles.length !== plan.files.length) throw new Error("AGENT_BUILD_FILE_SET_MISMATCH");
   const expected = new Map(plan.files.map((file) => [file.path, file.contentType]));
   const seen = new Set<string>();
@@ -154,7 +156,9 @@ export function createAgentBuildStructuredResponse(
       .replace(/^-|-$/g, "")
       .slice(0, 64) || "dexcalc-document";
     return {
-      summaryText: "Your PDF, " + plan.title + ", is ready to download.",
+      summaryText: options.revision
+        ? "I updated your PDF, " + plan.title + "." + revisionNote
+        : "Your PDF, " + plan.title + ", is ready to download.",
       blocks: [{
         id: blockId,
         type: "download",
@@ -223,7 +227,7 @@ export function createAgentBuildStructuredResponse(
 
   if (plan.outputType === "bundle") {
     return {
-      summaryText: `Your project bundle, ${plan.title}, is ready.`,
+      summaryText: options.revision ? `I updated your project bundle, ${plan.title}.${revisionNote}` : `Your project bundle, ${plan.title}, is ready.`,
       blocks: [{
         id: blockId,
         type: "bundle",
@@ -248,7 +252,9 @@ export function createAgentBuildStructuredResponse(
   }
 
   return {
-    summaryText: `Your website, ${plan.title}, is ready. Open it to preview the page or download its source.`,
+    summaryText: options.revision
+      ? `I updated your website, ${plan.title}.${revisionNote} Open the new card to preview it.`
+      : `Your website, ${plan.title}, is ready. Open it to preview the page or download its source.`,
     blocks: [{
       id: blockId,
       type: "website",
