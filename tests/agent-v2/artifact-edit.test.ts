@@ -62,3 +62,20 @@ test("artifact ids are split from upload ids so they are no longer rejected as u
   assert.deepEqual(result.artifactIds, [artifact]);
   assert.deepEqual(result.otherIds, [upload, "not-a-uuid"]);
 });
+
+import { ARTIFACT_INTENT_SCHEMA, buildArtifactIntentInstructions, couldBeArtifactFollowUp, parseArtifactIntent } from "../../src/server/agent-artifact-edit.js";
+
+test("the intent classifier contract is strict and parses safely", () => {
+  assert.deepEqual(ARTIFACT_INTENT_SCHEMA.properties.intent.enum, ["edit", "new", "chat"]);
+  assert.equal(parseArtifactIntent({ intent: "edit" }), "edit");
+  assert.equal(parseArtifactIntent({ intent: "delete" }), null);
+  assert.equal(parseArtifactIntent("edit"), null);
+  assert.match(buildArtifactIntentInstructions({ title: "Bio Link", kind: "website" }), /Bio Link/);
+});
+
+test("greetings and empty text never trigger a classifier call", () => {
+  assert.equal(couldBeArtifactFollowUp("whatsup"), false);
+  assert.equal(couldBeArtifactFollowUp("ok"), false);
+  assert.equal(couldBeArtifactFollowUp("no it is not yet updated"), true);
+  assert.equal(couldBeArtifactFollowUp("x".repeat(500)), false);
+});
