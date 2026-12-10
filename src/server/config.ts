@@ -12,6 +12,8 @@ export const serverConfig = {
   openaiModelId: read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
   openaiFastModelId: read("OPENAI_FAST_MODEL_ID") ?? read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
   openaiBuildModelId: read("OPENAI_BUILD_MODEL_ID") ?? read("OPENAI_MODEL_ID") ?? "gpt-6-luna",
+  // Token streaming of chat answers; set AGENT_STREAMING=false to fall back to one-shot answers.
+  agentStreamingEnabled: (read("AGENT_STREAMING") ?? "true").toLowerCase() !== "false",
   agentV2Enabled: ["true", "1"].includes((read("AGENT_V2") ?? "").toLowerCase()),
   // Optional comma-separated Supabase Auth user UUIDs for controlled V2 rollout.
   agentV2UserIds: (read("AGENT_V2_USER_IDS") ?? "").split(",").map((value) => value.trim()).filter((value) => /^[0-9a-f-]{36}$/i.test(value)),

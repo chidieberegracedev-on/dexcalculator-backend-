@@ -1,0 +1,39 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_svg_illustration",
+      "type": "svg_illustration",
+      "title": "How compound interest grows",
+      "illustration": {
+        "svg": "<svg viewBox=\"0 0 200 100\" xmlns=\"http://www.w3.org/2000/svg\"><rect x=\"10\" y=\"60\" width=\"30\" height=\"30\" fill=\"currentColor\"/><rect x=\"60\" y=\"40\" width=\"30\" height=\"50\" fill=\"currentColor\"/><rect x=\"110\" y=\"15\" width=\"30\" height=\"75\" fill=\"var(--accent)\"/></svg>",
+        "altText": "Three bars growing taller from left to right",
+        "caption": "Each year earns interest on the previous total.",
+        "aspectRatio": 2.0
+      },
+      "fallbackText": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

@@ -1,0 +1,40 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_html_card",
+      "type": "html_card",
+      "title": "Pricing card",
+      "htmlCard": {
+        "html": "<div class=\"card\"><h2>Pro plan</h2><p>Everything you need</p><button class=\"cta\">Upgrade</button></div>",
+        "css": ".card{background:var(--card);border-radius:16px;padding:16px}.cta{background:var(--accent);color:#fff;border:0;border-radius:12px;padding:10px 16px}",
+        "altText": "A pricing card with an upgrade button",
+        "caption": null,
+        "heightDp": 220
+      },
+      "fallbackText": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

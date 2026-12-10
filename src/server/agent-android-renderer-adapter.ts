@@ -5,6 +5,9 @@
  * materialization then updates the canonical flat blocks. This adapter runs
  * last and is the only place that constructs Android nested DTOs and wire names.
  */
+import { domainOf, faviconFor } from "./agent-web-tools.js";
+import { sanitizeHtmlCard, sanitizeSvg } from "./agent-markup-sanitizer.js";
+
 export const ANDROID_RENDERER_CONTRACT_VERSION = "dexcalc.android.renderer.v1";
 
 export interface AndroidRendererAdapterContext {
@@ -18,7 +21,7 @@ const ACTION_KINDS = new Set([
 
 const BLOCK_ALIASES: Record<string, string> = {
   h: "heading", text: "paragraph", markdown: "paragraph", p: "paragraph",
-  cite: "citation", flow: "diagram", canvas: "diagram", architecture_diagram: "diagram",
+  cite: "citation", svg: "svg_illustration", illustration: "svg_illustration", ui_card: "html_card", flow: "diagram", canvas: "diagram", architecture_diagram: "diagram",
   opts: "options", check: "checklist", imgs: "images", score: "sports", elect: "election",
   conn: "connector", interactivecalculatorblock: "interactive_calculator", calc: "interactive_calculator",
   calculator_widget: "interactive_calculator", interactive_calc: "interactive_calculator",
@@ -387,6 +390,11 @@ function normalizeDiagram(diagramValue: unknown, blockTitle: unknown): Record<st
   };
 }
 
+function sourceDomain(source: Record<string, unknown>): string {
+  if (typeof source.domain === "string" && source.domain.trim()) return source.domain.trim().replace(/^www\./i, "");
+  return typeof source.url === "string" ? domainOf(source.url) : "";
+}
+
 function normalizeCitation(citationValue: unknown): Record<string, any> {
   const citation = isRecord(citationValue) ? { ...citationValue } : {};
   if (Array.isArray(citation.sources)) {
@@ -400,6 +408,8 @@ function normalizeCitation(citationValue: unknown): Record<string, any> {
         url: typeof source.url === "string" ? source.url : null,
         publisher: typeof source.publisher === "string" ? source.publisher
           : typeof source.domain === "string" ? source.domain : null,
+        domain: sourceDomain(source),
+        faviconUrl: faviconFor(sourceDomain(source)),
       };
     });
   }
@@ -594,6 +604,43 @@ function normalizeBlock(block: Record<string, any>, context: AndroidRendererAdap
     next.actions = normalizeActions(next.actions);
   } else if (type === "partial_result" && isRecord(next.partial)) {
     // Android maps the canonical reason enum to its own visible label.
+  } else if (type === "svg_illustration" && isRecord(next.illustration)) {
+    // Model-written markup is sanitized here, the last step before it reaches a phone.
+    const svg = sanitizeSvg(typeof next.illustration.svg === "string" ? next.illustration.svg : "");
+    const altText = typeof next.illustration.altText === "string" ? next.illustration.altText.slice(0, 400) : "";
+    if (svg) {
+      const ratio = Number(next.illustration.aspectRatio);
+      next.illustration = {
+        svg,
+        altText,
+        caption: typeof next.illustration.caption === "string" ? next.illustration.caption.slice(0, 300) : null,
+        aspectRatio: Number.isFinite(ratio) ? Math.min(2.5, Math.max(0.5, ratio)) : 1.5,
+      };
+    } else {
+      next.type = "paragraph";
+      next.text = altText || (typeof next.fallbackText === "string" ? next.fallbackText : "The illustration could not be displayed.");
+      delete next.illustration;
+    }
+  } else if (type === "html_card" && isRecord(next.htmlCard)) {
+    const card = sanitizeHtmlCard(
+      typeof next.htmlCard.html === "string" ? next.htmlCard.html : "",
+      typeof next.htmlCard.css === "string" ? next.htmlCard.css : null,
+    );
+    const altText = typeof next.htmlCard.altText === "string" ? next.htmlCard.altText.slice(0, 400) : "";
+    if (card) {
+      const height = Math.round(Number(next.htmlCard.heightDp));
+      next.htmlCard = {
+        html: card.html,
+        css: card.css,
+        altText,
+        caption: typeof next.htmlCard.caption === "string" ? next.htmlCard.caption.slice(0, 300) : null,
+        heightDp: Number.isFinite(height) ? Math.min(640, Math.max(120, height)) : 280,
+      };
+    } else {
+      next.type = "paragraph";
+      next.text = altText || (typeof next.fallbackText === "string" ? next.fallbackText : "The preview could not be displayed.");
+      delete next.htmlCard;
+    }
   } else if (type === "images") {
     const gallery = isRecord(next.imageGallery) ? next.imageGallery
       : isRecord(next.images) ? next.images
