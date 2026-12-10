@@ -27,6 +27,10 @@ export function isEmptyBlock(block: unknown): boolean {
       return !isRecord(block.codeBlock) || !hasText(block.codeBlock.content);
     case "copy_card":
       return !isRecord(block.copy) || !hasText(block.copy.text);
+    case "svg_illustration":
+      return !isRecord(block.illustration) || !hasText(block.illustration.svg);
+    case "html_card":
+      return !isRecord(block.htmlCard) || !hasText(block.htmlCard.html);
     case "chart": {
       const series = isRecord(block.chart) && Array.isArray(block.chart.series) ? block.chart.series : [];
       return !series.some((item) => isRecord(item) && nonEmptyArray(item.points));

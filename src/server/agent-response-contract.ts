@@ -3262,6 +3262,163 @@ export const AGENT_STRUCTURED_RESPONSE_SCHEMA = {
             ],
             "additionalProperties": false
           },
+{
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "svg_illustration"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "illustration": {
+                "type": "object",
+                "properties": {
+                  "svg": {
+                    "type": "string"
+                  },
+                  "altText": {
+                    "type": "string"
+                  },
+                  "caption": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aspectRatio": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "svg",
+                  "altText",
+                  "caption",
+                  "aspectRatio"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "illustration"
+            ],
+            "additionalProperties": false
+          },
+{
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "html_card"
+                ]
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fallbackText": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "htmlCard": {
+                "type": "object",
+                "properties": {
+                  "html": {
+                    "type": "string"
+                  },
+                  "css": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "altText": {
+                    "type": "string"
+                  },
+                  "caption": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "heightDp": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "html",
+                  "css",
+                  "altText",
+                  "caption",
+                  "heightDp"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "title",
+              "fallbackText",
+              "htmlCard"
+            ],
+            "additionalProperties": false
+          },
           {
             "type": "object",
             "properties": {

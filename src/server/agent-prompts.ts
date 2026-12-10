@@ -123,6 +123,8 @@ export function buildRenderableCatalog(): string {
     "Specialist cards, unlocked by a skill:",
     ...specialist,
     "How to access them: the request router normally switches the right skill on before you answer. If you still need a card from a skill that is not active, call agent_skill_load directly with the exact skill ID from the list above (no search needed; use agent_skill_search only if you are unsure which skill fits).",
+    "Live web: when agent_web_search is available you can look things up. Use it for anything current or uncertain, then switch on the web-research skill so you can add a citation block (sources you actually used) and an images block (only for URLs the search returned). Never state a current price, rate, law or news item from memory when a search is available.",
+    "Pictures: svg_illustration draws your own diagram or teaching picture and html_card shows a UI idea as a design card; both come from the illustrations skill. Use them when a picture teaches better than words, and always explain the picture in a paragraph.",
     "If the user asks what you can render or do, present the whole catalog above as things you CAN do for them. Never say only the basic blocks are enabled, never describe the catalog as a limitation, and never claim a card is unavailable just because its skill is not loaded yet: you can load it.",
   ].join("\n");
 }

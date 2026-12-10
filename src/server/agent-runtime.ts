@@ -59,6 +59,11 @@ import {
 } from "./agent-skill-manager.js";
 import { AGENT_SKILL_PACKAGES } from "./agent-skills.generated.js";
 import { describeEventDetail } from "./agent-thinking.js";
+import {
+  collectRetrievedWebSources, enforceRetrievedSources, executeAgentWebToolCall, getAgentWebToolDeclarations,
+  parseAgentWebToolCalls, readWebConfig, type AgentWebToolCall,
+} from "./agent-web-tools.js";
+import { createThrottledTextWriter, extractStreamableText, readResponsesStream } from "./agent-stream.js";
 import { describeExistingProject, mergeRevisionPlan, type EditableArtifact } from "./agent-artifact-edit.js";
 import {
   normalizeThreadTitle,
@@ -211,6 +216,43 @@ async function openAIRequest(path: string, init: RequestInit): Promise<OpenAIRes
   }
   if (!isRecord(parsed)) throw new Error("OPENAI_INVALID_RESPONSE");
   return parsed as OpenAIResponse;
+}
+
+/** Streams a Responses API request, calling onRawText with the JSON text produced so far. */
+async function openAIStreamRequest(
+  body: Record<string, unknown>,
+  onRawText: (raw: string) => void,
+): Promise<OpenAIResponse> {
+  const httpResponse = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: { ...openAIHeaders() },
+    body: JSON.stringify({ ...body, stream: true }),
+    signal: AbortSignal.timeout(50_000),
+  });
+  if (!httpResponse.ok) {
+    const detail = (await httpResponse.text()).slice(0, 600);
+    throw new Error(`OPENAI_HTTP_${httpResponse.status}: ${detail}`);
+  }
+  const { finalResponse } = await readResponsesStream<OpenAIResponse>(httpResponse, onRawText);
+  return finalResponse;
+}
+
+/**
+ * One growing `assistant_delta` row per run holds the answer text written so far. The phone already joins
+ * these rows into its live text, so a single updated row streams the answer without flooding the event list.
+ */
+function createRunDeltaSink(db: ReturnType<typeof createSupabaseAdminClient>, runId: string, userId: string) {
+  let rowId: number | null = null;
+  return async (text: string): Promise<void> => {
+    if (rowId === null) {
+      const { data, error } = await db.from("agent_run_events")
+        .insert({ run_id: runId, user_id: userId, event_type: "assistant_delta", payload: { deltaText: text } })
+        .select("id").single();
+      if (!error && data) rowId = Number(data.id);
+      return;
+    }
+    await db.from("agent_run_events").update({ payload: { deltaText: text } }).eq("id", rowId);
+  };
 }
 
 function normalizeContextStringList(value: unknown, maxLength = 160): string[] {
@@ -536,6 +578,8 @@ export async function createOpenAIResponse(args: {
     && Number(effectiveContextStats?.readyAttachmentCount ?? 0) > 0;
   const toolDeclarations = [
     ...(includeLibraryTools ? getAgentLibraryToolDeclarations() : []),
+    ...(v2 && routePlan && ["chat", "plan", "calc", "visual", "document"].includes(routePlan.route)
+      ? getAgentWebToolDeclarations(readWebConfig(process.env)) : []),
     ...(includeSkillTools ? getAgentSkillToolDeclarations() : []),
     ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
     ...(includeFileTools ? getAgentFileToolDeclarations() : []),
@@ -582,10 +626,21 @@ export async function createOpenAIResponse(args: {
   };
   if (args.previousResponseId) body.previous_response_id = args.previousResponseId;
 
-  const firstResponse = await openAIRequest("", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+  let firstResponse: OpenAIResponse;
+  if (v2 && !background && args.usageContext && serverConfig.agentStreamingEnabled) {
+    const writer = createThrottledTextWriter({
+      write: createRunDeltaSink(args.usageContext.db, args.usageContext.runId, args.usageContext.userId),
+    });
+    try {
+      firstResponse = await openAIStreamRequest(body, (raw) => writer.push(extractStreamableText(raw)));
+      await writer.flush();
+    } catch {
+      // Streaming must never break a chat turn: fall back to the ordinary one-shot request.
+      firstResponse = await openAIRequest("", { method: "POST", body: JSON.stringify(body) });
+    }
+  } else {
+    firstResponse = await openAIRequest("", { method: "POST", body: JSON.stringify(body) });
+  }
   if (v2 && args.usageContext) {
     await recordAgentUsage(args.usageContext, firstResponse);
   }
@@ -1080,7 +1135,15 @@ export async function getRunEvents(
     .select("id").eq("run_id", runId).eq("user_id", userId)
     .eq("role", "assistant").eq("is_hidden", false)
     .order("seq", { ascending: true }).limit(1).maybeSingle();
-  return (data ?? []).map((row) => {
+  let rows = data ?? [];
+  if (rows.some((row) => row.event_type === "assistant_delta")) {
+    const { data: runRow } = await db.from("agent_runs").select("status").eq("id", runId).eq("user_id", userId).maybeSingle();
+    if (runRow && ["completed", "failed", "cancelled"].includes(String(runRow.status))) {
+      // The final answer exists now; the streamed preview must not be shown a second time.
+      rows = rows.filter((row) => row.event_type !== "assistant_delta");
+    }
+  }
+  return rows.map((row) => {
     const payload = isRecord(row.payload) ? row.payload : {};
     return {
       ...payload,
@@ -1860,8 +1923,8 @@ export async function processInteraction(args: {
   const skillToolCalls = agentV2Enabled
     ? parseAgentSkillToolCalls(args.interaction)
     : [];
-  const libraryToolCalls = agentV2Enabled
-    ? parseAgentLibraryToolCalls(args.interaction)
+  const libraryToolCalls: Array<ReturnType<typeof parseAgentLibraryToolCalls>[number] | AgentWebToolCall> = agentV2Enabled
+    ? [...parseAgentLibraryToolCalls(args.interaction), ...parseAgentWebToolCalls(args.interaction.output)]
     : [];
 
   // Specialist-skill search/load runs on the server, never on Android.
@@ -2077,17 +2140,26 @@ export async function processInteraction(args: {
     const functionResults: JsonObject[] = [];
     const libraryCallIds = new Set(libraryToolCalls.map((call) => call.callId));
     for (const call of libraryToolCalls) {
-      const label = call.name === "agent_library_search" ? "Searching the DexCalc Library metadata"
+      const isWebCall = call.name === "agent_web_search" || call.name === "agent_web_read";
+      const webQuery = isWebCall && typeof call.arguments.query === "string" ? call.arguments.query.slice(0, 120) : null;
+      const webUrl = isWebCall && typeof call.arguments.url === "string" ? call.arguments.url : null;
+      const label = call.name === "agent_web_search" ? "Searching the web"
+        : call.name === "agent_web_read" ? "Reading a web page"
+        : call.name === "agent_library_search" ? "Searching the DexCalc Library metadata"
         : call.name === "agent_library_get" ? "Inspecting the selected Library item"
         : "Reading the selected file content";
       await insertEvent(args.db, args.runId, args.userId, "server_tool_started", {
         toolCallId: call.callId, toolName: call.name, label,
+        ...(webQuery ? { detail: `Searching the web for “${webQuery}”.` } : {}),
+        ...(webUrl ? { detail: `Reading ${webUrl.replace(/^https?:\/\//, "").slice(0, 80)}.` } : {}),
       });
       let result: JsonObject;
       try {
-        result = await executeAgentLibraryToolCall(args.db, {
-          userId: args.userId, threadId: args.threadId, call,
-        });
+        result = isWebCall
+          ? await executeAgentWebToolCall(call as AgentWebToolCall, readWebConfig(process.env))
+          : await executeAgentLibraryToolCall(args.db, {
+            userId: args.userId, threadId: args.threadId, call: call as Parameters<typeof executeAgentLibraryToolCall>[1]["call"],
+          });
       } catch {
         result = { ok: false, code: "LIBRARY_TOOL_EXECUTION_FAILED", message: "The requested Library operation could not be completed." };
       }
@@ -2423,6 +2495,9 @@ export async function processInteraction(args: {
       agentPlan,
       toolResults: runToolResults,
     });
+    // Web citations and images may only point at URLs a web tool really returned in this run.
+    const retrievedWeb = await collectRetrievedWebSources(args.db, args.runId, args.userId);
+    Object.assign(canonicalAssistant, enforceRetrievedSources(canonicalAssistant as JsonObject, retrievedWeb));
     await materializeAgentResponseArtifacts({
       db: args.db,
       userId: args.userId,
