@@ -159,3 +159,51 @@ export function isExplicitArtifactEditIntent(message: string): boolean {
   if (!text || PLAIN_TEXT_REQUEST.test(text)) return false;
   return !(QUESTION_START.test(text) && !EDIT_VERB.test(text.split(/[?.!]/)[0] ?? ""));
 }
+
+export type ArtifactIntent = "edit" | "new" | "chat";
+
+export const ARTIFACT_INTENT_SCHEMA = {
+  type: "object",
+  properties: { intent: { type: "string", enum: ["edit", "new", "chat"] } },
+  required: ["intent"],
+  additionalProperties: false,
+} as const;
+
+export function buildArtifactIntentInstructions(artifact: { title: string; kind: string }): string {
+  return [
+    "You decide what the user's newest message wants, given that this chat already contains a file the assistant built.",
+    `The existing file is a ${artifact.kind} titled "${artifact.title.slice(0, 80)}".`,
+    "Answer with exactly one intent:",
+    "edit = the user wants that existing file changed, extended, restyled, translated, shortened, fixed or regenerated (even if they only say 'make it darker', 'add a pricing section', 'no, it is still the old one' or 'try again').",
+    "new = the user wants a different new file, site, document or PDF built from scratch.",
+    "chat = anything else: questions, explanations, text to copy, calculations, greetings, advice.",
+    "Never answer edit for a question about how something works, or for a request for plain text such as a post or email.",
+  ].join("\n");
+}
+
+export function parseArtifactIntent(value: unknown): ArtifactIntent | null {
+  if (typeof value !== "object" || value === null) return null;
+  const intent = (value as { intent?: unknown }).intent;
+  return intent === "edit" || intent === "new" || intent === "chat" ? intent : null;
+}
+
+/** Cheap pre-filter: is it worth asking the model at all? */
+export function couldBeArtifactFollowUp(message: string): boolean {
+  const text = message.trim();
+  if (text.length < 4 || text.length > 400) return false;
+  if (/^(hi|hey|hello|thanks|thank you|ok|okay|cool|nice|bye|yo|sup|whatsup|what'?s up)\b/i.test(text) && text.split(/\s+/).length <= 4) return false;
+  return true;
+}
+
+/** Newest ready website/PDF in the chat, without loading its files. */
+export async function findRecentArtifactSummary(
+  db: SupabaseClient,
+  args: { userId: string; threadId: string },
+): Promise<{ id: string; title: string; kind: string } | null> {
+  const { data } = await db.from("agent_artifacts").select("id,title,artifact_type,format,created_at")
+    .eq("user_id", args.userId).eq("thread_id", args.threadId).eq("status", "ready")
+    .in("artifact_type", ["website", "file"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (!data) return null;
+  const kind = data.artifact_type === "website" ? "website" : String(data.format ?? "file");
+  return { id: String(data.id), title: String(data.title ?? ""), kind };
+}

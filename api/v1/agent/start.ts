@@ -12,7 +12,7 @@ import {
 } from "../../../src/server/agent-attachment-index.js";
 import { isAgentV2EnabledForUser } from "../../../src/server/config.js";
 import { inferAgentRoute } from "../../../src/server/agent-routing.js";
-import { isArtifactEditRequest, isExplicitArtifactEditIntent, loadEditableArtifact, splitArtifactReferences } from "../../../src/server/agent-artifact-edit.js";
+import { couldBeArtifactFollowUp, findRecentArtifactSummary, isArtifactEditRequest, isExplicitArtifactEditIntent, loadEditableArtifact, splitArtifactReferences } from "../../../src/server/agent-artifact-edit.js";
 import { MAX_ATTACHMENT_COUNT, resolveAgentAttachments, shouldSendOriginalAgentAttachmentToModel } from "../../../src/server/agent-attachments.js";
 import { linkLibraryUploadsToThread, resolveAttachmentReferences } from "../../../src/server/agent-uploads.js";
 import {
@@ -35,6 +35,7 @@ import {
   beginRun,
   createOpenAIResponse,
   startAgentBuild,
+  classifyArtifactIntent,
   processInteraction,
   successEnvelope,
   requireOpenAIConfig,
@@ -405,9 +406,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     });
     // "Change it / add a dark theme": revise the newest artifact of this conversation as a new version
     // instead of letting the chat model claim it edited a file it never rewrote.
-    const wantsEdit = referencedArtifactId
+    let wantsEdit = referencedArtifactId
       ? isExplicitArtifactEditIntent(message)
       : isArtifactEditRequest(message);
+    // Keywords miss natural phrasing ("no, it is still the old one"). When the chat has a file and the keywords
+    // did not decide, a small model call decides; any failure keeps the keyword answer.
+    if (agentV2Enabled && !wantsEdit && !referencedArtifactId && requestedRoute.route !== "build"
+      && attachments.length === 0 && couldBeArtifactFollowUp(message)) {
+      const recent = await findRecentArtifactSummary(context.db, { userId: context.user.id, threadId: thread.id });
+      if (recent) {
+        wantsEdit = (await classifyArtifactIntent({ message, artifact: recent })) === "edit";
+      }
+    }
     const editBase = agentV2Enabled && requestedRoute.route !== "build" && attachments.length === 0 && wantsEdit
       ? await loadEditableArtifact(context.db, {
         userId: context.user.id,
