@@ -64,7 +64,10 @@ import {
   parseAgentWebToolCalls, readWebConfig, type AgentWebToolCall,
 } from "./agent-web-tools.js";
 import { createThrottledTextWriter, extractStreamableText, readResponsesStream } from "./agent-stream.js";
-import { describeExistingProject, mergeRevisionPlan, type EditableArtifact } from "./agent-artifact-edit.js";
+import {
+  ARTIFACT_INTENT_SCHEMA, buildArtifactIntentInstructions, describeExistingProject, mergeRevisionPlan, parseArtifactIntent,
+  type ArtifactIntent, type EditableArtifact,
+} from "./agent-artifact-edit.js";
 import {
   normalizeThreadTitle,
   shouldRefreshThreadSummary,
@@ -216,6 +219,28 @@ async function openAIRequest(path: string, init: RequestInit): Promise<OpenAIRes
   }
   if (!isRecord(parsed)) throw new Error("OPENAI_INVALID_RESPONSE");
   return parsed as OpenAIResponse;
+}
+
+/** Asks a small model whether the message changes the file already in the chat. Falls back to null on any failure. */
+export async function classifyArtifactIntent(args: { message: string; artifact: { title: string; kind: string } }): Promise<ArtifactIntent | null> {
+  try {
+    const response = await openAIRequest("", {
+      method: "POST",
+      body: JSON.stringify({
+        model: serverConfig.openaiFastModelId,
+        instructions: buildArtifactIntentInstructions(args.artifact),
+        input: [{ role: "user", content: [{ type: "input_text", text: args.message.slice(0, 1200) }] }],
+        reasoning: { effort: "none" },
+        max_output_tokens: 40,
+        store: false,
+        text: { format: { type: "json_schema", name: "dexcalc_artifact_intent", strict: true, schema: ARTIFACT_INTENT_SCHEMA }, verbosity: "low" },
+      }),
+    });
+    if (response.status !== "completed") return null;
+    return parseArtifactIntent(JSON.parse(extractText(response)));
+  } catch {
+    return null;
+  }
 }
 
 /** Streams a Responses API request, calling onRawText with the JSON text produced so far. */
