@@ -18,7 +18,8 @@
             "title": "Official source",
             "url": "https://example.com",
             "domain": "example.com",
-            "publisher": "example.com"
+            "publisher": "example.com",
+            "faviconUrl": "https://www.google.com/s2/favicons?domain=example.com&sz=64"
           }
         ]
       }
