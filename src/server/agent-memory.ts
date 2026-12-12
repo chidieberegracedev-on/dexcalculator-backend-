@@ -140,6 +140,19 @@ export function shouldRefreshUserMemorySummary(args: {
   return Number.isFinite(last) && (args.now ?? Date.now()) - last >= 7 * 24 * 60 * 60 * 1000;
 }
 
+/**
+ * Memory is ON by default: a user who has never touched the setting (no row) is treated as enabled, and can turn it
+ * off in the app (Account > DexCalc AI > Data controls) at any time. Set AGENT_MEMORY_DEFAULT_ENABLED=false to restore
+ * the previous opt-in behaviour. An explicit stored choice always wins over the default.
+ */
+export function memoryDefaultEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return (env.AGENT_MEMORY_DEFAULT_ENABLED ?? "true").trim().toLowerCase() !== "false";
+}
+
+export function isMemoryEnabledFor(settings: Row | null, env: Record<string, string | undefined> = process.env): boolean {
+  return settings ? settings.enabled === true : memoryDefaultEnabled(env);
+}
+
 async function getMemorySettings(db: SupabaseClient, userId: string): Promise<Row | null> {
   const { data, error } = await db.from("agent_memory_settings")
     .select("enabled,consent_version,consented_at,updated_at")
@@ -165,8 +178,8 @@ async function loadAgentMemoryOnly(
     getMemorySettings(db, args.userId),
     isThreadIncognito(db, args.userId, args.threadId),
   ]);
-  if (settings?.enabled !== true || incognito) {
-    return { input: [], memoryCount: 0, enabled: settings?.enabled === true, incognito };
+  if (!isMemoryEnabledFor(settings) || incognito) {
+    return { input: [], memoryCount: 0, enabled: isMemoryEnabledFor(settings), incognito };
   }
 
   const { data: core, error: coreError } = await db.from("agent_memories")
@@ -541,7 +554,7 @@ export async function enqueueAgentMemoryExtraction(
     getMemorySettings(db, args.userId),
     isThreadIncognito(db, args.userId, args.threadId),
   ]);
-  if (settings?.enabled !== true || incognito) return false;
+  if (!isMemoryEnabledFor(settings) || incognito) return false;
   const { data: existing, error: readError } = await db.from("agent_memory_jobs")
     .select("status,updated_at")
     .eq("run_id", args.runId)
@@ -596,7 +609,7 @@ export async function processAgentMemoryExtraction(
         .eq("user_id", args.userId).eq("role", "user")
         .order("created_at", { ascending: true }).limit(1).maybeSingle(),
     ]);
-    if (settings?.enabled !== true || incognito || !userResult.data) {
+    if (!isMemoryEnabledFor(settings) || incognito || !userResult.data) {
       await db.from("agent_memory_jobs").update({
         status: "skipped", error_code: incognito ? "THREAD_INCOGNITO" : "MEMORY_DISABLED",
         finished_at: new Date().toISOString(), updated_at: new Date().toISOString(),
@@ -652,7 +665,7 @@ export async function processAgentMemoryExtraction(
       getMemorySettings(db, args.userId),
       isThreadIncognito(db, args.userId, args.threadId),
     ]);
-    if (settingsAfterModel?.enabled !== true || incognitoAfterModel) {
+    if (!isMemoryEnabledFor(settingsAfterModel) || incognitoAfterModel) {
       await db.from("agent_memory_jobs").update({
         status: "skipped",
         error_code: incognitoAfterModel ? "THREAD_INCOGNITO" : "MEMORY_PAUSED",
@@ -920,7 +933,9 @@ export async function getUserMemorySettings(
     args.threadId ? isThreadIncognito(db, args.userId, args.threadId) : Promise.resolve(false),
   ]);
   return {
-    enabled: settings?.enabled === true,
+    enabled: isMemoryEnabledFor(settings),
+    // true while the user has never chosen: memory is on by the default, not by an explicit consent record.
+    isDefault: settings === null,
     consentVersion: settings?.consent_version ?? null,
     consentedAt: settings?.consented_at ?? null,
     threadIncognito: incognito,
