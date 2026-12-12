@@ -641,6 +641,13 @@ function normalizeBlock(block: Record<string, any>, context: AndroidRendererAdap
       next.text = altText || (typeof next.fallbackText === "string" ? next.fallbackText : "The preview could not be displayed.");
       delete next.htmlCard;
     }
+  } else if (type === "media_list" && isRecord(next.mediaList)) {
+    next.mediaList = normalizeMediaList(next.mediaList);
+    if (!Array.isArray((next.mediaList as Record<string, unknown>).items) || ((next.mediaList as Record<string, unknown>).items as unknown[]).length === 0) {
+      next.type = "paragraph";
+      next.text = typeof next.fallbackText === "string" && next.fallbackText ? next.fallbackText : "The list could not be displayed.";
+      delete next.mediaList;
+    }
   } else if (type === "images") {
     const gallery = isRecord(next.imageGallery) ? next.imageGallery
       : isRecord(next.images) ? next.images
@@ -733,4 +740,26 @@ export function normalizeAndroidRendererResponse(
     continuationSuggestions: normalizedSuggestions,
     continuationChips: normalizedSuggestions,
   };
+}
+
+
+/** Image-and-text list used for inline pictures beside points. Only https images survive; sizes and lengths are bounded. */
+export function normalizeMediaList(raw: Record<string, unknown>): Record<string, unknown> {
+  const httpsUrl = (value: unknown): string | null => {
+    if (typeof value !== "string") return null;
+    try { const url = new URL(value.trim()); return url.protocol === "https:" && !url.username && !url.password ? url.href : null; } catch { return null; }
+  };
+  const text = (value: unknown, max: number): string => typeof value === "string" ? value.trim().slice(0, max) : "";
+  const items = (Array.isArray(raw.items) ? raw.items : []).filter(isRecord).map((item, index) => ({
+    id: text(item.id, 60) || `media-${index + 1}`,
+    title: text(item.title, 160),
+    text: text(item.text, 600),
+    imageUrl: httpsUrl(item.imageUrl),
+    imageAlt: text(item.imageAlt, 200),
+    sourceUrl: httpsUrl(item.sourceUrl),
+    sourceLabel: text(item.sourceLabel, 80) || null,
+    badge: text(item.badge, 40) || null,
+    size: ["small", "medium", "large"].includes(String(item.size)) ? String(item.size) : "small",
+  })).filter((item) => item.title || item.text).slice(0, 24);
+  return { layout: raw.layout === "feature" ? "feature" : "thumbnails", items };
 }

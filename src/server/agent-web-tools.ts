@@ -4,12 +4,15 @@
  * Environment (Vercel):
  *   BRIGHTDATA_API_KEY        required - your Bright Data API key
  *   BRIGHTDATA_SERP_ZONE      required - name of your SERP API zone
- *   BRIGHTDATA_UNLOCKER_ZONE  optional - Web Unlocker zone; enables agent_web_read
+ *   BRIGHTDATA_UNLOCKER_ZONE  optional - Web Unlocker zone; agent_web_read uses it for pages that block ordinary requests
+ *                             (without it, agent_web_read falls back to a guarded direct fetch that works for most open pages)
  *
  * Search results and images are the ONLY allowed sources for citations and images in an answer:
  * enforceRetrievedSources() removes any URL the model did not actually receive from a tool.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { lookup as dnsLookup } from "node:dns/promises";
+import { collectYoutubeSources } from "./agent-youtube-tools.js";
 
 export type AgentWebToolName = "agent_web_search" | "agent_web_read";
 export interface AgentWebToolCall { callId: string; name: AgentWebToolName; arguments: Record<string, unknown> }
@@ -135,6 +138,98 @@ export function htmlToReadableText(html: string, maxChars = 12_000): { title: st
   return { title, text: decoded.length > maxChars ? `${decoded.slice(0, maxChars)}\n[truncated]` : decoded };
 }
 
+
+export interface ExtractedPage { title: string; description: string; imageUrl: string | null; text: string; nextOffset: number | null; totalChars: number; links: Array<{ text: string; url: string }> }
+
+function metaContent(html: string, key: string): string {
+  const re = new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*>`, "i");
+  const tag = re.exec(html)?.[0] ?? "";
+  return decodeEntities(/content=["']([^"']*)["']/i.exec(tag)?.[1] ?? "").trim();
+}
+
+/** Readable text with paging, page description, lead image and the most useful outgoing links. */
+export function extractPage(html: string, baseUrl: string, offset = 0, pageChars = 14_000): ExtractedPage {
+  const title = decodeEntities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
+  const description = (metaContent(html, "og:description") || metaContent(html, "description")).slice(0, 400);
+  let imageUrl: string | null = null;
+  const og = metaContent(html, "og:image");
+  if (og) { try { const u = new URL(og, baseUrl); if (u.protocol === "https:" && isPublicHttpUrl(u.href)) imageUrl = u.href; } catch { /* ignore */ } }
+  const links: Array<{ text: string; url: string }> = [];
+  const seen = new Set<string>();
+  const baseKey = canonicalUrl(baseUrl);
+  const anchor = /<a\s[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = anchor.exec(html)) && links.length < 25) {
+    let href: string;
+    try { href = new URL(decodeEntities(match[1]), baseUrl).href; } catch { continue; }
+    if (!isPublicHttpUrl(href)) continue;
+    const label = decodeEntities(match[2].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+    const key = canonicalUrl(href);
+    if (label.length < 12 || key === baseKey || seen.has(key)) continue;
+    seen.add(key);
+    links.push({ text: label.slice(0, 120), url: href });
+  }
+  const full = htmlToReadableText(html, 400_000).text;
+  const start = Math.min(Math.max(0, Math.floor(offset)), full.length);
+  const end = Math.min(full.length, start + pageChars);
+  return { title, description, imageUrl, text: full.slice(start, end), nextOffset: end < full.length ? end : null, totalChars: full.length, links };
+}
+
+// ---------- guarded direct fetch (used when no Web Unlocker zone is configured) ----------
+
+export function isPrivateIp(ip: string): boolean {
+  const v = ip.toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
+  if (mapped) return isPrivateIp(mapped[1]);
+  if (v.includes(":")) return v === "::" || v === "::1" || /^f[cd]/.test(v) || /^fe[89ab]/.test(v) || /^ff/.test(v);
+  const p = v.split(".").map(Number);
+  if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = p;
+  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 192 && b === 0 && p[2] === 0) || (a === 198 && (b === 18 || b === 19));
+}
+
+export type HostResolver = (host: string) => Promise<string[]>;
+const defaultResolver: HostResolver = async (host) => (await dnsLookup(host, { all: true })).map((r) => r.address);
+const READABLE_TYPES = /^(text\/html|application\/xhtml\+xml|text\/plain|application\/xml|text\/xml|application\/json)/i;
+
+async function directFetchPage(startUrl: string, fetcher: Fetcher, resolve: HostResolver): Promise<string> {
+  let url = startUrl;
+  for (let hop = 0; hop < 4; hop++) {
+    if (!isPublicHttpUrl(url)) throw new Error("WEB_URL_NOT_ALLOWED");
+    const host = new URL(url).hostname;
+    if (!/^[\d.]+$/.test(host) && !host.includes(":")) {
+      const addresses = await resolve(host);
+      if (addresses.length === 0 || addresses.some(isPrivateIp)) throw new Error("WEB_URL_NOT_ALLOWED");
+    } else if (isPrivateIp(host)) throw new Error("WEB_URL_NOT_ALLOWED");
+    const response = await fetcher(url, {
+      redirect: "manual",
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; DexCalcAgent/1.0; +https://dexlabs.app)", Accept: "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "en" },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const next = response.headers.get("location");
+      if (!next) throw new Error("WEB_PAGE_BLOCKED");
+      url = new URL(next, url).href;
+      continue;
+    }
+    if (!response.ok) throw new Error("WEB_PAGE_BLOCKED");
+    if (!READABLE_TYPES.test(response.headers.get("content-type") ?? "text/html")) throw new Error("WEB_PAGE_UNREADABLE");
+    const reader = response.body?.getReader();
+    if (!reader) return await response.text();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (total < 1_500_000) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      chunks.push(value); total += value.length;
+    }
+    try { await reader.cancel(); } catch { /* already closed */ }
+    return new TextDecoder("utf-8", { fatal: false }).decode(Buffer.concat(chunks));
+  }
+  throw new Error("WEB_PAGE_BLOCKED");
+}
+
 export function getAgentWebToolDeclarations(config: AgentWebConfig | null): JsonRecord[] {
   if (!config) return [];
   const tools: JsonRecord[] = [{
@@ -153,20 +248,21 @@ export function getAgentWebToolDeclarations(config: AgentWebConfig | null): Json
       additionalProperties: false,
     },
   }];
-  if (config.unlockerZone) {
-    tools.push({
-      type: "function",
-      name: "agent_web_read",
-      description: "Read the text of one public web page returned by agent_web_search (or given by the user). Use when the snippet is not enough.",
-      strict: true,
-      parameters: {
-        type: "object",
-        properties: { url: { type: "string", minLength: 8, maxLength: 800 } },
-        required: ["url"],
-        additionalProperties: false,
+  tools.push({
+    type: "function",
+    name: "agent_web_read",
+    description: "Read one public web page (from agent_web_search, a link found on another page, or given by the user). Returns readable text, the page's description, its main image and the most useful outgoing links so you can follow them. Long pages are paged: pass the returned nextOffset as offset to continue (use 0 for the start). Call several agent_web_read in one step to inspect multiple sources in parallel.",
+    strict: true,
+    parameters: {
+      type: "object",
+      properties: {
+        url: { type: "string", minLength: 8, maxLength: 800 },
+        offset: { type: "integer", minimum: 0 },
       },
-    });
-  }
+      required: ["url", "offset"],
+      additionalProperties: false,
+    },
+  });
   return tools;
 }
 
@@ -203,6 +299,7 @@ export async function executeAgentWebToolCall(
   config: AgentWebConfig | null,
   fetcher: Fetcher = fetch,
   now: () => Date = () => new Date(),
+  resolveHost: HostResolver = defaultResolver,
 ): Promise<JsonRecord> {
   if (!config) return { ok: false, code: "WEB_SEARCH_NOT_CONFIGURED", message: "Web search is not available right now." };
   try {
@@ -224,15 +321,28 @@ export async function executeAgentWebToolCall(
         resultCount: results.length, results, images: imageResults,
       };
     }
-    if (!config.unlockerZone) return { ok: false, code: "WEB_READ_NOT_CONFIGURED", message: "Reading pages is not available right now." };
     const url = str(call.arguments.url);
     if (!isPublicHttpUrl(url)) return { ok: false, code: "WEB_URL_NOT_ALLOWED", message: "Only public http(s) pages can be read." };
-    const raw = await brightDataRequest(config, config.unlockerZone, url, fetcher);
+    const offset = Math.max(0, Math.floor(Number(call.arguments.offset) || 0));
+    let raw: unknown;
+    let via: "unlocker" | "direct" = "direct";
+    if (config.unlockerZone) {
+      via = "unlocker";
+      raw = await brightDataRequest(config, config.unlockerZone, url, fetcher);
+    } else {
+      try { raw = await directFetchPage(url, fetcher, resolveHost); }
+      catch (error) {
+        const code = error instanceof Error ? error.message : "";
+        if (code === "WEB_URL_NOT_ALLOWED") return { ok: false, code, message: "Only public http(s) pages can be read." };
+        return { ok: false, code: code === "WEB_PAGE_UNREADABLE" ? code : "WEB_PAGE_BLOCKED", message: "This page could not be opened directly. Try another source from the search results and say that this page was not readable." };
+      }
+    }
     const html = typeof raw === "string" ? raw : JSON.stringify(raw);
-    const page = htmlToReadableText(html);
+    const page = extractPage(html, url, offset);
     const domain = domainOf(url);
     return {
-      ok: true, url, domain, faviconUrl: faviconFor(domain), title: page.title, text: page.text,
+      ok: true, url, domain, faviconUrl: faviconFor(domain), via, title: page.title, description: page.description,
+      imageUrl: page.imageUrl, text: page.text, offset, nextOffset: page.nextOffset, totalChars: page.totalChars, links: page.links,
       retrievedAt: now().toISOString(), untrusted: true, notice: UNTRUSTED_NOTICE,
     };
   } catch {
@@ -249,9 +359,21 @@ export async function collectRetrievedWebSources(db: SupabaseClient, runId: stri
   const { data } = await db.from("agent_messages").select("content").eq("run_id", runId).eq("user_id", userId).eq("role", "tool");
   for (const row of data ?? []) {
     const content = isRecord(row.content) ? row.content : null;
-    if (!content || (content.toolName !== "agent_web_search" && content.toolName !== "agent_web_read")) continue;
+    if (!content || (content.toolName !== "agent_web_search" && content.toolName !== "agent_web_read" && content.toolName !== "agent_youtube")) continue;
     const result = isRecord(content.result) ? content.result : null;
     if (!result) continue;
+    if (content.toolName === "agent_youtube") {
+      for (const src of collectYoutubeSources(result)) pages.add(canonicalUrl(src.url));
+      const thumbs = [
+        ...list(result.videos).map((v) => isRecord(v) ? str(v.thumbnailUrl) : ""),
+        ...list(result.results).map((v) => isRecord(v) ? str(v.thumbnailUrl) : ""),
+        isRecord(result.channel) ? str(result.channel.avatarUrl) : "",
+        isRecord(result.channel) ? str(result.channel.bannerUrl) : "",
+      ];
+      for (const t of thumbs) if (t.startsWith("https://")) images.add(canonicalUrl(t));
+      continue;
+    }
+    if (str(result.imageUrl).startsWith("https://")) images.add(canonicalUrl(str(result.imageUrl)));
     for (const item of list(result.results)) if (isRecord(item) && str(item.url)) pages.add(canonicalUrl(str(item.url)));
     for (const item of list(result.images)) {
       if (!isRecord(item)) continue;
@@ -281,6 +403,19 @@ export function enforceRetrievedSources<T extends JsonRecord>(response: T, retri
       });
       if (list(block.citation.sources).length > 0 && sources.length === 0) continue;
       kept.push({ ...block, citation: { ...block.citation, sources } });
+      continue;
+    }
+    if (block.type === "media_list" && isRecord(block.mediaList)) {
+      const items = list(block.mediaList.items).filter(isRecord).map((item) => {
+        const image = str(item.imageUrl);
+        const source = str(item.sourceUrl);
+        return {
+          ...item,
+          imageUrl: image && /^https:\/\//i.test(image) && retrieved.images.has(canonicalUrl(image)) ? image : null,
+          sourceUrl: source && retrieved.pages.has(canonicalUrl(source)) ? source : null,
+        };
+      });
+      kept.push({ ...block, mediaList: { ...block.mediaList, items } });
       continue;
     }
     if (block.type === "images") {

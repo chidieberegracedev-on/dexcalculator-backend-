@@ -174,6 +174,12 @@ export function pruneEmptyBlocks<T extends Record<string, unknown>>(value: T): T
           && typeof (card as Record<string, unknown>).html === "string"
           && ((card as Record<string, unknown>).html as string).trim().length > 0;
       }
+      case "media_list": {
+        const media = block.mediaList;
+        return typeof media === "object" && media !== null && !Array.isArray(media)
+          && Array.isArray((media as Record<string, unknown>).items)
+          && ((media as Record<string, unknown>).items as unknown[]).length > 0;
+      }
       case "copy_card": {
         const copy = block.copy;
         return typeof copy === "object" && copy !== null && !Array.isArray(copy)

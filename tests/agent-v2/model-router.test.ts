@@ -26,7 +26,7 @@ test("explicit builds, attachments and tool results bypass the router", () => {
 test("router schema lists real skills and caps the selection", () => {
   const schema: any = createRouteClassifierSchema(["native-content", "visual-output"]);
   assert.deepEqual(schema.properties.skills.items.enum, ["native-content", "visual-output"]);
-  assert.equal(schema.properties.skills.maxItems, 2);
+  assert.equal(schema.properties.skills.maxItems, 3);
   assert.ok(schema.required.includes("skills"));
   assert.deepEqual(parseRouteSkills({ skills: ["native-content", "native-content", "x", 4] }), ["native-content", "x"]);
 });

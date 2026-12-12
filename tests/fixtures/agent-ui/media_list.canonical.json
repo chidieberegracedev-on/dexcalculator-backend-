@@ -1,0 +1,60 @@
+{
+  "version": "1.0",
+  "schemaVersion": "1.0",
+  "mode": "answer",
+  "title": null,
+  "summaryText": "Fixture response summary.",
+  "blocks": [
+    {
+      "id": "fixture_media_list",
+      "type": "media_list",
+      "title": null,
+      "mediaList": {
+        "layout": "thumbnails",
+        "items": [
+          {
+            "id": "m1",
+            "title": "What smoking does to lungs",
+            "text": "Damage builds through repeated exposure.",
+            "imageUrl": "https://images.example.com/lungs.jpg",
+            "imageAlt": "Illustration of lungs",
+            "sourceUrl": "https://example.com/lungs",
+            "sourceLabel": "example.com",
+            "badge": "My first choice",
+            "size": "small"
+          },
+          {
+            "id": "m2",
+            "title": "How kidney stones form",
+            "text": "Crystals gather in the kidney.",
+            "imageUrl": null,
+            "imageAlt": "",
+            "sourceUrl": null,
+            "sourceLabel": null,
+            "badge": null,
+            "size": "small"
+          }
+        ]
+      },
+      "fallbackText": null
+    }
+  ],
+  "continuationSuggestions": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "continuationChips": [
+    {
+      "id": "suggestion_1",
+      "label": "Continue",
+      "prompt": "Show another example.",
+      "iconType": "sparkle"
+    }
+  ],
+  "isPartial": false,
+  "partialReason": null
+}

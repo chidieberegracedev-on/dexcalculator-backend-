@@ -256,7 +256,7 @@ export function needsModelRouter(args: {
   return true;
 }
 
-export const ROUTER_SKILL_LIMIT = 2;
+export const ROUTER_SKILL_LIMIT = 3;
 
 export function createRouteClassifierSchema(skillIds: readonly string[]) {
   return {
