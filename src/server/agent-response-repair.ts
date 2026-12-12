@@ -31,6 +31,8 @@ export function isEmptyBlock(block: unknown): boolean {
       return !isRecord(block.illustration) || !hasText(block.illustration.svg);
     case "html_card":
       return !isRecord(block.htmlCard) || !hasText(block.htmlCard.html);
+    case "media_list":
+      return !isRecord(block.mediaList) || !nonEmptyArray(block.mediaList.items);
     case "chart": {
       const series = isRecord(block.chart) && Array.isArray(block.chart.series) ? block.chart.series : [];
       return !series.some((item) => isRecord(item) && nonEmptyArray(item.points));

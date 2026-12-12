@@ -1,8 +1,8 @@
 ---
 id: illustrations
 name: Illustrations and UI Previews
-version: 0.1.0
-description: Teach and explain with hand-built SVG illustrations, and show UI ideas as in-chat HTML/CSS design cards.
+version: 0.2.0
+description: Teach and explain with hand-built SVG illustrations (downloadable as .svg), and show compact in-chat HTML panels such as pricing cards, budget splits, flows and step cards.
 routes: [chat, visual, plan, calc]
 triggers: [illustrate, illustration, draw me, sketch, infographic, explain visually, mockup, prototype, wireframe, design card, ui card, svg]
 requires_tools: []
@@ -10,19 +10,20 @@ requires_context: []
 allowed_tools: []
 allowed_blocks: [svg_illustration, html_card]
 prompt_modules: []
-token_budget: 1500
+token_budget: 1800
 ---
 
 # Illustrations and UI previews
 
 ## 1. When to use each block
 - svg_illustration: a picture that makes an idea click. Money flows, how interest compounds, a break-even point, a budget split, a simple process, a concept diagram for teaching, a simple icon or badge.
-- html_card: something that looks like a piece of an app or page: a pricing card, a button set, a settings row, a signup form look, a small landing section, a dashboard tile. It is a static preview. Buttons and links do nothing.
+- html_card: a compact panel that sits inside the chat, like a piece of the conversation: pricing or payment-option cards, a budget split with progress bars, a staged plan, a step-by-step process, a region-specific offer, a dashboard tile, a small comparison of two or three options. It is NEVER a whole website or page. If the user wants a real website, that is the artifact-builder skill, and only when they ask for one.
+- Tapping an https link inside an html_card opens it in the browser. Use links only for URLs the user gave you or a tool returned (for example a checkout link the user supplied). Buttons without a link do nothing.
 - Prefer chart or diagram blocks (visual-output skill) for real data plots and strict flowcharts. Use svg_illustration when you need freedom the chart blocks do not give.
 - Always add a short paragraph that explains what the picture shows and how to read it. The picture never replaces the explanation.
 
 ## 2. Hard rules for svg_illustration
-- One complete <svg> with a viewBox (for example viewBox="0 0 400 240"). No width or height attributes.
+- The reader can download an svg_illustration as a real .svg file, so make it a clean standalone picture with a title-worthy composition. One complete <svg> with a viewBox (for example viewBox="0 0 400 240"). No width or height attributes.
 - No script, no foreignObject, no external images, fonts, links or url(http...). Only shapes, paths, text, gradients and markers you draw yourself.
 - Match the app theme with variables, never fixed white or black: fill="currentColor" for text and lines, var(--accent) for the highlight colour, var(--muted) for secondary text, var(--card) for panels, var(--border) for outlines. Leave the background transparent.
 - Keep text short and at least 12 units tall inside the viewBox. Never let labels overlap shapes. Leave 12 units of padding.
@@ -35,6 +36,13 @@ token_budget: 1500
 - Style with CSS variables so it follows the theme: var(--fg) text, var(--muted), var(--card) surface, var(--border), var(--accent) and var(--accent-fg) for primary buttons. Use border-radius 12 to 20px, padding 12 to 20px and a clear type scale.
 - Design for a phone width of about 340px. No fixed widths wider than 100%.
 - heightDp is the card height you expect (120 to 640). Make the card fit without scrolling.
+
+## 3b. Compact panel patterns (html_card)
+- Pricing or payment options: one rounded container with two or three option tiles side by side (flex, gap 10px, each flex:1). Each tile: small label, a large price in var(--accent), a one-line note, and an underlined link line such as "Buy now" only when a real URL exists.
+- Budget or staged spend: a heading row with the total, then one row per stage: label left, amount right, and a thin bar beneath (a div track with background var(--border) and an inner div whose width is the percentage). Add one short sentence per stage when it helps. Amounts must come from the user or be labelled as an example.
+- Process or steps: stacked rows with a small numbered circle, a bold step name and one line of detail. Join them with a thin vertical line, not arrows that need images.
+- Keep to 3 to 6 rows, 14 to 16px body text, and 18 to 28px for the key number. Use the theme variables so dark and light mode both work; never set a white or black background. No emoji-only meaning: a flag or icon may decorate but the text must carry the meaning.
+- Put a short paragraph before the card (what it shows) and, if useful, one after it (what to do next).
 
 ## 4. Explaining carefully
 - Say what the picture shows in one sentence, then walk through it in numbered steps that match labels in the picture.

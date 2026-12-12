@@ -100,6 +100,9 @@ const SKILL_SEARCH_SYNONYMS: Record<string, string[]> = {
   "xlsx": ["artifact-builder"], "csv": ["artifact-builder"], "markdown": ["artifact-builder"], "slides": ["artifact-builder"], "website": ["artifact-builder"],
   "email": ["native-content"], "draft": ["native-content"], "recipe": ["native-content"], "map": ["native-content"],
   "scores": ["native-content"], "images": ["native-content"],
+  "youtube": ["youtube-research"], "channel": ["youtube-research"], "subscribers": ["youtube-research"], "thumbnails": ["youtube-research"],
+  "research": ["web-research"], "investigate": ["web-research"], "sources": ["web-research"], "news": ["web-research"],
+  "illustration": ["illustrations"], "svg": ["illustrations"], "infographic": ["illustrations"], "pricing card": ["illustrations"],
 };
 const PRIMARY_SKILL_BY_ROUTE: Partial<Record<string, string>> = {
   calc: "calculator-workflows",
@@ -259,6 +262,7 @@ export function buildRouterInstructions(): string {
     "Then list up to two skills to switch on BEFORE the assistant answers, so it never has to search for them. Choose a skill only when its cards would clearly improve the answer; use an empty list for plain conversation.",
     "Skills (a skill only works on the routes listed for it):",
     ...skills,
+    "Research and media: any request to research, investigate, analyse or compare using current information, or that needs sources, is web-research. Anything about a YouTube channel, video, subscribers or views is youtube-research together with web-research. A list or explanation that would be clearer with pictures beside each point (topics, products, places, body parts, channels) is web-research. A picture, infographic, pricing card, budget panel or step card inside the chat is illustrations (never build, unless the user asks for a website or file).",
     "Rules: a request for text the user will post, send or paste (LinkedIn post, caption, email, message, bio) is route chat with native-content. A request to repeat or tweak earlier text in a different card is chat, not build. 'Previous route' is only context, never a reason to repeat it.",
   ].join("\n");
 }

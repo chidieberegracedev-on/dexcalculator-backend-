@@ -18,12 +18,13 @@ const imgs = { images: [
   { image: "data:image/png;base64,AAA", title: "inline" },
 ] };
 
-test("configuration needs a key and a SERP zone; page reading needs an unlocker zone", () => {
+test("configuration needs a key and a SERP zone; an unlocker zone is optional", () => {
   assert.equal(readWebConfig({}), null);
   assert.equal(readWebConfig({ BRIGHTDATA_API_KEY: "k" }), null);
   assert.equal(readWebConfig({ BRIGHTDATA_API_KEY: "k", BRIGHTDATA_SERP_ZONE: "z" })!.unlockerZone, null);
   assert.equal(getAgentWebToolDeclarations(null).length, 0);
-  assert.deepEqual(getAgentWebToolDeclarations({ ...config, unlockerZone: null }).map((t) => t.name), ["agent_web_search"]);
+  // Page reading no longer requires an unlocker zone: without one it uses a guarded direct fetch.
+  assert.deepEqual(getAgentWebToolDeclarations({ ...config, unlockerZone: null }).map((t) => t.name), ["agent_web_search", "agent_web_read"]);
   assert.deepEqual(getAgentWebToolDeclarations(config).map((t) => t.name), ["agent_web_search", "agent_web_read"]);
 });
 

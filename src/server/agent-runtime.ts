@@ -60,6 +60,11 @@ import {
 import { AGENT_SKILL_PACKAGES } from "./agent-skills.generated.js";
 import { describeEventDetail } from "./agent-thinking.js";
 import {
+  executeAgentYoutubeToolCall, getAgentYoutubeToolDeclarations, parseAgentYoutubeToolCalls, readYoutubeConfig,
+  type AgentYoutubeToolCall,
+} from "./agent-youtube-tools.js";
+import { RESEARCH_STOP_MESSAGE, readResearchBudget, researchStop } from "./agent-research-budget.js";
+import {
   collectRetrievedWebSources, enforceRetrievedSources, executeAgentWebToolCall, getAgentWebToolDeclarations,
   parseAgentWebToolCalls, readWebConfig, type AgentWebToolCall,
 } from "./agent-web-tools.js";
@@ -398,6 +403,8 @@ export async function createOpenAIResponse(args: {
   allowSkillTools?: boolean;
   /** Disable Library retrieval for internal repair/utility calls. */
   allowLibraryTools?: boolean;
+  /** Set false to force a final answer (no tools at all), e.g. when the research budget is used up. */
+  allowWebTools?: boolean;
   conversationInput?: Array<Record<string, unknown>>;
   conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number; memoryCount?: number; readyAttachmentCount?: number };
 }): Promise<OpenAIResponse> {
@@ -603,8 +610,8 @@ export async function createOpenAIResponse(args: {
     && Number(effectiveContextStats?.readyAttachmentCount ?? 0) > 0;
   const toolDeclarations = [
     ...(includeLibraryTools ? getAgentLibraryToolDeclarations() : []),
-    ...(v2 && routePlan && ["chat", "plan", "calc", "visual", "document"].includes(routePlan.route)
-      ? getAgentWebToolDeclarations(readWebConfig(process.env)) : []),
+    ...(v2 && routePlan && args.allowWebTools !== false && ["chat", "plan", "calc", "visual", "document"].includes(routePlan.route)
+      ? [...getAgentWebToolDeclarations(readWebConfig(process.env)), ...getAgentYoutubeToolDeclarations(readYoutubeConfig(process.env))] : []),
     ...(includeSkillTools ? getAgentSkillToolDeclarations() : []),
     ...(includeAndroidTools ? [createAndroidToolDeclaration(runToolIds)] : []),
     ...(includeFileTools ? getAgentFileToolDeclarations() : []),
@@ -1882,6 +1889,8 @@ export async function processInteraction(args: {
   priorPendingCalls?: PendingAndroidTool[];
   usageComponent?: string;
   serverToolLoopCount?: number;
+  /** Adaptive web/YouTube research accounting (see agent-research-budget.ts). */
+  research?: { rounds: number; toolCalls: number; startedAtMs: number };
   toolValidationRepairAttempted?: boolean;
 }): Promise<ProcessInteractionResult> {
   const interactionId = typeof args.interaction.id === "string" ? args.interaction.id : null;
@@ -1948,9 +1957,11 @@ export async function processInteraction(args: {
   const skillToolCalls = agentV2Enabled
     ? parseAgentSkillToolCalls(args.interaction)
     : [];
-  const libraryToolCalls: Array<ReturnType<typeof parseAgentLibraryToolCalls>[number] | AgentWebToolCall> = agentV2Enabled
-    ? [...parseAgentLibraryToolCalls(args.interaction), ...parseAgentWebToolCalls(args.interaction.output)]
+  const libraryToolCalls: Array<ReturnType<typeof parseAgentLibraryToolCalls>[number] | AgentWebToolCall | AgentYoutubeToolCall> = agentV2Enabled
+    ? [...parseAgentLibraryToolCalls(args.interaction), ...parseAgentWebToolCalls(args.interaction.output), ...parseAgentYoutubeToolCalls(args.interaction.output)]
     : [];
+  const isResearchCall = (call: { name: string }): boolean => call.name === "agent_web_search" || call.name === "agent_web_read" || call.name === "agent_youtube";
+  const researchCallsInRound = libraryToolCalls.filter(isResearchCall);
 
   // Specialist-skill search/load runs on the server, never on Android.
   if (skillToolCalls.length > 0) {
@@ -2147,7 +2158,41 @@ export async function processInteraction(args: {
   // The Library is a two-stage server tool: metadata first, then one exact read.
   // It is independent of Android and can complete even when the device is offline.
   if (libraryToolCalls.length > 0) {
-    if ((args.serverToolLoopCount ?? 0) >= 4) {
+    // Web/YouTube research has its own adaptive budget; only plain Library lookups keep the small fixed loop cap.
+    const researchState = args.research ?? { rounds: 0, toolCalls: 0, startedAtMs: Date.now() };
+    const researchBudget = readResearchBudget(process.env);
+    const hasLibraryOnlyCalls = libraryToolCalls.some((call) => !isResearchCall(call));
+    const researchStopReason = researchCallsInRound.length > 0
+      ? researchStop(researchBudget, researchState, Date.now(), researchCallsInRound.length) : null;
+    if (researchStopReason && !hasLibraryOnlyCalls) {
+      // Budget used up: do not abandon the answer. Answer every pending call with a stop notice and let the
+      // model write the final response from the evidence it already holds, with no tools available.
+      if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+      // Reuses an existing event type (the run-events table has a CHECK constraint on event_type).
+      await insertEvent(args.db, args.runId, args.userId, "server_tool_started", {
+        toolCallId: `research-final-${researchState.rounds}`, toolName: "agent_research",
+        label: "Writing the answer from the evidence gathered", title: "Writing the answer from the evidence gathered",
+        detail: `Research limit reached (${researchStopReason}) after ${researchState.toolCalls} lookups.`,
+      });
+      await saveInteractionState(args.db, args.runId, {
+        interactionId, pendingToolCalls: [], pendingApproval: null,
+        providerState: { ...storedProviderState, agentPlan, clientContext: safeClientContext },
+      });
+      const finalFollowUp = await createOpenAIResponse({
+        previousResponseId: interactionId,
+        functionResults: libraryToolCalls.map((call) => ({
+          type: "function_call_output", call_id: call.callId,
+          output: JSON.stringify({ ok: false, code: "RESEARCH_BUDGET_REACHED", message: RESEARCH_STOP_MESSAGE }),
+        })),
+        clientContext: safeClientContext,
+        routePlanOverride: agentPlan ?? undefined,
+        allowWebTools: false, allowLibraryTools: false, allowSkillTools: false, allowAndroidTools: false,
+        attachmentContextPresent: Number(storedContextStats.readyAttachmentCount ?? 0) > 0,
+        usageContext: { db: args.db, runId: args.runId, userId: args.userId, component: "web_final" },
+      });
+      return processInteraction({ ...args, interaction: finalFollowUp, research: { ...researchState, rounds: researchState.rounds + 1 } });
+    }
+    if (hasLibraryOnlyCalls && (args.serverToolLoopCount ?? 0) >= 4) {
       const assistant = finalizeSafeAgentResponse(buildSafePartialResponse(
         "I reached the Library retrieval limit for this response. Please narrow the search to one file or section.",
       ), runToolResults);
@@ -2164,49 +2209,83 @@ export async function processInteraction(args: {
 
     const functionResults: JsonObject[] = [];
     const libraryCallIds = new Set(libraryToolCalls.map((call) => call.callId));
-    for (const call of libraryToolCalls) {
-      const isWebCall = call.name === "agent_web_search" || call.name === "agent_web_read";
-      const webQuery = isWebCall && typeof call.arguments.query === "string" ? call.arguments.query.slice(0, 120) : null;
-      const webUrl = isWebCall && typeof call.arguments.url === "string" ? call.arguments.url : null;
+    const runLibraryOrResearchCall = async (call: (typeof libraryToolCalls)[number]): Promise<JsonObject> => {
+      const research = isResearchCall(call);
+      const isYoutube = call.name === "agent_youtube";
+      const webQuery = call.name === "agent_web_search" && typeof call.arguments.query === "string" ? call.arguments.query.slice(0, 120) : null;
+      const webUrl = call.name === "agent_web_read" && typeof call.arguments.url === "string" ? call.arguments.url : null;
+      const ytTarget = isYoutube && typeof call.arguments.target === "string" ? call.arguments.target.slice(0, 100) : null;
+      const ytAction = isYoutube && typeof call.arguments.action === "string" ? call.arguments.action : "";
+      const ytDetail: Record<string, string> = {
+        channel_overview: "Checking the channel profile and public statistics",
+        channel_videos: "Reviewing the channel's uploads and view counts",
+        video_details: "Inspecting the video's public details",
+        search: "Searching YouTube",
+      };
       const label = call.name === "agent_web_search" ? "Searching the web"
         : call.name === "agent_web_read" ? "Reading a web page"
+        : isYoutube ? "Researching on YouTube"
         : call.name === "agent_library_search" ? "Searching the DexCalc Library metadata"
         : call.name === "agent_library_get" ? "Inspecting the selected Library item"
         : "Reading the selected file content";
       await insertEvent(args.db, args.runId, args.userId, "server_tool_started", {
-        toolCallId: call.callId, toolName: call.name, label,
+        toolCallId: call.callId, toolName: call.name, label, title: label,
         ...(webQuery ? { detail: `Searching the web for “${webQuery}”.` } : {}),
         ...(webUrl ? { detail: `Reading ${webUrl.replace(/^https?:\/\//, "").slice(0, 80)}.` } : {}),
+        ...(ytTarget ? { detail: `${ytDetail[ytAction] ?? "Checking YouTube"}: ${ytTarget}.` } : {}),
       });
       let result: JsonObject;
       try {
-        result = isWebCall
-          ? await executeAgentWebToolCall(call as AgentWebToolCall, readWebConfig(process.env))
-          : await executeAgentLibraryToolCall(args.db, {
-            userId: args.userId, threadId: args.threadId, call: call as Parameters<typeof executeAgentLibraryToolCall>[1]["call"],
-          });
+        if (call.name === "agent_youtube") result = await executeAgentYoutubeToolCall(call as AgentYoutubeToolCall, readYoutubeConfig(process.env));
+        else if (research) result = await executeAgentWebToolCall(call as AgentWebToolCall, readWebConfig(process.env));
+        else result = await executeAgentLibraryToolCall(args.db, {
+          userId: args.userId, threadId: args.threadId, call: call as Parameters<typeof executeAgentLibraryToolCall>[1]["call"],
+        });
       } catch {
-        result = { ok: false, code: "LIBRARY_TOOL_EXECUTION_FAILED", message: "The requested Library operation could not be completed." };
+        result = { ok: false, code: "LIBRARY_TOOL_EXECUTION_FAILED", message: "The requested operation could not be completed." };
       }
-      functionResults.push({
-        type: "function_call_output",
-        call_id: call.callId,
-        output: JSON.stringify(result),
-      });
       const { error: messageError } = await args.db.from("agent_messages").insert({
-        thread_id: args.threadId,
-        user_id: args.userId,
-        run_id: args.runId,
-        role: "tool",
+        thread_id: args.threadId, user_id: args.userId, run_id: args.runId, role: "tool",
         content: { toolCallId: call.callId, toolName: call.name, result },
       });
       if (messageError) throw new Error("AGENT_LIBRARY_TOOL_MESSAGE_SAVE_FAILED");
+      const readChars = typeof result.totalChars === "number" ? result.totalChars : null;
+      const count = typeof result.resultCount === "number" ? result.resultCount
+        : Array.isArray(result.videos) ? result.videos.length : Array.isArray(result.results) ? result.results.length : null;
+      const ok = result.ok === true;
+      const doneLabels: Record<string, string> = {
+        agent_web_search: "Searched the web", agent_web_read: "Read a web page", agent_youtube: "Researched on YouTube",
+        agent_library_search: "Searched the DexCalc Library", agent_library_get: "Inspected the Library item", agent_library_read: "Read the file content",
+      };
+      const failedLabels: Record<string, string> = {
+        agent_web_search: "Web search did not complete", agent_web_read: "A page could not be read", agent_youtube: "YouTube lookup did not complete",
+      };
+      const ytDone: Record<string, string> = {
+        channel_overview: "Checked the YouTube channel", channel_videos: "Reviewed the channel's uploads",
+        video_details: "Inspected the YouTube video", search: "Searched YouTube",
+      };
+      const doneTitle = ok ? (isYoutube && ytDone[ytAction] ? ytDone[ytAction] : doneLabels[call.name] ?? "Completed")
+        : failedLabels[call.name] ?? "Lookup did not complete";
+      const doneDetail = !ok
+        ? (webUrl ? `${webUrl.replace(/^https?:\/\//, "").slice(0, 70)} could not be opened.` : typeof result.message === "string" ? result.message.slice(0, 160) : undefined)
+        : webQuery ? `“${webQuery}”${count !== null ? ` - ${count} results` : ""}`
+        : webUrl && readChars !== null && typeof result.domain === "string" ? `${result.domain} - ${readChars.toLocaleString("en-US")} characters`
+        : ytTarget ? `${ytTarget}${count !== null ? ` - ${count} videos` : ""}` : undefined;
       await insertEvent(args.db, args.runId, args.userId, "server_tool_completed", {
-        toolCallId: call.callId, toolName: call.name, ok: result.ok === true,
+        toolCallId: call.callId, toolName: call.name, ok, label: doneTitle, title: doneTitle,
         resourceId: typeof result.resourceId === "string" ? result.resourceId : null,
-        resultCount: typeof result.resultCount === "number" ? result.resultCount : null,
+        resultCount: count,
+        ...(doneDetail ? { detail: doneDetail } : {}),
+        ...(!ok ? { errorCode: typeof result.code === "string" ? result.code : "TOOL_FAILED" } : {}),
       });
-    }
+      return { type: "function_call_output", call_id: call.callId, output: JSON.stringify(result) };
+    };
+    // Research calls in one round are independent, so they run in parallel (a round of six page reads takes
+    // about as long as one). Library calls stay sequential.
+    const researchCalls = libraryToolCalls.filter(isResearchCall);
+    const otherCalls = libraryToolCalls.filter((call) => !isResearchCall(call));
+    functionResults.push(...await Promise.all(researchCalls.map(runLibraryOrResearchCall)));
+    for (const call of otherCalls) functionResults.push(await runLibraryOrResearchCall(call));
 
     // Keep metadata search/read sequential. Any unrelated tool call is retried
     // only after the model has seen the Library result.
@@ -2241,7 +2320,13 @@ export async function processInteraction(args: {
       } : undefined,
       usageContext: { db: args.db, runId: args.runId, userId: args.userId, component: "library_tool" },
     });
-    return processInteraction({ ...args, interaction: followUp, serverToolLoopCount: (args.serverToolLoopCount ?? 0) + 1 });
+    return processInteraction({
+      ...args, interaction: followUp,
+      serverToolLoopCount: (args.serverToolLoopCount ?? 0) + (hasLibraryOnlyCalls ? 1 : 0),
+      research: researchCallsInRound.length > 0
+        ? { rounds: researchState.rounds + 1, toolCalls: researchState.toolCalls + researchCallsInRound.length, startedAtMs: researchState.startedAtMs }
+        : args.research,
+    });
   }
 
   if (fileToolCalls.length > 0) {
