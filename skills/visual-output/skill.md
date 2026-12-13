@@ -19,7 +19,7 @@ token_budget: 1500
 | Explain the visual or identify assumptions | paragraph |
 | Show a numeric trend, projection or comparison | chart |
 | Explain process stages, decisions or dependencies | diagram |
-| Preserve exact row-and-column facts | table |
+| Compare two things side by side on the same attributes | table |
 
 ## 2. When not to use it
 
