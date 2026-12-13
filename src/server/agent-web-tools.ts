@@ -436,3 +436,63 @@ export function enforceRetrievedSources<T extends JsonRecord>(response: T, retri
   }
   return { ...response, blocks: kept };
 }
+
+
+export interface ResearchSourceRef { id: string; title: string; url: string; domain: string }
+
+function hostOf(url: string): string {
+  try { return new URL(url).hostname.replace(/^www\./i, ""); } catch { return ""; }
+}
+
+/**
+ * The pages this run actually retrieved, best first: pages that were read, then YouTube pages, then search results.
+ * Used to attach a verified source list to a researched answer even when the model forgot to write a citation block.
+ */
+export function listResearchSourcesFromToolResults(
+  rows: Array<{ toolName: string; result: unknown }>,
+  max = 12,
+): ResearchSourceRef[] {
+  const read: ResearchSourceRef[] = [];
+  const yt: ResearchSourceRef[] = [];
+  const searched: ResearchSourceRef[] = [];
+  const add = (bucket: ResearchSourceRef[], title: string, url: string, domain?: string) => {
+    if (!/^https:\/\//i.test(url)) return;
+    const host = domain && domain.length > 0 ? domain.replace(/^www\./i, "") : hostOf(url);
+    if (!host) return;
+    bucket.push({ id: "", title: (title || host).slice(0, 160), url, domain: host });
+  };
+  for (const { toolName, result } of rows) {
+    if (!isRecord(result) || result.ok !== true) continue;
+    if (toolName === "agent_web_read") add(read, str(result.title), str(result.url), str(result.domain));
+    else if (toolName === "agent_youtube") {
+      for (const src of collectYoutubeSources(result)) add(yt, src.title, src.url, src.domain);
+    } else if (toolName === "agent_web_search") {
+      for (const item of list(result.results)) if (isRecord(item)) add(searched, str(item.title), str(item.url), str(item.domain));
+    }
+  }
+  const seen = new Set<string>();
+  const out: ResearchSourceRef[] = [];
+  for (const ref of [...read, ...yt, ...searched]) {
+    const key = canonicalUrl(ref.url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...ref, id: `src_${out.length + 1}` });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** True when the response already carries at least one citation source. */
+export function hasCitationSources(response: JsonRecord): boolean {
+  return list(response.blocks).some((block) => isRecord(block) && block.type === "citation" && isRecord(block.citation) && list(block.citation.sources).length > 0);
+}
+
+/** Appends a verified "Sources" block when research ran but the model did not cite anything. Never invents a URL. */
+export function ensureResearchCitation<T extends JsonRecord>(response: T, sources: ResearchSourceRef[]): T {
+  if (sources.length === 0 || hasCitationSources(response)) return response;
+  const block = {
+    id: "auto_sources", type: "citation", title: "Sources", fallbackText: null,
+    citation: { text: "", sources },
+  };
+  return { ...response, blocks: [...list(response.blocks), block] };
+}
