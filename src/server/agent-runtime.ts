@@ -65,7 +65,7 @@ import {
 } from "./agent-youtube-tools.js";
 import { RESEARCH_STOP_MESSAGE, readResearchBudget, researchStop } from "./agent-research-budget.js";
 import {
-  collectRetrievedWebSources, enforceRetrievedSources, executeAgentWebToolCall, getAgentWebToolDeclarations,
+  collectRetrievedWebSources, enforceRetrievedSources, ensureResearchCitation, listResearchSourcesFromToolResults, executeAgentWebToolCall, getAgentWebToolDeclarations,
   parseAgentWebToolCalls, readWebConfig, type AgentWebToolCall,
 } from "./agent-web-tools.js";
 import { createThrottledTextWriter, extractStreamableText, readResponsesStream } from "./agent-stream.js";
@@ -2608,6 +2608,17 @@ export async function processInteraction(args: {
     // Web citations and images may only point at URLs a web tool really returned in this run.
     const retrievedWeb = await collectRetrievedWebSources(args.db, args.runId, args.userId);
     Object.assign(canonicalAssistant, enforceRetrievedSources(canonicalAssistant as JsonObject, retrievedWeb));
+    // If research ran but the model wrote no citation block, attach the pages the tools really returned so the app can
+    // show the "N sources" chip. Retrieved from tool results only; nothing is invented.
+    {
+      const { data: toolRows } = await args.db.from("agent_messages").select("content")
+        .eq("run_id", args.runId).eq("user_id", args.userId).eq("role", "tool");
+      const researchRows = (toolRows ?? []).flatMap((row: any) => {
+        const c = row?.content;
+        return c && typeof c === "object" && typeof c.toolName === "string" ? [{ toolName: c.toolName as string, result: c.result as unknown }] : [];
+      });
+      Object.assign(canonicalAssistant, ensureResearchCitation(canonicalAssistant as JsonObject, listResearchSourcesFromToolResults(researchRows)));
+    }
     await materializeAgentResponseArtifacts({
       db: args.db,
       userId: args.userId,
