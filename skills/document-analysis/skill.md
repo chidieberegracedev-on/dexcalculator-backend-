@@ -18,7 +18,7 @@ token_budget: 1500
 |---|---|
 | Explain findings and caveats | paragraph |
 | Main summary of an uploaded file | document_summary |
-| Align several comparable fields or amounts | table |
+| A direct side-by-side comparison of two documents or two sets of amounts (never a plain list of fields) | table |
 | A short set of extracted items with details | list |
 | Open or revisit a known uploaded or generated document | document_reference |
 

@@ -4,7 +4,7 @@ name: Illustrations and UI Previews
 version: 0.2.0
 description: Teach and explain with hand-built SVG illustrations (downloadable as .svg), and show compact in-chat HTML panels such as pricing cards, budget splits, flows and step cards.
 routes: [chat, visual, plan, calc]
-triggers: [illustrate, illustration, draw me, sketch, infographic, explain visually, mockup, prototype, wireframe, design card, ui card, svg]
+triggers: [illustrate, illustration, html illustration, html card, draw me, sketch, infographic, explain visually, mockup, prototype, wireframe, design card, ui card, pricing card, budget panel, step card, card layout, in-chat, svg]
 requires_tools: []
 requires_context: []
 allowed_tools: []
@@ -36,6 +36,13 @@ token_budget: 1800
 - Style with CSS variables so it follows the theme: var(--fg) text, var(--muted), var(--card) surface, var(--border), var(--accent) and var(--accent-fg) for primary buttons. Use border-radius 12 to 20px, padding 12 to 20px and a clear type scale.
 - Design for a phone width of about 340px. No fixed widths wider than 100%.
 - heightDp is the card height you expect (120 to 640). Make the card fit without scrolling.
+
+## 3a. STRICT rules for an "HTML illustration" (html_card)
+- An HTML illustration is a clean piece of UI that sits in the chat: cards, rows, tiles, badges, progress bars, buttons-as-visuals, step lists, price blocks. It is NOT a drawing, a scene, an animation or a website.
+- Never produce decorative art (butterflies, landscapes, characters, abstract shapes) with HTML. If the user wants a picture or a drawing, that is an svg_illustration.
+- Never output a full page, a download, a file or a website for an HTML illustration. Always one html_card block shown inline, with a short sentence before it. Only a request that explicitly says website, web page, HTML file or download goes to the builder.
+- If the subject is not clear ("make an HTML illustration"), ask one short question about what it should show before building, exactly as you do for SVG.
+- Use real content: the user's own numbers, names and links, or clearly labelled example values. Layout: single column, max width of the chat, 14 to 16px text, theme variables only.
 
 ## 3b. Compact panel patterns (html_card)
 - Pricing or payment options: one rounded container with two or three option tiles side by side (flex, gap 10px, each flex:1). Each tile: small label, a large price in var(--accent), a one-line note, and an underlined link line such as "Buy now" only when a real URL exists.

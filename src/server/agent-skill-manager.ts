@@ -102,7 +102,8 @@ const SKILL_SEARCH_SYNONYMS: Record<string, string[]> = {
   "scores": ["native-content"], "images": ["native-content"],
   "youtube": ["youtube-research"], "channel": ["youtube-research"], "subscribers": ["youtube-research"], "thumbnails": ["youtube-research"],
   "research": ["web-research"], "investigate": ["web-research"], "sources": ["web-research"], "news": ["web-research"],
-  "illustration": ["illustrations"], "svg": ["illustrations"], "infographic": ["illustrations"], "pricing card": ["illustrations"],
+  "illustration": ["illustrations"], "illustrate": ["illustrations"], "svg": ["illustrations"], "infographic": ["illustrations"], "pricing card": ["illustrations"],
+  "html card": ["illustrations"], "design card": ["illustrations"], "budget panel": ["illustrations"], "step card": ["illustrations"], "card layout": ["illustrations"], "mockup": ["illustrations"],
 };
 const PRIMARY_SKILL_BY_ROUTE: Partial<Record<string, string>> = {
   calc: "calculator-workflows",
@@ -258,7 +259,7 @@ export function buildRouterInstructions(): string {
     .map((skill) => `- ${skill.id} (routes: ${skill.routes.join("/")}): ${skill.description}`);
   return [
     "You are the DexCalc request router. Read the user's message (and the hints) and decide how the assistant should handle it. Do not answer the user.",
-    "Choose exactly one route: chat (conversation, general knowledge, writing text the user will post or send, advice); calc (a number to compute: loans, tax, interest, margins, conversion); plan (goals, financial plans, checklists, budgets); schedule (reminders, calendar, due dates); document (analysing an attached file); visual (a chart or diagram); build (create a website, PDF, document or downloadable file); app (navigate DexCalc or change its settings).",
+    "Choose exactly one route: chat (conversation, general knowledge, writing text the user will post or send, advice); calc (a number to compute: loans, tax, interest, margins, conversion); plan (goals, financial plans, checklists, budgets); schedule (reminders, calendar, due dates); document (analysing an attached file); visual (a chart or diagram); build (ONLY when the user asks for a website, web page, PDF, document or downloadable file; an HTML illustration, info card, pricing card, budget panel or UI mock shown in the chat is NOT build); app (navigate DexCalc or change its settings).",
     "Then list up to two skills to switch on BEFORE the assistant answers, so it never has to search for them. Choose a skill only when its cards would clearly improve the answer; use an empty list for plain conversation.",
     "Skills (a skill only works on the routes listed for it):",
     ...skills,

@@ -20,7 +20,7 @@ token_budget: 1800
 | One completed authoritative calculator result | calculation_card |
 | Several independent headline values that deserve emphasis | metrics |
 | A computed numeric series or comparison | chart |
-| Multiple exact row/column comparisons | table |
+| A side-by-side comparison of two scenarios on the same figures | table |
 | Explicit what-if exploration | interactive_calculator |
 
 ## 2. When not to use it

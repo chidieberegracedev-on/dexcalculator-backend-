@@ -94,3 +94,38 @@ test("a media_list block validates against the strict response schema", () => {
   ], continuationSuggestions: [], continuationChips: [], isPartial: false, partialReason: null });
   assert.equal(result.valid, true, result.errors.join("; "));
 });
+
+import { ensureResearchCitation, listResearchSourcesFromToolResults } from "../../src/server/agent-web-tools.js";
+import { inferAgentRoute } from "../../src/server/agent-routing.js";
+
+test("researched answers always get a verified source list, built only from tool results", () => {
+  const rows = [
+    { toolName: "agent_web_search", result: { ok: true, results: [
+      { title: "Search hit", url: "https://news.example.com/a", domain: "www.news.example.com" },
+      { title: "Insecure", url: "http://old.example.com/x", domain: "old.example.com" },
+    ] } },
+    { toolName: "agent_web_read", result: { ok: true, title: "Read page", url: "https://docs.example.com/p", domain: "docs.example.com" } },
+    { toolName: "agent_web_read", result: { ok: false, code: "WEB_PAGE_BLOCKED" } },
+    { toolName: "agent_web_search", result: { ok: true, results: [{ title: "Dup", url: "https://docs.example.com/p#frag", domain: "docs.example.com" }] } },
+  ];
+  const sources = listResearchSourcesFromToolResults(rows);
+  assert.deepEqual(sources.map((s) => s.url), ["https://docs.example.com/p", "https://news.example.com/a"], "read pages first, https only, deduplicated");
+  assert.equal(sources[1].domain, "news.example.com");
+  const bare = { blocks: [{ id: "p", type: "paragraph", text: "x" }] };
+  const withSources: any = ensureResearchCitation(bare, sources);
+  assert.equal(withSources.blocks.at(-1).type, "citation");
+  assert.equal(withSources.blocks.at(-1).citation.sources.length, 2);
+  // The model's own citation block is respected; no research means no block.
+  const cited = { blocks: [{ id: "c", type: "citation", citation: { text: "t", sources: [{ id: "1", title: "t", url: "https://a.example/", domain: "a.example" }] } }] };
+  assert.equal(ensureResearchCitation(cited, sources), cited);
+  assert.equal(ensureResearchCitation(bare, []), bare);
+});
+
+test("an HTML illustration is never routed to the website builder, but a real website request still is", () => {
+  for (const message of ["Create an HTML illustration of my pricing", "make an html card for my budget split", "give me an HTML illustration of the checkout flow, a card layout"]) {
+    assert.equal(inferAgentRoute({ message }).route, "chat", message);
+  }
+  for (const message of ["Build me an HTML page for my bakery", "create a landing page website", "make a pricing page I can download"]) {
+    assert.equal(inferAgentRoute({ message }).route, "build", message);
+  }
+});
