@@ -4,7 +4,7 @@ name: Artifact Builder
 version: 0.5.0
 description: Create private websites, downloadable documents, files, PDFs and multi-file bundles for preview and download.
 routes: [build]
-triggers: [website, landing page, html, downloadable file, bundle, zip, pdf, pdf guide, pdf report, Word, docx, Excel, spreadsheet, xlsx, markdown, md, csv, slides, pptx]
+triggers: [website, landing page, html page, html file, downloadable file, bundle, zip, pdf, pdf guide, pdf report, Word, docx, Excel, spreadsheet, xlsx, markdown, md, csv, slides, pptx]
 requires_tools: []
 requires_context: []
 allowed_tools: []
