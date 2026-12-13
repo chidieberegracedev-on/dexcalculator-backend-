@@ -121,6 +121,11 @@ export function inferAgentRoute(args: {
   const explicitPdfCreation = /\b(create|generate|make|produce|prepare|export|build|write)\b.{0,70}\b(pdf|pdf file|pdf guide|pdf report)\b/.test(text)
     || /\b(pdf|pdf file|pdf guide|pdf report)\b.{0,45}\b(create|generate|make|produce|prepare|export)\b/.test(text);
   const buildAssetMention = /\b(website|webpage|web ?page|landing page|one[- ]?pager|html|downloadable|download|file generation|bundle|zip file|build an app|word (?:document|doc|file)|docx|excel|xlsx|spreadsheet file|csv file|markdown file|\.md file|powerpoint|pptx|slide deck)\b/.test(text);
+  // An "HTML illustration", info card, pricing card, budget panel or UI mock shown IN the chat is not a website or a
+  // file. It must never reach the builder just because the word "html" appears; the illustrations skill renders it inline.
+  const inChatIllustration = /\b(illustrations?|illustrate|infographics?|pricing cards?|budget panels?|step cards?|info ?cards?|ui cards?|design cards?|html cards?|card layouts?|mock-?ups?|ui preview|in[- ]chat)\b/.test(text);
+  const explicitSiteOrFile = /\b(website|web ?site|web ?page|landing page|one[- ]?pager|downloadable|download|zip|bundle|pdf|docx|xlsx|csv|spreadsheet file|word (?:document|doc|file)|html (?:page|file|site|website)|\.html)\b/.test(text);
+  if (inChatIllustration && !explicitSiteOrFile) return { route: "chat", confidence: "high" };
   if ((buildAssetMention || explicitPdfCreation) && !conceptualQuestion) return { route: "build", confidence: "high" };
   // A short follow-up that edits something we just built ("make the page shorter", "try the PDF again").
   // It must point at the artifact and must not be a request for plain text (copy card, post, caption...),
