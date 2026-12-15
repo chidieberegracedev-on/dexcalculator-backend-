@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createPromptCacheKey } from "./agent-prompt-cache.js";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { waitUntil } from "@vercel/functions";
@@ -640,7 +641,7 @@ export async function createOpenAIResponse(args: {
     reasoning: { effort: v2 && routePlan ? routePlan.reasoningEffort : background ? "medium" : "low" },
     ...(background ? { background: true } : {}),
     // Same route + skills share the same long instruction prefix; a stable key lets the provider reuse its cache.
-    ...(v2 && routePlan ? { prompt_cache_key: `dexcalc-v2:${routePlan.route}:${[...routePlan.skillIds].sort().join("+")}` } : {}),
+    ...(v2 && routePlan ? { prompt_cache_key: createPromptCacheKey(routePlan.route, routePlan.skillIds) } : {}),
     store: true,
     max_output_tokens: outputBudget,
     text: {
