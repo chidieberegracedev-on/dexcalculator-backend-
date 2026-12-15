@@ -57,24 +57,22 @@ test("loading a knowledge skill returns instructions but no tools or blocks", ()
   assert.deepEqual(skill.allowedBlocks, []);
 });
 
-test("a run may load at most three skills total", () => {
-  const allowed = validateAgentSkillLoadLimit({
-    skillId: "fourth",
-    kind: "knowledge",
-    loadedSkillIds: ["one", "two", "three"],
-    onDemandCapabilitySkillIds: [],
-  });
-  assert.deepEqual(allowed, { ok: false, code: "SKILL_LOAD_LIMIT_REACHED" });
+test("a run can load many skills: there is no practical limit below the catalogue size", () => {
+  const many = Array.from({ length: 12 }, (_, i) => `skill-${i}`);
+  assert.deepEqual(validateAgentSkillLoadLimit({
+    skillId: "next", kind: "knowledge", loadedSkillIds: many, onDemandCapabilitySkillIds: [],
+  }), { ok: true, duplicate: false });
+  assert.deepEqual(validateAgentSkillLoadLimit({
+    skillId: "second-capability", kind: "capability", loadedSkillIds: ["pdf-design", "artifact-builder"],
+    onDemandCapabilitySkillIds: ["artifact-builder", "calculator-workflows"],
+  }), { ok: true, duplicate: false }, "several capability skills may be loaded in one run");
 });
 
-test("a run may load at most one additional capability skill", () => {
-  const allowed = validateAgentSkillLoadLimit({
-    skillId: "second-capability",
-    kind: "capability",
-    loadedSkillIds: ["pdf-design", "artifact-builder"],
-    onDemandCapabilitySkillIds: ["artifact-builder"],
-  });
-  assert.deepEqual(allowed, { ok: false, code: "CAPABILITY_SKILL_LIMIT_REACHED" });
+test("only a runaway loop far above the catalogue size is stopped", () => {
+  const absurd = Array.from({ length: 40 }, (_, i) => `skill-${i}`);
+  assert.deepEqual(validateAgentSkillLoadLimit({
+    skillId: "one-more", kind: "knowledge", loadedSkillIds: absurd, onDemandCapabilitySkillIds: [],
+  }), { ok: false, code: "SKILL_LOAD_LIMIT_REACHED" });
 });
 
 test("reloading an active skill is idempotent and does not consume another slot", () => {

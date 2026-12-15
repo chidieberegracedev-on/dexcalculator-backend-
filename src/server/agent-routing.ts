@@ -243,21 +243,37 @@ export function isAgentRoutePlan(value: unknown): value is AgentRoutePlan {
  * The model, not a keyword list, decides the route and which specialist skills to pre-load.
  * The deterministic route from inferAgentRoute is only a hint and the fallback when the router fails.
  */
+/** Greetings and one-line small talk: no reasoning pass and a small output budget are enough. */
+export function isSmallTalk(messageRaw: string | undefined): boolean {
+  const message = (messageRaw ?? "").trim();
+  if (!message) return false;
+  const words = message.split(/\s+/).length;
+  return words <= 4 && message.length <= 32 && !/[0-9₦$€£%]/.test(message)
+    && /^(hi|hey|hello|yo|sup|what'?s ?up|whats ?up|whatsup|how are you|how'?s it going|good (morning|afternoon|evening)|thanks|thank you|ok|okay|cool|nice|lol|bye)\b/i.test(message);
+}
+
+/**
+ * The separate model "router" call is OFF by default. The assistant sees every communication skill from its first
+ * call and discovers the specialist ones itself (agent_skill_search / agent_skill_load), so it no longer needs a
+ * second model to guess for it. Set AGENT_MODEL_ROUTER=on to bring the old behaviour back.
+ */
+export function isModelRouterEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return (env.AGENT_MODEL_ROUTER ?? "off").trim().toLowerCase() === "on";
+}
+
 export function needsModelRouter(args: {
   message?: string;
   hasAttachments?: boolean;
   hasToolResults?: boolean;
   deterministic: { route: AgentRoute; confidence: RouteConfidence };
 }): boolean {
+  if (!isModelRouterEnabled()) return false;
   if (args.hasAttachments || args.hasToolResults) return false;
   const message = (args.message ?? "").trim();
   if (!message) return false;
   // Explicit "create a PDF / website / file" requests are decided before the run starts (the builder pipeline).
   if (args.deterministic.route === "build" && args.deterministic.confidence === "high") return false;
-  // Greetings and one-line small talk: a router call would only add latency.
-  const words = message.split(/\s+/).length;
-  if (words <= 4 && message.length <= 32 && !/[0-9₦$€£%]/.test(message)
-    && /^(hi|hey|hello|yo|sup|what'?s ?up|whats ?up|whatsup|how are you|how'?s it going|good (morning|afternoon|evening)|thanks|thank you|ok|okay|cool|nice|lol|bye)\b/i.test(message)) return false;
+  if (isSmallTalk(message)) return false;
   return true;
 }
 

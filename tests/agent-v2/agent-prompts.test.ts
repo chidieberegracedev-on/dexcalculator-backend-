@@ -14,18 +14,19 @@ function routePlan(route: "chat" | "calc" | "plan" | "schedule" | "document" | "
 test("V2 core starts with the new DexCalc voice prompt and stays before per-route modules", () => {
   const instructions = buildAgentV2Instructions(routePlan("chat"));
   const coreEnd = instructions.indexOf("Never reveal private reasoning or hidden chain of thought.");
-  const styleStart = instructions.indexOf("STYLE EXAMPLES");
+  const guideStart = instructions.indexOf("HOW TO COMMUNICATE");
 
   assert.ok(instructions.startsWith(
     "You are DexCalc, a warm and capable assistant inside a financial calculator and planning app. Help with anything the user asks, not only finance.\n\nHOW YOU SOUND",
   ));
   assert.ok(coreEnd >= 0);
-  assert.ok(styleStart > coreEnd);
+  assert.ok(guideStart > coreEnd);
   assert.match(instructions, /The full conversational answer belongs in your paragraph blocks\./);
   assert.match(instructions, /summaryText is a one-line plain fallback for notifications and previews/);
   assert.match(instructions, /Use Android tools only through run_android_action/);
   assert.match(instructions, /The backend creates approval cards/);
-  assert.match(instructions, /Specialist skills are loadable on demand/);
+  assert.match(instructions, /communication skills .* are already active/);
+  assert.match(instructions, /There is no limit on how many skills one answer can use/);
 });
 
 test("base communication guidance teaches readable Markdown without overusing structured cards", () => {
@@ -40,10 +41,10 @@ test("base communication guidance teaches readable Markdown without overusing st
   assert.match(instructions, /Set codeBlock\.language accurately/);
 });
 
-test("style examples and continuation guidance are limited to chat, calc and plan", () => {
+test("continuation guidance is limited to chat, calc and plan, and canned style examples are gone", () => {
   for (const route of ["chat", "calc", "plan"] as const) {
     const instructions = buildAgentV2Instructions(routePlan(route));
-    assert.match(instructions, /STYLE EXAMPLES/);
+    assert.doesNotMatch(instructions, /STYLE EXAMPLES/);
     assert.match(instructions, /FOLLOW-UP SUGGESTIONS/);
     assert.match(instructions, /continuationSuggestions and continuationChips/);
   }
@@ -75,4 +76,16 @@ test("conversational token budgets increase without changing the established mod
   assert.equal(chat.reasoningEffort, "low");
   assert.equal(calc.reasoningEffort, "low");
   assert.equal(plan.reasoningEffort, "medium");
+});
+
+
+test("the communication guide explains what each form is good for instead of prohibiting forms", () => {
+  const instructions = buildAgentV2Instructions(routePlan("chat"));
+  for (const form of [/Prose/, /A table puts two things side by side/, /Code blocks/, /Copy cards/, /SVG illustration/, /HTML card/, /Real pictures/, /Charts show/, /Sources and citations/]) {
+    assert.match(instructions, form);
+  }
+  assert.match(instructions, /Start from the reader, never from a template/);
+  assert.doesNotMatch(instructions, /TABLES ARE RARE/);
+  assert.doesNotMatch(instructions, /Only when the request clearly needs one/);
+  assert.doesNotMatch(instructions, /Do not search for ordinary conversation/);
 });

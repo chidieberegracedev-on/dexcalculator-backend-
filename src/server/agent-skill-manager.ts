@@ -1,3 +1,4 @@
+import { readYoutubeConfig } from "./agent-youtube-tools.js";
 import { AGENT_SKILL_PACKAGES, type AgentSkillPackage } from "./agent-skills.generated.js";
 import { activateAgentSkillInRoutePlan, type AgentRoutePlan } from "./agent-routing.js";
 
@@ -201,7 +202,7 @@ const ROUTE_PRIMARY_SKILL: Record<string, string> = {
   document: "document-analysis",
   app: "app-control",
 };
-const MAX_AUTO_SKILLS = 2;
+const MAX_AUTO_SKILLS = 4;
 
 function triggerMatches(message: string, trigger: string): boolean {
   const value = trigger.trim().toLowerCase();
@@ -371,4 +372,36 @@ export function getAgentSkillRegistry(args: {
       missingContext,
     };
   });
+}
+
+
+/**
+ * Communication skills that are part of every ordinary conversation. Their response blocks (pictures, SVG, HTML cards,
+ * charts, diagrams, drafts, images, citations) and guidance are active from the very first model call, so the
+ * assistant can choose the best form straight away instead of discovering it after an extra round trip. They are
+ * guidance only: no phone tools are enabled by them.
+ *
+ * Deliberately NOT here (found with agent_skill_search / agent_skill_load when a request needs them): app-control,
+ * calculator-workflows, document-analysis, financial-planning, plans-and-scheduling, artifact-builder.
+ */
+export const ALWAYS_ON_SKILL_IDS = [
+  "native-content", "visual-output", "illustrations", "web-research", "youtube-research",
+] as const;
+export const ALWAYS_ON_ROUTES: ReadonlySet<string> = new Set(["chat", "calc", "plan", "document", "visual"]);
+
+export function applyAlwaysOnSkills(
+  plan: AgentRoutePlan,
+  env: Record<string, string | undefined> = process.env,
+): AgentRoutePlan {
+  if (!ALWAYS_ON_ROUTES.has(plan.route) || (env.AGENT_ALWAYS_ON_SKILLS ?? "on").trim().toLowerCase() === "off") return plan;
+  let next = plan;
+  for (const id of ALWAYS_ON_SKILL_IDS) {
+    if (next.skillIds.includes(id)) continue;
+    if (id === "youtube-research" && !readYoutubeConfig(env)) continue;
+    const skill = getAgentSkillPackage(id);
+    if (!skill) continue;
+    const toolsBefore = next.toolIds;
+    next = { ...activateAgentSkillInRoutePlan(next, skill, "always_on"), toolIds: toolsBefore };
+  }
+  return next;
 }
