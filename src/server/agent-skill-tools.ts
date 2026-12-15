@@ -28,7 +28,7 @@ const TOOL_DECLARATIONS = [
   {
     type: "function",
     name: "agent_skill_search",
-    description: "Search DexCalc capability and knowledge skills by a focused query. Returns at most three metadata-only matches; it does not load instructions or enable tools.",
+    description: "Search DexCalc capability and knowledge skills by a focused query. Returns the best metadata-only matches; it does not load instructions or enable tools. Search by what the person needs (for example calculations, documents, phone actions, plans, files to build).",
     strict: true,
     parameters: {
       type: "object",
@@ -40,7 +40,7 @@ const TOOL_DECLARATIONS = [
   {
     type: "function",
     name: "agent_skill_load",
-    description: "Load one exact skill ID returned by agent_skill_search. Up to three skills may be loaded per run. A run may load at most one additional capability skill; knowledge skills grant no tools or blocks.",
+    description: "Load one exact skill ID returned by agent_skill_search. There is no fixed limit: load every skill the request needs, and several in one step when more than one applies. Knowledge skills grant no tools or blocks.",
     strict: true,
     parameters: {
       type: "object",
@@ -109,6 +109,8 @@ function relevance(query: string, fields: string[]): number {
   return score;
 }
 
+const MAX_SKILLS_PER_RUN = 40;
+
 export function validateAgentSkillLoadLimit(args: {
   skillId: string;
   kind: "capability" | "knowledge";
@@ -117,10 +119,8 @@ export function validateAgentSkillLoadLimit(args: {
 }): { ok: true; duplicate: boolean } | { ok: false; code: string } {
   const loaded = new Set(args.loadedSkillIds);
   if (loaded.has(args.skillId)) return { ok: true, duplicate: true };
-  if (loaded.size >= 3) return { ok: false, code: "SKILL_LOAD_LIMIT_REACHED" };
-  if (args.kind === "capability" && args.onDemandCapabilitySkillIds.length >= 1) {
-    return { ok: false, code: "CAPABILITY_SKILL_LIMIT_REACHED" };
-  }
+  // No practical limit on how many skills one answer may use; this only stops a runaway loop far above the catalogue size.
+  if (loaded.size >= MAX_SKILLS_PER_RUN) return { ok: false, code: "SKILL_LOAD_LIMIT_REACHED" };
   return { ok: true, duplicate: false };
 }
 
@@ -156,7 +156,7 @@ export function executeAgentSkillToolCall(args: {
     if (Object.keys(args.call.arguments).some((key) => key !== "query") || query.length < 2 || query.length > 120) {
       return { ok: false, code: "INVALID_SKILL_SEARCH_ARGUMENTS", message: "Provide one focused query between 2 and 120 characters." };
     }
-    const staticResults = searchAgentSkills(query, 5, args.currentRoute);
+    const staticResults = searchAgentSkills(query, 6, args.currentRoute);
     const knowledgeResults = (args.knowledgeSkills ?? []).map((skill) => ({
       id: skill.id,
       kind: "knowledge" as const,
@@ -177,7 +177,7 @@ export function executeAgentSkillToolCall(args: {
       })),
     ].filter((item) => item.score > 0)
       .sort((a, b) => b.score - a.score || a.skill.id.localeCompare(b.skill.id))
-      .slice(0, 3).map((item) => item.skill);
+      .slice(0, 6).map((item) => item.skill);
     return {
       ok: true,
       query,

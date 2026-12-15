@@ -50,7 +50,7 @@ import { getStaleAgentRunIds } from "./agent-watchdog.js";
 import { enqueueAgentMemoryExtraction, processAgentMemoryExtraction } from "./agent-memory.js";
 import { buildAgentV2Instructions } from "./agent-prompts.js";
 import {
-  autoActivateRouteSkills,
+  autoActivateRouteSkills, applyAlwaysOnSkills,
   buildActiveSkillInstructions,
   collectAvailableSkillContextIds,
   buildRouterInstructions,
@@ -79,7 +79,7 @@ import {
 } from "./agent-context.js";
 import {
   activateAgentSkillInRoutePlan, createAgentRoutePlan, createRouteResponseSchema, inferAgentRoute,
-  getIncompleteRetryConfig, isAgentRoutePlan, parseRouteClassification, parseRouteSkills, needsModelRouter,
+  getIncompleteRetryConfig, isAgentRoutePlan, isSmallTalk, parseRouteClassification, parseRouteSkills, needsModelRouter,
   createRouteClassifierSchema,
   type AgentRoutePlan,
 } from "./agent-routing.js";
@@ -517,11 +517,13 @@ export async function createOpenAIResponse(args: {
         hasAttachments: args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0),
       }), { message: args.message, availableToolIds, availableContextIds: planContextIds });
       // Greetings and small talk: no reasoning pass and a small budget, so "hey" answers in about a second.
-      if (!routerNeeded && routePlan.route === "chat" && (args.functionResults?.length ?? 0) === 0
+      if (isSmallTalk(args.message) && routePlan.route === "chat" && (args.functionResults?.length ?? 0) === 0
         && !(args.attachmentContextPresent ?? ((args.attachments?.length ?? 0) > 0))
         && (args.message ?? "").trim().length > 0) {
         routePlan = { ...routePlan, reasoningEffort: "none", maxOutputTokens: Math.min(routePlan.maxOutputTokens, 1500) };
       }
+      // Communication skills (pictures, SVG, HTML cards, charts, diagrams, drafts, citations) are active from the first call.
+      routePlan = applyAlwaysOnSkills(routePlan);
       if (routerSkillIds.length > 0) {
         routePlan = selectModelChosenSkills({
           route: routePlan.route, skillIds: routerSkillIds, availableToolIds, availableContextIds: planContextIds,
@@ -557,6 +559,8 @@ export async function createOpenAIResponse(args: {
           maxOutputTokens: routePlan.maxOutputTokens,
         });
         for (const skillId of routePlan.skillIds) {
+          // Always-on communication skills are part of the baseline, not a step worth showing the person.
+          if (routePlan.skillActivationReasons?.[skillId] === "always_on") continue;
           const skill = getAgentSkillPackage(skillId);
           await insertEvent(args.usageContext.db, args.usageContext.runId, args.usageContext.userId, "skill_activated", {
             skillId,

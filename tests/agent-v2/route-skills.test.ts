@@ -130,11 +130,11 @@ test("a reply that opens with a card gets an opening paragraph from the summary"
 
 test("the prompt tells the model to use unlocked cards and never to claim only nine blocks", () => {
   const unlocked = buildAgentV2Instructions(plan("visual", "draw a flowchart"));
-  assert.match(unlocked, /SPECIALIST CARDS ACTIVE/);
+  assert.match(unlocked, /Forms active for this request/);
   assert.match(unlocked, /diagram/);
   const basic = buildAgentV2Instructions(plan("chat", "hi"));
-  assert.match(basic, /never say the basic set is everything/);
-  assert.match(basic, /Never put it in a table/);
+  assert.match(basic, /Specialist forms .* are available through skills/);
+  assert.match(basic, /Deliver the finished text itself, not a description of it/);
 });
 
 test("the prompt carries a catalog of every card and how to unlock it", () => {

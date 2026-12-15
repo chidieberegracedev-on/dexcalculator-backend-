@@ -225,7 +225,7 @@ test("schema subsets: a chat schema is materially smaller than the full renderer
 test("prompt modules: greetings do not load calculator, visual or artifact instructions", () => {
   const plan = createAgentRoutePlan({ route: "chat", message: "Hello", availableToolIds: [] });
   const prompt = buildAgentV2Instructions(plan);
-  assert.match(prompt, /BASE RENDERING/);
+  assert.match(prompt, /HOW TO COMMUNICATE/);
   assert.doesNotMatch(prompt, /INTERACTIVE CALCULATOR/);
   assert.doesNotMatch(prompt, /CHARTS:/);
   assert.doesNotMatch(prompt, /WEBSITE:/);

@@ -58,7 +58,7 @@ test("base route prompt omits specialist renderer instructions until a skill is 
     availableContextIds: ["availableCalculatorIds"],
   });
   const basePrompt = buildAgentV2Instructions(plan);
-  assert.match(basePrompt, /BASE RENDERING/);
+  assert.match(basePrompt, /HOW TO COMMUNICATE/);
   assert.doesNotMatch(basePrompt, /INTERACTIVE CALCULATOR:/);
   assert.doesNotMatch(basePrompt, /CALCULATION CARD:/);
 
@@ -162,4 +162,40 @@ test("skill search resolves audit synonyms and boosts the current route", () => 
     assert.equal(searchAgentSkills(query, 3, route)[0]?.id, expected, query);
   }
   assert.equal(searchAgentSkills("unmatched specialist request", 3, "schedule")[0]?.id, "plans-and-scheduling");
+});
+
+import { ALWAYS_ON_SKILL_IDS, applyAlwaysOnSkills } from "../../src/server/agent-skill-manager.js";
+import { createRouteResponseSchema } from "../../src/server/agent-routing.js";
+import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "../../src/server/agent-response-contract.js";
+
+test("communication skills are active from the first call, so pictures, cards and charts are allowed straight away", () => {
+  const plan = applyAlwaysOnSkills(
+    createAgentRoutePlan({ route: "chat", message: "what is the tallest building in the world", availableToolIds: [] }),
+    { YOUTUBE_DATA_API_KEY: "k" },
+  );
+  for (const id of ALWAYS_ON_SKILL_IDS) assert.ok(plan.skillIds.includes(id), id);
+  for (const block of ["svg_illustration", "html_card", "media_list", "images", "chart", "diagram", "draft", "citation"]) {
+    assert.ok(plan.allowedBlockTypes.includes(block), `${block} must be allowed on the first call`);
+  }
+  assert.deepEqual(plan.toolIds, [], "communication skills never enable phone tools");
+  const schema: any = createRouteResponseSchema(AGENT_STRUCTURED_RESPONSE_SCHEMA as any, "chat", plan.allowedBlockTypes);
+  const types = schema.properties.blocks.items.anyOf.map((v: any) => v.properties.type.enum[0]);
+  assert.ok(types.includes("svg_illustration") && types.includes("html_card") && types.includes("media_list"));
+  const instructions = buildAgentV2Instructions(plan);
+  assert.match(instructions, /SVG|svg_illustration/);
+  assert.match(instructions, /HTML card/);
+});
+
+test("specialist skills stay on demand, YouTube guidance needs its API key, and the preload can be switched off", () => {
+  const base = createAgentRoutePlan({ route: "chat", message: "hello", availableToolIds: [] });
+  const plan = applyAlwaysOnSkills(base, {});
+  for (const id of ["app-control", "calculator-workflows", "document-analysis", "financial-planning", "plans-and-scheduling", "artifact-builder"]) {
+    assert.ok(!plan.skillIds.includes(id), `${id} must not be preloaded`);
+  }
+  assert.ok(!plan.skillIds.includes("youtube-research"), "no YouTube key, no YouTube guidance");
+  assert.deepEqual(applyAlwaysOnSkills(base, { AGENT_ALWAYS_ON_SKILLS: "off" }).skillIds, []);
+  // The builder and phone-action routes stay lean.
+  for (const route of ["build", "app", "schedule"] as const) {
+    assert.deepEqual(applyAlwaysOnSkills(createAgentRoutePlan({ route, message: "x", availableToolIds: [] }), {}).skillIds, []);
+  }
 });
