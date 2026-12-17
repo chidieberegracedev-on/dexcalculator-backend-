@@ -19,6 +19,7 @@ test("golden: empty account has low confidence and no displayed score", () => {
   const result = calculateMoneyScore({ asOf, transactions: [], accounts: [] });
   assert.equal(result.confidence, "low");
   assert.equal(result.score, null);
+  assert.ok(result.components.every((component) => component.score === null));
   assert.equal(result.window.transaction_count, 0);
   assert.match(result.confidence_message ?? "", /10 transactions/);
 });
