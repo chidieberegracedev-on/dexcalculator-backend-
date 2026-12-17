@@ -35,6 +35,7 @@ import { validateAndroidToolArguments } from "./agent-tool-arguments.js";
 import { getAgentFileToolDeclarations, parseAgentFileToolCalls, executeAgentFileToolCall } from "./agent-file-tools.js";
 import { getAgentLibraryToolDeclarations, parseAgentLibraryToolCalls, executeAgentLibraryToolCall } from "./agent-library-tools.js";
 import { getAgentSkillToolDeclarations, parseAgentSkillToolCalls, executeAgentSkillToolCall, loadEnabledKnowledgeSkills, validateAgentSkillLoadLimit, type AgentKnowledgeSkill } from "./agent-skill-tools.js";
+import { getMoneyManagerToolDeclarations, parseMoneyManagerToolCalls, executeMoneyManagerToolCall } from "./money-manager-tools.js";
 import { normalizeAndroidRendererResponse } from "./agent-android-renderer-adapter.js";
 import {
   buildDeviceContextInput,
@@ -411,6 +412,8 @@ export async function createOpenAIResponse(args: {
   allowLibraryTools?: boolean;
   /** Set false to force a final answer (no tools at all), e.g. when the research budget is used up. */
   allowWebTools?: boolean;
+  /** Disable Money Manager server reads for a final repair/fallback pass. */
+  allowMoneyTools?: boolean;
   conversationInput?: Array<Record<string, unknown>>;
   conversationContextStats?: { estimatedTokens: number; recentMessageCount: number; attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number; memoryCount?: number; readyAttachmentCount?: number };
 }): Promise<OpenAIResponse> {
@@ -612,6 +615,7 @@ export async function createOpenAIResponse(args: {
   const includeAndroidTools = args.allowAndroidTools !== false && runToolIds.length > 0;
   const includeSkillTools = v2 && args.allowSkillTools !== false;
   const includeLibraryTools = v2 && args.allowLibraryTools !== false;
+  const includeMoneyTools = v2 && args.allowMoneyTools !== false && Boolean(routePlan && ["chat", "plan", "calc", "visual", "document"].includes(routePlan.route));
   const modelForRoute = routePlan?.modelTier === "fast" ? serverConfig.openaiFastModelId
     : routePlan?.modelTier === "build" ? serverConfig.openaiBuildModelId : serverConfig.openaiModelId;
   const effectiveContextStats = args.conversationContextStats
@@ -620,6 +624,7 @@ export async function createOpenAIResponse(args: {
     && Number(effectiveContextStats?.readyAttachmentCount ?? 0) > 0;
   const toolDeclarations = [
     ...(includeLibraryTools ? getAgentLibraryToolDeclarations() : []),
+    ...(includeMoneyTools ? getMoneyManagerToolDeclarations() : []),
     ...(v2 && routePlan && args.allowWebTools !== false && ["chat", "plan", "calc", "visual", "document"].includes(routePlan.route)
       ? [...getAgentWebToolDeclarations(readWebConfig(process.env)), ...getAgentYoutubeToolDeclarations(readYoutubeConfig(process.env))] : []),
     ...(includeSkillTools ? getAgentSkillToolDeclarations() : []),
@@ -1902,6 +1907,8 @@ export async function processInteraction(args: {
   /** Adaptive web/YouTube research accounting (see agent-research-budget.ts). */
   research?: { rounds: number; toolCalls: number; startedAtMs: number };
   toolValidationRepairAttempted?: boolean;
+  /** User-JWT client for all Money Manager reads; never use the service client for ledger reads. */
+  moneyDb?: SupabaseClient;
 }): Promise<ProcessInteractionResult> {
   const interactionId = typeof args.interaction.id === "string" ? args.interaction.id : null;
   const agentV2Enabled = isAgentV2EnabledForUser(args.userId);
@@ -1967,6 +1974,7 @@ export async function processInteraction(args: {
   const skillToolCalls = agentV2Enabled
     ? parseAgentSkillToolCalls(args.interaction)
     : [];
+  const moneyToolCalls = agentV2Enabled ? parseMoneyManagerToolCalls(args.interaction.output) : [];
   const libraryToolCalls: Array<ReturnType<typeof parseAgentLibraryToolCalls>[number] | AgentWebToolCall | AgentYoutubeToolCall> = agentV2Enabled
     ? [...parseAgentLibraryToolCalls(args.interaction), ...parseAgentWebToolCalls(args.interaction.output), ...parseAgentYoutubeToolCalls(args.interaction.output)]
     : [];
@@ -2163,6 +2171,69 @@ export async function processInteraction(args: {
       usageContext: { db: args.db, runId: args.runId, userId: args.userId, component: "skill_tool" },
     });
     return processInteraction({ ...args, interaction: followUp, serverToolLoopCount: (args.serverToolLoopCount ?? 0) + 1 });
+  }
+
+  // Money Manager tools are a server-side boundary: ledger reads use the caller JWT,
+  // while money_propose_action is the only service-role write and only inserts a pending row.
+  // Keep these calls separate from other tool families so no requested tool call is dropped.
+  if (moneyToolCalls.length > 0) {
+    const functionResults: JsonObject[] = [];
+    const moneyCallIds = new Set(moneyToolCalls.map((call) => call.callId));
+    const atLimit = (args.serverToolLoopCount ?? 0) >= 4;
+    for (const call of moneyToolCalls) {
+      await insertEvent(args.db, args.runId, args.userId, "server_tool_started", {
+        toolCallId: call.callId, toolName: call.name,
+        label: atLimit ? "Finishing without another Money Manager lookup" : "Reading your Money Manager data",
+      });
+      const result = atLimit
+        ? { ok: false, code: "MONEY_TOOL_LOOP_LIMIT", message: "The Money Manager lookup limit was reached. Answer from the data already retrieved." }
+        : await executeMoneyManagerToolCall({
+          call, userId: args.userId, moneyDb: args.moneyDb ?? null, adminDb: args.db,
+        });
+      functionResults.push({ type: "function_call_output", call_id: call.callId, output: JSON.stringify(result) });
+      const { error: messageError } = await args.db.from("agent_messages").insert({
+        thread_id: args.threadId, user_id: args.userId, run_id: args.runId,
+        role: "tool", content: { toolCallId: call.callId, toolName: call.name, result },
+      });
+      if (messageError) throw new Error("MONEY_MANAGER_TOOL_MESSAGE_SAVE_FAILED");
+      await insertEvent(args.db, args.runId, args.userId, "server_tool_completed", {
+        toolCallId: call.callId, toolName: call.name, ok: result.ok === true,
+      });
+    }
+    for (const item of args.interaction.output ?? []) {
+      if (item.type !== "function_call" || typeof item.call_id !== "string" || moneyCallIds.has(item.call_id)) continue;
+      functionResults.push({
+        type: "function_call_output", call_id: item.call_id,
+        output: JSON.stringify({
+          ok: false, code: "MONEY_MANAGER_TOOLS_MUST_RUN_ALONE",
+          message: "Money Manager lookups were processed first. Retry the other tool after reviewing that result.",
+        }),
+      });
+    }
+    if (!interactionId) throw new Error("OPENAI_RESPONSE_ID_MISSING");
+    await saveInteractionState(args.db, args.runId, {
+      interactionId, pendingToolCalls: [], pendingApproval: null,
+      providerState: { ...storedProviderState, agentPlan, clientContext: safeClientContext },
+    });
+    const followUp = await createOpenAIResponse({
+      previousResponseId: interactionId,
+      functionResults,
+      clientContext: safeClientContext,
+      routePlanOverride: agentPlan ?? undefined,
+      attachmentContextPresent: Number(storedContextStats.readyAttachmentCount ?? 0) > 0,
+      conversationContextStats: Object.keys(storedContextStats).length ? storedContextStats as {
+        estimatedTokens: number; recentMessageCount: number;
+        attachmentManifestCount?: number; retrievedAttachmentChunkCount?: number;
+        memoryCount?: number; readyAttachmentCount?: number;
+      } : undefined,
+      allowMoneyTools: !atLimit,
+      ...(atLimit ? { allowWebTools: false, allowLibraryTools: false, allowSkillTools: false, allowAndroidTools: false } : {}),
+      usageContext: { db: args.db, runId: args.runId, userId: args.userId, component: "money_manager_tool" },
+    });
+    return processInteraction({
+      ...args, interaction: followUp,
+      serverToolLoopCount: (args.serverToolLoopCount ?? 0) + 1,
+    });
   }
 
   // The Library is a two-stage server tool: metadata first, then one exact read.
@@ -3334,6 +3405,7 @@ export async function processNextAgentBuildStep(args: {
 
 export async function submitToolResults(args: {
   db: ReturnType<typeof createSupabaseAdminClient>;
+  moneyDb?: SupabaseClient;
   run: JsonObject;
   userId: string;
   runId: string;
@@ -3484,6 +3556,7 @@ export async function submitToolResults(args: {
   });
   return processInteraction({
     db: args.db,
+    moneyDb: args.moneyDb,
     interaction,
     runId: args.runId,
     threadId: String(args.run.thread_id),
@@ -3495,6 +3568,7 @@ export async function submitToolResults(args: {
 
 export async function submitApproval(args: {
   db: ReturnType<typeof createSupabaseAdminClient>;
+  moneyDb?: SupabaseClient;
   run: JsonObject;
   userId: string;
   runId: string;
@@ -3533,6 +3607,7 @@ export async function submitApproval(args: {
         ?? args.toolResult.error ?? (ok ? {} : (args.userNote || "The approved device action did not complete."));
       return submitToolResults({
         db: args.db,
+        moneyDb: args.moneyDb,
         run: args.run,
         runId: args.runId,
         userId: args.userId,
@@ -3590,6 +3665,7 @@ export async function submitApproval(args: {
   });
   return processInteraction({
     db: args.db,
+    moneyDb: args.moneyDb,
     interaction,
     runId: args.runId,
     threadId: String(args.run.thread_id),
