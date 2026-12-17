@@ -7,7 +7,7 @@ function dateBefore(days: number): string {
   return new Date(Date.parse(asOf + "T00:00:00Z") - days * 86_400_000).toISOString().slice(0, 10);
 }
 function transactionSet(income: number, expenseAmounts: number[], startDaysAgo = 89) {
-  const rows = [{ amount: income, kind: "income" as const, occurredOn: dateBefore(startDaysAgo) }];
+  const rows: Array<{ amount: number; kind: "income" | "expense"; occurredOn: string }> = [{ amount: income, kind: "income", occurredOn: dateBefore(startDaysAgo) }];
   expenseAmounts.forEach((amount, index) => rows.push({
     amount, kind: "expense" as const, occurredOn: dateBefore(Math.max(0, startDaysAgo - index * 3)),
   }));
@@ -61,7 +61,7 @@ test("golden: goal at 25% progress halfway through its deadline scores 50", () =
     asOf,
     transactions: transactionSet(1000, tenExpenseAmounts),
     accounts: [],
-    goals: [{ targetAmount: 1000, savedAmount: 250, createdOn: "2026-06-19", targetDate: "2026-12-15" }],
+    goals: [{ targetAmount: 1000, savedAmount: 250, createdOn: "2026-09-18", targetDate: "2027-03-17" }],
   });
   assert.equal(result.components.find((part) => part.key === "goals")?.score, 50);
 });
