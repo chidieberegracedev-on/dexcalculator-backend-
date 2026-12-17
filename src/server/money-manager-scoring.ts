@@ -290,12 +290,16 @@ export function calculateMoneyScore(input: MoneyScoreInput): MoneyScoreResult {
     ? (days < 14 ? "Building your score: at least 14 days of history are needed." : "Building your score: at least 10 transactions are needed.")
     : null;
 
+  const visibleComponents = confidence === "low"
+    ? components.map((component) => ({ ...component, score: null }))
+    : components;
+
   return {
     score,
     confidence,
     ruleset_version: 1,
     window: { start: windowStart, end: input.asOf, days, transaction_count: transactionCount },
-    components,
+    components: visibleComponents,
     confidence_message: confidenceMessage,
   };
 }
