@@ -221,6 +221,21 @@ test("invalid proposals do not write a row", async () => {
   assert.equal(writeDb.tables.get("money_agent_actions")?.length, 0);
 });
 
+test("Money Manager insights are unexpired, severity-ranked, and capped at three", async () => {
+  const db = userDb("full");
+  db.seed("money_insights",
+    { id: "i-info", user_id: "user-a", status: "new", kind: "data_gap", severity: "info", title: "Info", body: "Info", data: {}, impact_amount: 10000, dedupe_key: "i-info", generated_for: "2026-12-17", expires_at: "2026-12-19T00:00:00Z" },
+    { id: "i-warning", user_id: "user-a", status: "new", kind: "low_cushion", severity: "warning", title: "Warning", body: "Warning", data: {}, impact_amount: 10, dedupe_key: "i-warning", generated_for: "2026-12-16", expires_at: "2026-12-19T00:00:00Z" },
+    { id: "i-celebrate", user_id: "user-a", status: "seen", kind: "goal_reached", severity: "celebrate", title: "Celebrate", body: "Celebrate", data: {}, impact_amount: 5, dedupe_key: "i-celebrate", generated_for: "2026-12-16", expires_at: "2026-12-19T00:00:00Z" },
+    { id: "i-expired", user_id: "user-a", status: "new", kind: "budget_pace", severity: "warning", title: "Expired", body: "Expired", data: {}, impact_amount: 99999, dedupe_key: "i-expired", generated_for: "2026-12-17", expires_at: "2026-12-16T00:00:00Z" },
+    { id: "i-tip", user_id: "user-a", status: "new", kind: "subscription_unused", severity: "tip", title: "Tip", body: "Tip", data: {}, impact_amount: 50, dedupe_key: "i-tip", generated_for: "2026-12-15", expires_at: "2026-12-19T00:00:00Z" },
+  );
+  const result: any = await run(db, call("money_get_insights"));
+  assert.deepEqual(result.insights.map((item: any) => item.id), ["i-warning", "i-celebrate", "i-tip"]);
+  assert.equal(result.count, 3);
+  assert.equal(result.insights.some((item: any) => item.id === "i-expired"), false);
+});
+
 test("missing schema fails closed with a readiness result", async () => {
   const db = new FakeDb();
   db.failTables.add("money_profiles");
