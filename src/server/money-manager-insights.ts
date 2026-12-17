@@ -174,7 +174,7 @@ export function generateMoneyInsights(input: MoneyInsightInput): MoneyInsightDra
         title: "Spending is up in " + category.categoryName,
         body: "This month's " + category.categoryName + " spending is " + increasePct + "% above its four-week median.",
         data: { category_id: category.categoryId, category_name: category.categoryName, current_month_total: minorToMajor(current), four_week_median: minorToMajor(median), increase_percent: increasePct },
-        impact_amount: minorToMajor(current - median),
+        impact_amount: minorToMajor((current - median) * 12),
         dedupe_key: "category_spike:" + category.categoryId + ":" + input.asOf.slice(0, 7),
       }));
     }
