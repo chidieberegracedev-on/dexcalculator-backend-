@@ -29,8 +29,8 @@ test("skill packages: every Android tool allowlist entry belongs to the canonica
   }
 });
 
-test("skill packages: eleven versioned packages have unique IDs and bounded prompt budgets", () => {
-  assert.equal(AGENT_SKILL_PACKAGES.length, 11);
+test("skill packages: twelve versioned packages have unique IDs and bounded prompt budgets", () => {
+  assert.equal(AGENT_SKILL_PACKAGES.length, 12);
   const ids = AGENT_SKILL_PACKAGES.map((skill) => skill.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const skill of AGENT_SKILL_PACKAGES) {
