@@ -53,7 +53,6 @@ export function buildCategorySpikeInputs(
     if (!day) continue;
     if (day >= monthStart && day <= asOf) {
       current.set(id, (current.get(id) ?? 0) + amount);
-      continue;
     }
     const daysAgo = moneyDateDaysBetween(day, asOf);
     if (daysAgo < 1 || daysAgo > 28) continue;
