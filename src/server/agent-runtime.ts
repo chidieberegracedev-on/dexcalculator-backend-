@@ -6,6 +6,7 @@ import { waitUntil } from "@vercel/functions";
 import { isAgentV2EnabledForUser, serverConfig } from "./config.js";
 import type { AgentRunEventType } from "./agent-run-events.js";
 import { createSupabaseAdminClient } from "./supabase-admin.js";
+import { createSupabaseUserClient } from "./supabase-user.js";
 import {
   discardStagedAgentBuildFiles,
   loadStagedAgentBuildFiles,
@@ -26,7 +27,7 @@ import {
   TOOL_CALL_NAME,
   type AndroidToolId,
 } from "./agent-tool-catalog.js";
-import { verifyRequestUser, sendAuthError } from "./auth.js";
+import { verifyRequestUser, getRequestAccessToken, sendAuthError } from "./auth.js";
 import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "./agent-response-contract.js";
 import { toOpenAIFileInputs, type AgentAttachmentInput } from "./agent-attachments.js";
 import { hydrateMessageAttachmentPreviews } from "./agent-uploads.js";
@@ -123,6 +124,8 @@ interface OpenAIResponse {
 export interface AgentRequestContext {
   user: User;
   db: ReturnType<typeof createSupabaseAdminClient>;
+  /** User-JWT client reserved for Money Manager reads protected by RLS. */
+  moneyDb: SupabaseClient;
 }
 
 export function isRecord(value: unknown): value is JsonObject {
@@ -179,7 +182,9 @@ export async function requireAgentContext(
     return null;
   }
   try {
-    return { user: auth.user, db: createSupabaseAdminClient() };
+    const accessToken = getRequestAccessToken(req);
+    if (!accessToken) throw new Error("SUPABASE_USER_TOKEN_MISSING");
+    return { user: auth.user, db: createSupabaseAdminClient(), moneyDb: createSupabaseUserClient(accessToken) };
   } catch {
     sendError(res, 503, "BACKEND_NOT_CONFIGURED", "The agent backend is not configured yet.");
     return null;
