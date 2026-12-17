@@ -152,7 +152,7 @@ const SEARCH_SYNONYMS: Record<string, string[]> = {
 export function searchAgentSkills(query: string, limit = 3, currentRoute?: string): AgentSkillSearchResult[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [];
-  const baseTerms = [...new Set(normalized.split(/[^a-z0-9_.-]+/).filter((term) => term.length > 1))];
+  const baseTerms = [...new Set(normalized.split(/[^a-z0-9_.-]+/).filter((term) => term.length > 1 && term !== "my"))];
   if (!baseTerms.length) return [];
   // Models describe needs in their own words (flowchart, plot, mortgage). Expand them to the
   // words used in skill triggers so a broad query still finds the right skill.
