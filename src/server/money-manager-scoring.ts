@@ -230,7 +230,7 @@ export function calculateMoneyScore(input: MoneyScoreInput): MoneyScoreResult {
 
   const activeSubscriptions = (input.subscriptions ?? []).filter((row) => row.status !== "cancelled");
   if (activeSubscriptions.length > 0 && incomeCents > 0) {
-    const monthlySubscriptionCents = activeSubscriptions.reduce((sum, row) => sum + monthlySubscriptionCents(row), 0);
+    const monthlySubTotalCents = activeSubscriptions.reduce((sum, row) => sum + monthlySubscriptionCents(row), 0);
     const totalYearlyCents = activeSubscriptions.reduce((sum, row) => sum + yearlySubscriptionCents(row), 0);
     const flaggedYearlyCents = activeSubscriptions.reduce((sum, row) => {
       const lastUsed = row.lastUsedOn ?? row.createdOn;
@@ -238,13 +238,13 @@ export function calculateMoneyScore(input: MoneyScoreInput): MoneyScoreResult {
       return sum + (age > 30 ? yearlySubscriptionCents(row) : 0);
     }, 0);
     const averageMonthlyIncomeCents = incomeCents * 30.4 / days;
-    const share = monthlySubscriptionCents / averageMonthlyIncomeCents;
+    const share = monthlySubTotalCents / averageMonthlyIncomeCents;
     const flaggedShare = totalYearlyCents > 0 ? flaggedYearlyCents / totalYearlyCents : 0;
     const score = Math.max(0, clamp(1 - share / 0.15) * 100 - 30 * flaggedShare);
     add({
       key: "subscription_load", score: roundScore(score), weight: 10,
       value: {
-        monthly_cost: fromMinorUnits(monthlySubscriptionCents),
+        monthly_cost: fromMinorUnits(monthlySubTotalCents),
         average_monthly_income: fromMinorUnits(Math.round(averageMonthlyIncomeCents)),
         share, flagged_yearly_cost: fromMinorUnits(flaggedYearlyCents), total_yearly_cost: fromMinorUnits(totalYearlyCents),
       },
