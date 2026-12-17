@@ -585,10 +585,12 @@ export async function executeMoneyManagerToolCall(args: {
   const now = args.now ?? new Date();
   if (!args.moneyDb) return errorResult("MONEY_MANAGER_NOT_READY");
   if (!validArguments(args.call)) return { ok: false, code: "MONEY_TOOL_ARGUMENTS_INVALID", message: "The Money Manager tool arguments were invalid." };
+  let requestContext: ProfileContext | null = null;
   try {
     const loaded = await loadProfile(args.moneyDb, args.userId, now);
     if (!isRecord(loaded) || !isRecord(loaded.profile)) return errorResult("MONEY_MANAGER_PROFILE_MISSING");
     const context = loaded as unknown as ProfileContext;
+    requestContext = context;
     if (context.access === "off") return errorResult("MONEY_AI_ACCESS_OFF", context.asOf, context.currency);
     switch (args.call.name) {
       case "money_get_summary":
@@ -607,7 +609,7 @@ export async function executeMoneyManagerToolCall(args: {
         return await proposeAction(args.adminDb ?? null, args.userId, context, args.call.arguments, now);
     }
   } catch (error) {
-    if (error instanceof MoneyToolError) return errorResult(error.code);
-    return errorResult("MONEY_DATA_READ_FAILED");
+    if (error instanceof MoneyToolError) return errorResult(error.code, requestContext?.asOf, requestContext?.currency);
+    return errorResult("MONEY_DATA_READ_FAILED", requestContext?.asOf, requestContext?.currency);
   }
 }
