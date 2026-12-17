@@ -238,7 +238,9 @@ test("Money Manager insights are unexpired, severity-ranked, and capped at three
 
 
 test("money_propose_action rejects another user's goal or account reference", async () => {
-  const readDb = userDb("full");
+  const readDb = userDb("full").seed("money_goals", {
+    id: "22222222-2222-4222-8222-222222222222", user_id: "user-b", deleted_at: null,
+  });
   const writeDb = new FakeDb().seed("money_agent_actions");
   const result: any = await run(readDb, call("money_propose_action", {
     type: "add_goal_contribution", title: "Add to savings", rationale: "You asked to add money.",
@@ -252,18 +254,21 @@ test("money_propose_action rejects another user's goal or account reference", as
 });
 
 test("money_propose_action verifies same-user references before saving a contribution", async () => {
-  const readDb = userDb("full");
+  const goalId = "33333333-3333-4333-8333-333333333333";
+  const accountId = "44444444-4444-4444-8444-444444444444";
+  const readDb = userDb("full")
+    .seed("money_goals", { id: goalId, user_id: "user-a", deleted_at: null })
+    .seed("money_accounts", { id: accountId, user_id: "user-a", deleted_at: null });
   const writeDb = new FakeDb().seed("money_agent_actions");
   const result: any = await run(readDb, call("money_propose_action", {
     type: "add_goal_contribution", title: "Add to savings", rationale: "You asked to add money.",
-    payload: {
-      goal_id: "goal-a", account_id: "acc-a",
-      amount: 25, occurred_on: "2026-12-17",
-    },
+    payload: { goal_id: goalId, account_id: accountId, amount: 25, occurred_on: "2026-12-17" },
   }), writeDb);
-  // The fixture IDs are descriptive strings, not UUIDs, so they must be rejected before writes.
-  assert.equal(result.code, "MONEY_ACTION_INVALID");
-  assert.equal(writeDb.tables.get("money_agent_actions")?.length, 0);
+  assert.equal(result.ok, true);
+  assert.equal(writeDb.tables.get("money_agent_actions")?.[0]?.user_id, "user-a");
+  assert.deepEqual(writeDb.tables.get("money_agent_actions")?.[0]?.payload, {
+    goal_id: goalId, account_id: accountId, amount: 25, occurred_on: "2026-12-17",
+  });
 });
 
 test("missing schema fails closed with a readiness result", async () => {
