@@ -63,6 +63,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     try {
       const result = await submitToolResults({
         db: context.db,
+        moneyDb: context.moneyDb,
         run,
         runId,
         userId: context.user.id,
