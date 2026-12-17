@@ -26,7 +26,7 @@ export type MoneyInsightInput = {
   spentMonthToDate?: number | string;
   previousBudgetPace?: number | null;
   goals?: Array<{
-    id: string; name: string; progress: number; targetAmount: number | string;
+    id: string; name: string; createdOn: string; progress: number; targetAmount: number | string;
     savedAmount: number | string; targetDate: string | null; expectedProgress?: number;
   }>;
   categorySpikes?: Array<{
