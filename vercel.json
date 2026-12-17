@@ -7,9 +7,6 @@
   "functions": {
     "api/v1/agent/status.ts": {
       "maxDuration": 60
-    },
-    "api/v1/money/jobs/daily.ts": {
-      "maxDuration": 60
     }
   }
 }
