@@ -97,12 +97,6 @@ function latestActivityOn(rows: readonly Row[], dateFields: readonly string[], s
   }
   return latest;
 }
-function medianValue(values: number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  if (!sorted.length) return 0;
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
-}
 function expectedPreviousPace(transactions: readonly Row[], asOf: string, budget: number | string | null): number | null {
   if (budget === null || asOf.slice(8, 10) === "01") return null;
   const budgetCents = Math.max(0, Math.round(Number(budget) * 100));
@@ -247,10 +241,6 @@ async function readPage(
         .sort().at(-1) ?? null;
       const cushion = score.components.find((component) => component.key === "cushion");
       const cushionMonths = cushion && typeof cushion.value.months === "number" ? cushion.value.months : null;
-      const year = Number(item.asOf.slice(0, 4));
-      const month = Number(item.asOf.slice(5, 7));
-      const dayOfMonth = Number(item.asOf.slice(8, 10));
-      const monthDays = new Date(Date.UTC(year, month, 0)).getUTCDate();
       const monthBudget = item.profile.monthly_budget;
       const budgetPreviousPace = expectedPreviousPace(monthTx, item.asOf, monthBudget);
       const insights = generateMoneyInsights({
