@@ -11,8 +11,8 @@ function suppliedSecret(req: VercelRequest): string {
 function isAuthorized(req: VercelRequest, expected: string): boolean {
   const supplied = suppliedSecret(req);
   if (!supplied || !expected) return false;
-  const expectedHash = createHash("sha256").update(expected).digest();
-  const suppliedHash = createHash("sha256").update(supplied).digest();
+  const expectedHash = Uint8Array.from(createHash("sha256").update(expected).digest());
+  const suppliedHash = Uint8Array.from(createHash("sha256").update(supplied).digest());
   return timingSafeEqual(expectedHash, suppliedHash);
 }
 function bodyObject(value: unknown): Record<string, unknown> {
