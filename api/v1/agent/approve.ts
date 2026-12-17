@@ -54,6 +54,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     try {
       const result = await submitApproval({
         db: context.db,
+        moneyDb: context.moneyDb,
         run,
         runId: body.runId,
         userId: context.user.id,
