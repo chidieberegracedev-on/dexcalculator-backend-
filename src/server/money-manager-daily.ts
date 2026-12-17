@@ -124,18 +124,31 @@ function groupByUser(rows: readonly Row[]): Map<string, Row[]> {
   return grouped;
 }
 async function readRows(
-  db: SupabaseClient, table: string, columns: string, userIds: string[], start?: string, end?: string, limit = 20_000,
+  db: SupabaseClient, table: string, columns: string, userIds: string[], start?: string, end?: string, maximum = 100_000,
 ): Promise<Row[]> {
   if (userIds.length === 0) return [];
-  let query: any = (db as any).from(table).select(columns).in("user_id", userIds);
-  if (start) query = query.gte(table === "money_transactions" || table === "money_goal_contributions" ? "occurred_on" : "updated_at", start);
-  if (end) query = query.lte(table === "money_transactions" || table === "money_goal_contributions" ? "occurred_on" : "updated_at", end);
-  if (["money_transactions", "money_accounts", "money_categories", "money_goals", "money_goal_contributions", "money_subscriptions", "money_checkins"].includes(table)) {
-    query = query.is("deleted_at", null);
+  const orderColumn = table === "money_account_balances" ? "account_id"
+    : table === "money_goal_progress" ? "goal_id" : "id";
+  const pageSize = 1000;
+  const result: Row[] = [];
+  for (let offset = 0; offset <= maximum; offset += pageSize) {
+    let query: any = (db as any).from(table).select(columns).in("user_id", userIds);
+    if (start) query = query.gte(table === "money_transactions" || table === "money_goal_contributions" ? "occurred_on" : "updated_at", start);
+    if (end) query = query.lte(table === "money_transactions" || table === "money_goal_contributions" ? "occurred_on" : "updated_at", end);
+    if (["money_transactions", "money_accounts", "money_categories", "money_goals", "money_goal_contributions", "money_subscriptions", "money_checkins"].includes(table)) {
+      query = query.is("deleted_at", null);
+    }
+    query = query.order(orderColumn, { ascending: true }).range(offset, offset + pageSize - 1);
+    const { data, error } = await query;
+    if (error) throw new Error("MONEY_DAILY_READ_FAILED:" + table);
+    const page = Array.isArray(data)
+      ? data.filter((row: unknown): row is Row => typeof row === "object" && row !== null && !Array.isArray(row))
+      : [];
+    if (offset >= maximum && page.length > 0) throw new Error("MONEY_DAILY_ROW_LIMIT_EXCEEDED:" + table);
+    result.push(...page);
+    if (page.length < pageSize) return result;
   }
-  const { data, error } = await query.limit(limit);
-  if (error) throw new Error("MONEY_DAILY_READ_FAILED:" + table);
-  return Array.isArray(data) ? data.filter((row: unknown): row is Row => typeof row === "object" && row !== null && !Array.isArray(row)) : [];
+  throw new Error("MONEY_DAILY_ROW_LIMIT_EXCEEDED:" + table);
 }
 
 async function readPage(
@@ -171,13 +184,13 @@ async function readPage(
         return Array.isArray(r.data) ? r.data as Row[] : [];
       }),
     readRows(db, "money_transactions", "user_id,id,amount,kind,occurred_on,category_id,updated_at,deleted_at", userIds, minStart, maxEnd),
-    readRows(db, "money_categories", "user_id,id,name,kind,system_key,updated_at,deleted_at", userIds, undefined, undefined, 10_000),
-    readRows(db, "money_account_balances", "user_id,account_id,name,type,balance", userIds, undefined, undefined, 10_000),
-    readRows(db, "money_goal_progress", "user_id,goal_id,name,target_amount,target_date,saved_amount,progress", userIds, undefined, undefined, 10_000),
-    readRows(db, "money_goals", "user_id,id,created_at,updated_at,deleted_at", userIds, undefined, undefined, 10_000),
-    readRows(db, "money_subscriptions", "user_id,id,name,amount,cycle,next_due_on,last_used_on,status,created_at,updated_at,deleted_at", userIds, undefined, undefined, 10_000),
-    readRows(db, "money_checkins", "user_id,answered_at,updated_at,deleted_at", userIds, undefined, undefined, 10_000),
-    readRows(db, "money_goal_contributions", "user_id,occurred_on,updated_at,deleted_at", userIds, minStart, maxEnd, 10_000),
+    readRows(db, "money_categories", "user_id,id,name,kind,system_key,updated_at,deleted_at", userIds, undefined, undefined, 100_000),
+    readRows(db, "money_account_balances", "user_id,account_id,name,type,balance", userIds, undefined, undefined, 100_000),
+    readRows(db, "money_goal_progress", "user_id,goal_id,name,target_amount,target_date,saved_amount,progress", userIds, undefined, undefined, 100_000),
+    readRows(db, "money_goals", "user_id,id,created_at,updated_at,deleted_at", userIds, undefined, undefined, 100_000),
+    readRows(db, "money_subscriptions", "user_id,id,name,amount,cycle,next_due_on,last_used_on,status,created_at,updated_at,deleted_at", userIds, undefined, undefined, 100_000),
+    readRows(db, "money_checkins", "user_id,answered_at,updated_at,deleted_at", userIds, undefined, undefined, 100_000),
+    readRows(db, "money_goal_contributions", "user_id,occurred_on,updated_at,deleted_at", userIds, minStart, maxEnd, 100_000),
   ]);
 
   const snapshotKeys = new Set((existingSnapshots as Row[]).map((row: Row) => asString(row.user_id) + ":" + asString(row.as_of).slice(0, 10)));
