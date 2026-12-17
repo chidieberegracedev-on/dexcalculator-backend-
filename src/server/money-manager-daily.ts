@@ -174,38 +174,43 @@ async function readPage(
   const maxEnd = eligible.map((item) => item.asOf).sort().at(-1)!;
   const minSnapshotDate = addDays(minStart, -2);
   const maxSnapshotDate = addDays(maxEnd, 2);
+  const { data: snapshotData, error: snapshotError } = await (db as any).from("money_score_snapshots")
+    .select("user_id,as_of").in("user_id", userIds)
+    .gte("as_of", minSnapshotDate).lte("as_of", maxSnapshotDate);
+  if (snapshotError) throw new Error("MONEY_DAILY_SNAPSHOT_READ_FAILED");
+  const snapshotKeys = new Set((Array.isArray(snapshotData) ? snapshotData as Row[] : [])
+    .map((row: Row) => asString(row.user_id) + ":" + asString(row.as_of).slice(0, 10)));
+  const pendingEligible = eligible.filter((item) => !snapshotKeys.has(item.userId + ":" + item.asOf));
+  let processed = 0, skipped = profiles.length - pendingEligible.length, failed = 0;
+  if (pendingEligible.length === 0) return { processed, skipped, failed };
+
+  const pendingUserIds = pendingEligible.map((item) => item.userId);
   const [
-    existingSnapshots, transactions, categories, accountBalances,
+    transactions, categories, accountBalances, accountMetadata,
     goals, goalMetadata, subscriptions, checkins, contributions,
   ] = await Promise.all([
-    (db as any).from("money_score_snapshots").select("user_id,as_of").in("user_id", userIds)
-      .gte("as_of", minSnapshotDate).lte("as_of", maxSnapshotDate).then((r: any) => {
-        if (r.error) throw new Error("MONEY_DAILY_SNAPSHOT_READ_FAILED");
-        return Array.isArray(r.data) ? r.data as Row[] : [];
-      }),
-    readRows(db, "money_transactions", "user_id,id,amount,kind,occurred_on,category_id,updated_at,deleted_at", userIds, minStart, maxEnd),
-    readRows(db, "money_categories", "user_id,id,name,kind,system_key,updated_at,deleted_at", userIds, undefined, undefined, 100_000),
-    readRows(db, "money_account_balances", "user_id,account_id,name,type,balance", userIds, undefined, undefined, 100_000),
-    readRows(db, "money_goal_progress", "user_id,goal_id,name,target_amount,target_date,saved_amount,progress", userIds, undefined, undefined, 100_000),
-    readRows(db, "money_goals", "user_id,id,created_at,updated_at,deleted_at", userIds, undefined, undefined, 100_000),
-    readRows(db, "money_subscriptions", "user_id,id,name,amount,cycle,next_due_on,last_used_on,status,created_at,updated_at,deleted_at", userIds, undefined, undefined, 100_000),
-    readRows(db, "money_checkins", "user_id,answered_at,updated_at,deleted_at", userIds, undefined, undefined, 100_000),
-    readRows(db, "money_goal_contributions", "user_id,occurred_on,updated_at,deleted_at", userIds, minStart, maxEnd, 100_000),
+    readRows(db, "money_transactions", "user_id,id,amount,kind,occurred_on,category_id,updated_at,deleted_at", pendingUserIds, minStart, maxEnd),
+    readRows(db, "money_categories", "user_id,id,name,kind,system_key,updated_at,deleted_at", pendingUserIds, undefined, undefined, 100_000),
+    readRows(db, "money_account_balances", "user_id,account_id,name,type,balance", pendingUserIds, undefined, undefined, 100_000),
+    readRows(db, "money_accounts", "user_id,id,created_at,updated_at,deleted_at", pendingUserIds, undefined, undefined, 100_000),
+    readRows(db, "money_goal_progress", "user_id,goal_id,name,target_amount,target_date,saved_amount,progress", pendingUserIds, undefined, undefined, 100_000),
+    readRows(db, "money_goals", "user_id,id,created_at,updated_at,deleted_at", pendingUserIds, undefined, undefined, 100_000),
+    readRows(db, "money_subscriptions", "user_id,id,name,amount,cycle,next_due_on,last_used_on,status,created_at,updated_at,deleted_at", pendingUserIds, undefined, undefined, 100_000),
+    readRows(db, "money_checkins", "user_id,answered_at,updated_at,deleted_at", pendingUserIds, undefined, undefined, 100_000),
+    readRows(db, "money_goal_contributions", "user_id,occurred_on,updated_at,deleted_at", pendingUserIds, minStart, maxEnd, 100_000),
   ]);
 
-  const snapshotKeys = new Set((existingSnapshots as Row[]).map((row: Row) => asString(row.user_id) + ":" + asString(row.as_of).slice(0, 10)));
   const txByUser = groupByUser(transactions);
   const catsByUser = groupByUser(categories);
   const balancesByUser = groupByUser(accountBalances);
+  const accountsByUser = groupByUser(accountMetadata);
   const goalsByUser = groupByUser(goals);
   const goalMetaByUser = groupByUser(goalMetadata);
   const subsByUser = groupByUser(subscriptions);
   const checkinsByUser = groupByUser(checkins);
   const contributionsByUser = groupByUser(contributions);
-  let processed = 0, skipped = profiles.length - eligible.length, failed = 0;
 
-  for (const item of eligible) {
-    if (snapshotKeys.has(item.userId + ":" + item.asOf)) { skipped++; continue; }
+  for (const item of pendingEligible) {
     try {
       const txRows = (txByUser.get(item.userId) ?? []).filter((row) => {
         const date = dateOnly(row.occurred_on);
@@ -218,8 +223,9 @@ async function readPage(
       const goalCreatedAt = new Map(goalRows.map((row) => [asString(row.id), dateOnly(row.created_at) ?? item.asOf]));
       const subscriptionRows = (subsByUser.get(item.userId) ?? []).filter((row) => row.status === "active");
       const allActivityRows = [
-        ...txRows, ...categoryRows, ...balanceRows, ...goalProgress, ...goalRows,
-        ...subscriptionRows, ...(checkinsByUser.get(item.userId) ?? []), ...(contributionsByUser.get(item.userId) ?? []),
+        ...txRows, ...categoryRows, ...balanceRows, ...(accountsByUser.get(item.userId) ?? []),
+        ...goalProgress, ...goalRows, ...subscriptionRows,
+        ...(checkinsByUser.get(item.userId) ?? []), ...(contributionsByUser.get(item.userId) ?? []),
       ];
       const latestActivity = latestActivityOn(allActivityRows, ["occurred_on"], ["updated_at", "created_at", "answered_at"]);
       if (!latestActivity || moneyDateDaysBetween(latestActivity, item.asOf) > 21) { skipped++; continue; }
