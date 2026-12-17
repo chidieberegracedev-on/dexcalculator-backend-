@@ -94,7 +94,7 @@ test("edge: unset budget and no goals leave those components out", () => {
   assert.equal(result.components.some((part) => part.key === "goals"), false);
 });
 
-test("edge: fewer than fourteen days remains low confidence even with enough transactions", () => {
+test("edge: fourteen days and ten transactions are enough to leave low confidence", () => {
   const transactions = Array.from({ length: 10 }, (_, index) => ({
     amount: 10, kind: index === 0 ? "income" as const : "expense" as const,
     occurredOn: dateBefore(13 - index),
