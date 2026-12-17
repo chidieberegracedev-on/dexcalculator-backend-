@@ -65,6 +65,15 @@ export function collectAvailableSkillContextIds(args: {
   if (timezone.trim()) result.add("timezone");
   if (currency.trim()) result.add("defaultCurrency");
 
+  // Android may identify the active Money Manager surface through currentRoute.
+  // This is a context hint, not a permission: it activates guidance only.
+  const currentRoute = typeof context.currentRoute === "string" ? context.currentRoute : "";
+  const activeModule = typeof context.activeModule === "string" ? context.activeModule : "";
+  if (/(?:money[ _-]?manager|wallet|money[ _-]?overview)/i.test(currentRoute)
+    || /^(?:money[ _-]?manager|wallet)$/i.test(activeModule.trim())) {
+    result.add("moneyManager");
+  }
+
   return [...result];
 }
 
@@ -237,6 +246,10 @@ export function selectRouteSkills(args: {
   for (const skill of AGENT_SKILL_PACKAGES) {
     if (picked.some((item) => item.skill.id === skill.id)) continue;
     if (skill.id === "artifact-builder" || !skill.routes.includes(args.route) || !ready(skill)) continue;
+    if (skill.id === "money-coach" && context.has("moneyManager")) {
+      picked.push({ skill, reason: "money_manager_context" });
+      continue;
+    }
     const trigger = skill.triggers.find((value) => triggerMatches(message, value));
     if (trigger) picked.push({ skill, reason: `auto_trigger:${trigger}` });
   }
