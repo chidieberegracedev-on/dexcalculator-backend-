@@ -7,6 +7,19 @@
   "functions": {
     "api/v1/agent/status.ts": {
       "maxDuration": 60
+    },
+    "api/health.ts": {
+      "maxDuration": 60
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/api/v1/money/jobs/daily",
+      "destination": "/api/health?__dexcalc_money_route=daily"
+    },
+    {
+      "source": "/api/v1/money/actions/resolve",
+      "destination": "/api/health?__dexcalc_money_route=actions-resolve"
+    }
+  ]
 }

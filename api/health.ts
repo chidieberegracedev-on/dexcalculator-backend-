@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { handleMoneyManagerDailyJob, handleMoneyManagerActionResolution } from "../src/server/money-manager-http.js";
 import { AGENT_STRUCTURED_RESPONSE_SCHEMA } from "../src/server/agent-response-contract.js";
 import { getMissingEnvironment, serverConfig } from "../src/server/config.js";
 import { createSupabaseAdminClient } from "../src/server/supabase-admin.js";
@@ -133,6 +134,19 @@ export default async function handler(
   req: VercelRequest,
   res: VercelResponse,
 ): Promise<void> {
+  // Money Manager endpoints share this existing Vercel function on Hobby deployments.
+  // Rewrites preserve the public API paths and select the private handler via this query.
+  const rawMoneyRoute = req.query.__dexcalc_money_route;
+  const moneyRoute = Array.isArray(rawMoneyRoute) ? rawMoneyRoute[0] : rawMoneyRoute;
+  if (moneyRoute === "daily") {
+    await handleMoneyManagerDailyJob(req, res);
+    return;
+  }
+  if (moneyRoute === "actions-resolve") {
+    await handleMoneyManagerActionResolution(req, res);
+    return;
+  }
+
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
     res.status(405).json({
