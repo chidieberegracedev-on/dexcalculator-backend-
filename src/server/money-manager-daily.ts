@@ -205,7 +205,7 @@ async function readPage(
       const goalCreatedAt = new Map(goalRows.map((row) => [asString(row.id), dateOnly(row.created_at) ?? item.asOf]));
       const subscriptionRows = (subsByUser.get(item.userId) ?? []).filter((row) => row.status === "active");
       const allActivityRows = [
-        item.profile, ...txRows, ...categoryRows, ...balanceRows, ...goalProgress, ...goalRows,
+        ...txRows, ...categoryRows, ...balanceRows, ...goalProgress, ...goalRows,
         ...subscriptionRows, ...(checkinsByUser.get(item.userId) ?? []), ...(contributionsByUser.get(item.userId) ?? []),
       ];
       const latestActivity = latestActivityOn(allActivityRows, ["occurred_on"], ["updated_at", "created_at", "answered_at"]);
