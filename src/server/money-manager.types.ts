@@ -3,20 +3,19 @@ import type { Json } from "./database.types.js";
 /**
  * TypeScript contract for the Money Manager schema in money_manager_schema.sql.
  *
- * This file is deliberately separate from the generated/maintained application
- * database types because the Money Manager SQL has not been applied yet.
- * Use MoneyManagerDatabase when constructing a typed Supabase client for this
- * schema after the migration has been applied.
+ * Kept separate from the application database types because the Money Manager
+ * SQL has not been applied yet. Use MoneyManagerDatabase for a dedicated
+ * Supabase client after the schema has been applied.
  *
- * PostgreSQL numeric(18,2) values are represented as numbers at the PostgREST
- * JSON boundary. Do not use these values directly for arithmetic: convert to
- * integer minor units (or a decimal representation) in calculation code.
+ * PostgREST exposes PostgreSQL numeric(18,2) values as JSON numbers. Convert
+ * money values to integer minor units or a decimal representation before doing
+ * arithmetic; do not perform financial calculations directly with JS floats.
  */
 
 export type MoneyUuid = string;
-export type MoneyDate = string; // PostgreSQL date: YYYY-MM-DD
-export type MoneyTimestamp = string; // PostgreSQL timestamptz: ISO-8601
-export type MoneyDecimal = number; // PostgREST JSON representation of numeric(18,2)
+export type MoneyDate = string;
+export type MoneyTimestamp = string;
+export type MoneyDecimal = number;
 
 export type MoneyAccountType = "cash" | "bank" | "savings" | "mobile_money" | "card";
 export type MoneyCategoryKind = "expense" | "income";
@@ -307,8 +306,7 @@ export type MoneyManagerDatabase = {
       money_agent_actions: MoneyTable<
         MoneyAgentActionRow,
         InsertShape<MoneyAgentActionRow, "user_id" | "type" | "title" | "payload">,
-        Partial<Omit<MoneyAgentActionRow, "id" | "user_id" | "created_at">>,
-        [Relationship<"money_agent_actions_source_insight_fk", ["source_insight_id"], "money_insights", ["id"]>]
+        Partial<Omit<MoneyAgentActionRow, "id" | "user_id" | "created_at">>
       >;
     };
     Views: {
