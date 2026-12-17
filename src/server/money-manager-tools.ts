@@ -475,13 +475,17 @@ async function listSubscriptions(db: SupabaseClient, userId: string, context: Pr
 
 async function listAccounts(db: SupabaseClient, userId: string, context: ProfileContext): Promise<Row> {
   if (context.access !== "full") return errorResult("MONEY_AI_ACCESS_RESTRICTED", context.asOf, context.currency);
-  const accounts = await selectRows(db, "money_account_balances",
-    "account_id,name,type,opening_balance,balance", userId, { order: "name", limit: 500 });
+  const [accounts, openingBalances] = await Promise.all([
+    selectRows(db, "money_account_balances", "account_id,name,type,balance", userId, { order: "name", limit: 500 }),
+    selectRows(db, "money_accounts", "id,opening_balance", userId, { notDeleted: true, limit: 500 }),
+  ]);
+  const openingById = new Map(openingBalances.map((row) => [asString(row.id), Number(row.opening_balance)]));
   return {
     ok: true, asOf: context.asOf, currency: context.currency, access: context.access,
     accounts: accounts.map((row) => ({
       id: row.account_id, name: row.name, type: row.type,
-      opening_balance: Number(row.opening_balance), balance: Number(row.balance),
+      opening_balance: openingById.get(asString(row.account_id)) ?? 0,
+      balance: Number(row.balance),
     })),
     total_balance: major(accounts.reduce((sum, row) => sum + moneyToMinorUnits(row.balance ?? 0), 0)),
     untrusted: true, untrusted_fields: ["accounts.name"], notice: UNTRUSTED_NOTICE,
