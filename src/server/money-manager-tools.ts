@@ -290,7 +290,7 @@ async function getSummary(
 ): Promise<Row> {
   const range = periodRange(period, context.asOf);
   const monthRange = { start: context.asOf.slice(0, 8) + "01", end: context.asOf };
-  const [transactions, monthTransactions, categories, balances, goals, goalMetadata, subscriptions, snapshots] = await Promise.all([
+  const [transactions, monthTransactions, categories, balances, goals, goalMetadata, subscriptions, snapshots, checkins] = await Promise.all([
     selectRows(db, "money_transactions", "amount,kind,occurred_on,category_id", userId,
       { notDeleted: true, start: range.start, end: range.end, order: "occurred_on", descending: true, limit: 5000 }),
     selectRows(db, "money_transactions", "amount,kind,occurred_on", userId,
@@ -307,6 +307,8 @@ async function getSummary(
       { notDeleted: true, status: "active", limit: 500 }),
     selectRows(db, "money_score_snapshots", "as_of,score,confidence,components,ruleset_version", userId,
       { order: "as_of", descending: true, limit: 1 }),
+    selectRows(db, "money_checkins", "question_key,answer_key,subject_id,answered_at", userId,
+      { notDeleted: true, order: "answered_at", descending: true, limit: 10 }),
   ]);
 
   let incomeCents = 0;
@@ -385,6 +387,10 @@ async function getSummary(
       pace, expected_spend_by_today: major(Math.round(expectedBudgetCents ?? 0)),
     },
     goals: goalSummary,
+    checkins: checkins.map((row) => ({
+      question_key: row.question_key, answer_key: row.answer_key,
+      subject_id: row.subject_id ?? null, answered_at: row.answered_at,
+    })),
     subscriptions: {
       active_count: subscriptions.length, monthly_cost: major(monthlySubCents),
       yearly_cost: major(monthlySubCents * 12), flagged_yearly_cost: major(flaggedYearlyCents),
@@ -396,7 +402,7 @@ async function getSummary(
     } : null,
     data_limited: truncated,
     untrusted: true,
-    untrusted_fields: ["top_categories.name", "top_categories.icon", "goals.name"],
+    untrusted_fields: ["top_categories.name", "top_categories.icon", "goals.name", "checkins.question_key", "checkins.answer_key"],
     notice: UNTRUSTED_NOTICE,
   };
 }
