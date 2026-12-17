@@ -55,7 +55,7 @@ export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
 };
 
 const ROUTE_LIMITS: Record<AgentRoute, number> = {
-  chat: 6000, calc: 4500, plan: 7000, schedule: 2500,
+  chat: 6000, calc: 15000, plan: 7000, schedule: 2500,
   document: 8000, visual: 5000, build: 16000, app: 1500,
 };
 const ROUTE_TIER: Record<AgentRoute, AgentModelTier> = {
