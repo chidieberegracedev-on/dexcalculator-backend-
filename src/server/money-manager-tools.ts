@@ -170,18 +170,37 @@ async function selectRows(
     descending?: boolean; limit?: number; range?: [number, number]; status?: string; statuses?: string[];
   } = {},
 ): Promise<Row[]> {
-  let query: any = (db as any).from(table).select(columns).eq("user_id", userId);
-  if (options.notDeleted) query = query.is("deleted_at", null);
-  if (options.start) query = query.gte(options.order === "as_of" ? "as_of" : "occurred_on", options.start);
-  if (options.end) query = query.lte(options.order === "as_of" ? "as_of" : "occurred_on", options.end);
-  if (options.status) query = query.eq("status", options.status);
-  if (options.statuses) query = query.in("status", options.statuses);
-  if (options.order) query = query.order(options.order, { ascending: options.descending !== true });
-  if (options.range) query = query.range(options.range[0], options.range[1]);
-  else query = query.limit(options.limit ?? 5000);
-  const { data, error } = await query;
-  if (error) throw new MoneyToolError(missingSchema(error) ? "MONEY_MANAGER_NOT_READY" : "MONEY_DATA_READ_FAILED");
-  return Array.isArray(data) ? data.filter(isRecord) : [];
+  const primaryOrder = table === "money_account_balances" ? "account_id"
+    : table === "money_goal_progress" ? "goal_id"
+      : table === "money_score_snapshots" ? "as_of" : "id";
+  const makeQuery = (): any => {
+    let query: any = (db as any).from(table).select(columns).eq("user_id", userId);
+    if (options.notDeleted) query = query.is("deleted_at", null);
+    if (options.start) query = query.gte(options.order === "as_of" ? "as_of" : "occurred_on", options.start);
+    if (options.end) query = query.lte(options.order === "as_of" ? "as_of" : "occurred_on", options.end);
+    if (options.status) query = query.eq("status", options.status);
+    if (options.statuses) query = query.in("status", options.statuses);
+    if (options.order) query = query.order(options.order, { ascending: options.descending !== true });
+    if (primaryOrder !== options.order) query = query.order(primaryOrder, { ascending: options.descending !== true });
+    return query;
+  };
+  if (options.range) {
+    const { data, error } = await makeQuery().range(options.range[0], options.range[1]);
+    if (error) throw new MoneyToolError(missingSchema(error) ? "MONEY_MANAGER_NOT_READY" : "MONEY_DATA_READ_FAILED");
+    return Array.isArray(data) ? data.filter(isRecord) : [];
+  }
+  const maximum = Math.max(1, options.limit ?? 5000);
+  const pageSize = 1000;
+  const result: Row[] = [];
+  for (let offset = 0; offset < maximum; offset += pageSize) {
+    const end = Math.min(maximum - 1, offset + pageSize - 1);
+    const { data, error } = await makeQuery().range(offset, end);
+    if (error) throw new MoneyToolError(missingSchema(error) ? "MONEY_MANAGER_NOT_READY" : "MONEY_DATA_READ_FAILED");
+    const page = Array.isArray(data) ? data.filter(isRecord) : [];
+    result.push(...page);
+    if (page.length < end - offset + 1) break;
+  }
+  return result;
 }
 async function selectOne(
   db: SupabaseClient, table: string, columns: string, userId: string,
