@@ -175,6 +175,7 @@ async function selectRows(
   if (options.start) query = query.gte(options.order === "as_of" ? "as_of" : "occurred_on", options.start);
   if (options.end) query = query.lte(options.order === "as_of" ? "as_of" : "occurred_on", options.end);
   if (options.status) query = query.eq("status", options.status);
+  if (options.statuses) query = query.in("status", options.statuses);
   if (options.order) query = query.order(options.order, { ascending: options.descending !== true });
   if (options.range) query = query.range(options.range[0], options.range[1]);
   else query = query.limit(options.limit ?? 5000);
@@ -474,10 +475,11 @@ async function listAccounts(db: SupabaseClient, userId: string, context: Profile
 async function getInsights(db: SupabaseClient, userId: string, context: ProfileContext): Promise<Row> {
   const rows = await selectRows(db, "money_insights",
     "id,kind,severity,title,body,data,impact_amount,dedupe_key,generated_for,expires_at,status",
-    userId, { status: "new", order: "generated_for", descending: true, limit: 100 });
+    userId, { statuses: ["new", "seen"], order: "generated_for", descending: true, limit: 200 });
+  const pending = rows.filter((row) => row.status === "new" || row.status === "seen");
   return {
     ok: true, asOf: context.asOf, currency: context.currency, access: context.access,
-    insights: rows, count: rows.length, untrusted: true,
+    insights: pending, count: pending.length, untrusted: true,
     untrusted_fields: ["insights.title", "insights.body", "insights.data"],
     notice: UNTRUSTED_NOTICE,
   };
