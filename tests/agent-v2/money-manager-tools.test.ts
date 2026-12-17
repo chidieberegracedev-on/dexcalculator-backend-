@@ -78,6 +78,9 @@ function call(name: any, args: Record<string, unknown> = {}) {
 function userDb(access: "off" | "summary" | "full" = "full") {
   return new FakeDb()
     .seed("money_profiles", profile(access))
+    .seed("money_checkins",
+      { id: "checkin-a", user_id: "user-a", question_key: "next_3_months", answer_key: "build_savings", subject_id: null, answered_at: "2026-12-16T10:00:00Z", deleted_at: null },
+      { id: "checkin-b", user_id: "user-b", question_key: "next_3_months", answer_key: "grow_income", subject_id: null, answered_at: "2026-12-16T10:00:00Z", deleted_at: null })
     .seed("money_transactions",
       { id: "tx-a", user_id: "user-a", kind: "expense", amount: "20.00", occurred_on: "2026-12-16", note: "my private note", category_id: "cat-a", account_id: "acc-a", deleted_at: null },
       { id: "tx-b", user_id: "user-b", kind: "expense", amount: "999.00", occurred_on: "2026-12-16", note: "other person's note", category_id: "cat-b", account_id: "acc-b", deleted_at: null })
@@ -140,6 +143,8 @@ test("summary access returns only aggregates, score/budget/goals and never trans
   assert.equal(result.totals.balance, 80);
   assert.equal(result.top_categories[0].name, "Food");
   assert.equal(result.goals[0].name, "Rainy day fund");
+  assert.equal(result.checkins.length, 1);
+  assert.equal(result.checkins[0].answer_key, "build_savings");
   assert.equal(result.untrusted, true);
   assert.equal(JSON.stringify(result).includes("my private note"), false);
   assert.equal(JSON.stringify(result).includes("other person's note"), false);
