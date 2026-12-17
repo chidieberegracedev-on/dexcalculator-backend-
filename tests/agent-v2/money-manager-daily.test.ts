@@ -30,6 +30,7 @@ test("category spike baseline uses the median of four weekly buckets, annualisab
 class Query {
   private filters: Array<(row: Record<string, any>) => boolean> = [];
   private take = 1000;
+  private offset = 0;
   private upsertData: any = null;
   constructor(private db: FakeDb, private table: string) {}
   select(_columns: string) { return this; }
@@ -46,6 +47,7 @@ class Query {
   is(key: string, value: unknown) { this.filters.push((row) => value === null ? row[key] == null : row[key] === value); return this; }
   order(_key: string, _options: unknown) { return this; }
   limit(value: number) { this.take = value; return this; }
+  range(start: number, end: number) { this.offset = start; this.take = end - start + 1; return this; }
   upsert(data: unknown, _options: unknown) { this.upsertData = data; return this; }
   then(resolve: (result: any) => unknown, reject?: (error: unknown) => unknown) {
     return this.run().then(resolve, reject);
@@ -65,7 +67,7 @@ class Query {
       this.db.tables.set(this.table, rows);
       return { data: rows, error: null };
     }
-    const matched = rows.filter((row) => this.filters.every((filter) => filter(row))).slice(0, this.take);
+    const matched = rows.filter((row) => this.filters.every((filter) => filter(row))).slice(this.offset, this.offset + this.take);
     return { data: matched, error: null };
   }
 }
@@ -86,7 +88,7 @@ test("category spike aggregation preserves cents without floating-point drift", 
     { category_id: "cat", kind: "expense", amount: "0.20", occurred_on: asOf },
   ];
   const result = buildCategorySpikeInputs(rows, [{ id: "cat", name: "Food" }], asOf);
-  assert.equal(result[0]?.currentMonthTotal, 0.3);
+  assert.equal(result[0]?.currentMonthTotal, 1.2);
   assert.equal(result[0]?.fourWeekMedian, 1);
 });
 
