@@ -117,6 +117,12 @@ test("daily job respects the local two-hour lead, consent, and low-confidence st
   assert.equal(snapshots[0]!.confidence, "low");
   assert.equal(snapshots[0]!.score, 0);
   assert.equal(db.tables.get("money_transactions")?.length, 0);
+  const retry = await processDailyMoneyJob({
+    db: db as any, now: new Date("2026-12-17T06:01:00Z"), timeBudgetMs: 5000,
+  });
+  assert.equal(retry.processed, 0);
+  assert.equal(retry.skipped, 1);
+  assert.equal(db.tables.get("money_score_snapshots")?.length, 1);
 });
 
 test("daily job ignores profiles with AI access off", async () => {
