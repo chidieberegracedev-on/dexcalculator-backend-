@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import { waitUntil } from "@vercel/functions";
 import { createSupabaseAdminClient } from "../../../../src/server/supabase-admin.js";
 import { processDailyMoneyJob } from "../../../../src/server/money-manager-daily.js";
 
@@ -53,11 +54,50 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
   const batchSize = Number.isInteger(body.batchSize) ? Number(body.batchSize) : 100;
-  const timeBudgetMs = Number.isInteger(body.timeBudgetMs) ? Number(body.timeBudgetMs) : 45_000;
+  // Leave time for the next continuation invocation inside the 60-second Vercel function cap.
+  const requestedBudget = Number.isInteger(body.timeBudgetMs) ? Number(body.timeBudgetMs) : 25_000;
+  const timeBudgetMs = Math.max(1_000, Math.min(25_000, requestedBudget));
+  const continuationDepth = Number.isInteger(body.continuationDepth) ? Number(body.continuationDepth) : 0;
+  if (continuationDepth < 0 || continuationDepth > 50) {
+    res.status(400).json({ ok: false, error: { code: "INVALID_CONTINUATION_DEPTH", message: "continuationDepth must be between 0 and 50." } });
+    return;
+  }
   try {
     const db = createSupabaseAdminClient();
     const result = await processDailyMoneyJob({ db, cursor, batchSize, timeBudgetMs });
-    res.status(200).json(result);
+    let continuationScheduled = false;
+    if (result.hasMore && result.nextCursor && continuationDepth < 50) {
+      const configuredOrigin = process.env.DEXCALC_BACKEND_URL?.trim();
+      const vercelOrigin = process.env.VERCEL_URL?.trim()
+        ? "https://" + process.env.VERCEL_URL.trim() : "";
+      const origin = (configuredOrigin || vercelOrigin).replace(/\/+$/, "");
+      if (origin) {
+        continuationScheduled = true;
+        const continuationBody = {
+          cursor: result.nextCursor, batchSize, timeBudgetMs,
+          continuationDepth: continuationDepth + 1,
+        };
+        const continuation = fetch(origin + "/api/v1/money/jobs/daily", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-dexcalc-money-job-secret": expected,
+          },
+          body: JSON.stringify(continuationBody),
+          signal: AbortSignal.timeout(55_000),
+        }).then((response) => {
+          if (!response.ok) console.warn("money_daily_continuation_failed", response.status);
+        }).catch(() => {
+          console.warn("money_daily_continuation_failed");
+        });
+        waitUntil(continuation);
+      }
+    }
+    res.status(200).json({
+      ...result,
+      continuationScheduled,
+      ...(continuationDepth >= 50 && result.hasMore ? { continuationLimitReached: true } : {}),
+    });
   } catch {
     res.status(500).json({
       ok: false,
