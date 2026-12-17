@@ -167,7 +167,7 @@ async function selectRows(
   db: SupabaseClient, table: string, columns: string, userId: string,
   options: {
     notDeleted?: boolean; start?: string; end?: string; order?: string;
-    descending?: boolean; limit?: number; range?: [number, number]; status?: string;
+    descending?: boolean; limit?: number; range?: [number, number]; status?: string; statuses?: string[];
   } = {},
 ): Promise<Row[]> {
   let query: any = (db as any).from(table).select(columns).eq("user_id", userId);
