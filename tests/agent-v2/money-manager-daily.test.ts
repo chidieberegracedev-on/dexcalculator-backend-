@@ -75,6 +75,21 @@ class FakeDb {
   seed(table: string, ...rows: Record<string, any>[]) { this.tables.set(table, rows); return this; }
 }
 
+
+test("category spike aggregation preserves cents without floating-point drift", () => {
+  const rows = [
+    { category_id: "cat", kind: "expense", amount: "0.10", occurred_on: dateAgo(22) },
+    { category_id: "cat", kind: "expense", amount: "0.20", occurred_on: dateAgo(15) },
+    { category_id: "cat", kind: "expense", amount: "0.30", occurred_on: dateAgo(8) },
+    { category_id: "cat", kind: "expense", amount: "0.40", occurred_on: dateAgo(1) },
+    { category_id: "cat", kind: "expense", amount: "0.10", occurred_on: asOf },
+    { category_id: "cat", kind: "expense", amount: "0.20", occurred_on: asOf },
+  ];
+  const result = buildCategorySpikeInputs(rows, [{ id: "cat", name: "Food" }], asOf);
+  assert.equal(result[0]?.currentMonthTotal, 0.3);
+  assert.equal(result[0]?.fourWeekMedian, 1);
+});
+
 test("daily job respects the local two-hour lead, consent, and low-confidence storage sentinel", async () => {
   const db = new FakeDb().seed("money_profiles", {
     user_id: "00000000-0000-4000-8000-000000000001",
