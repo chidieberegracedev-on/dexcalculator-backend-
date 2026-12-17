@@ -259,7 +259,7 @@ function validateAction(typeValue: unknown, rawPayload: unknown): { type: Action
         || (payload.note !== undefined && (typeof payload.note !== "string" || payload.note.length > 200))) return null;
       break;
     case "add_goal_contribution":
-      if (!uuid(payload.goal_id) || typeof payload.amount !== "number" || !Number.isFinite(payload.amount) || payload.amount === 0
+      if (!uuid(payload.goal_id) || typeof payload.amount !== "number" || !Number.isFinite(payload.amount) || payload.amount <= 0
         || !validDate(payload.occurred_on) || (payload.account_id !== undefined && !uuid(payload.account_id))) return null;
       break;
     case "set_budget":
@@ -277,7 +277,7 @@ function validateAction(typeValue: unknown, rawPayload: unknown): { type: Action
       break;
     case "recategorize_transactions":
       if (!Array.isArray(payload.transaction_ids) || payload.transaction_ids.length < 1 || payload.transaction_ids.length > 50
-        || !payload.transaction_ids.every(uuid) || !uuid(payload.to_category_id)
+        || !payload.transaction_ids.every(uuid) || new Set(payload.transaction_ids).size !== payload.transaction_ids.length || !uuid(payload.to_category_id)
         || (payload.from_category_id !== undefined && !uuid(payload.from_category_id))) return null;
       break;
   }
@@ -537,8 +537,22 @@ async function getInsights(db: SupabaseClient, userId: string, context: ProfileC
   };
 }
 
+async function assertOwnedActiveIds(
+  db: SupabaseClient, userId: string, table: string, ids: string[], softDelete = true,
+): Promise<boolean> {
+  const uniqueIds = [...new Set(ids)];
+  if (uniqueIds.length === 0) return true;
+  let query: any = (db as any).from(table).select("id").eq("user_id", userId).in("id", uniqueIds);
+  if (softDelete) query = query.is("deleted_at", null);
+  const { data, error } = await query;
+  if (error) throw new MoneyToolError(missingSchema(error) ? "MONEY_MANAGER_NOT_READY" : "MONEY_DATA_READ_FAILED");
+  const found = new Set(Array.isArray(data) ? data.filter(isRecord).map((row) => asString(row.id)) : []);
+  return uniqueIds.every((id) => found.has(id));
+}
+
 async function proposeAction(
-  adminDb: SupabaseClient | null, userId: string, context: ProfileContext, args: Row, now: Date,
+  moneyDb: SupabaseClient, adminDb: SupabaseClient | null,
+  userId: string, context: ProfileContext, args: Row, now: Date,
 ): Promise<Row> {
   if (!adminDb) return errorResult("MONEY_ACTION_WRITE_FAILED", context.asOf, context.currency);
   const validated = validateAction(args.type, args.payload);
@@ -547,11 +561,41 @@ async function proposeAction(
   if (!validated || !title || title.length > 120 || rationale.length > 500) {
     return errorResult("MONEY_ACTION_INVALID", context.asOf, context.currency);
   }
+
+  // Every foreign identifier in a proposed action is verified through the caller's
+  // JWT/RLS client before a service-role pending-row insert is allowed.
+  const payload = { ...validated.payload };
+  const sourceInsightId = typeof payload.source_insight_id === "string" ? payload.source_insight_id : null;
+  delete payload.source_insight_id;
+  const referenceChecks: boolean[] = [];
+  if (validated.type === "add_goal_contribution") {
+    referenceChecks.push(await assertOwnedActiveIds(moneyDb, userId, "money_goals", [asString(payload.goal_id)]));
+    if (typeof payload.account_id === "string") {
+      referenceChecks.push(await assertOwnedActiveIds(moneyDb, userId, "money_accounts", [asString(payload.account_id)]));
+    }
+  }
+  if (validated.type === "mark_subscription_cancelled") {
+    referenceChecks.push(await assertOwnedActiveIds(moneyDb, userId, "money_subscriptions", [asString(payload.subscription_id)]));
+  }
+  if (validated.type === "recategorize_transactions") {
+    referenceChecks.push(await assertOwnedActiveIds(moneyDb, userId, "money_transactions", (payload.transaction_ids as string[])));
+    referenceChecks.push(await assertOwnedActiveIds(moneyDb, userId, "money_categories", [asString(payload.to_category_id)]));
+    if (typeof payload.from_category_id === "string") {
+      referenceChecks.push(await assertOwnedActiveIds(moneyDb, userId, "money_categories", [asString(payload.from_category_id)]));
+    }
+  }
+  if (sourceInsightId) {
+    referenceChecks.push(await assertOwnedActiveIds(moneyDb, userId, "money_insights", [sourceInsightId], false));
+  }
+  if (referenceChecks.some((exists) => !exists)) {
+    return errorResult("MONEY_ACTION_INVALID", context.asOf, context.currency);
+  }
+
   const expiresAt = new Date(now.getTime() + 7 * 86_400_000).toISOString();
   const actionRow = {
     user_id: userId, type: validated.type, title, rationale,
-    payload: validated.payload, status: "pending",
-    source_insight_id: validated.payload.source_insight_id ?? null,
+    payload, status: "pending",
+    source_insight_id: sourceInsightId,
     expires_at: expiresAt,
   };
   const { data, error } = await (adminDb as any).from("money_agent_actions")
@@ -642,7 +686,7 @@ export async function executeMoneyManagerToolCall(args: {
       case "money_get_insights":
         return await getInsights(args.moneyDb, args.userId, context);
       case "money_propose_action":
-        return await proposeAction(args.adminDb ?? null, args.userId, context, args.call.arguments, now);
+        return await proposeAction(args.moneyDb, args.adminDb ?? null, args.userId, context, args.call.arguments, now);
     }
   } catch (error) {
     if (error instanceof MoneyToolError) return errorResult(error.code, requestContext?.asOf, requestContext?.currency);
