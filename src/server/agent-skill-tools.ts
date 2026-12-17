@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAgentSkillAvailability, searchAgentSkills } from "./agent-skill-manager.js";
+import { filterAllowedBlockTypesForRoute } from "./agent-routing.js";
 
 export type AgentSkillToolName = "agent_skill_search" | "agent_skill_load";
 export interface AgentSkillToolCall {
@@ -156,7 +157,10 @@ export function executeAgentSkillToolCall(args: {
     if (Object.keys(args.call.arguments).some((key) => key !== "query") || query.length < 2 || query.length > 120) {
       return { ok: false, code: "INVALID_SKILL_SEARCH_ARGUMENTS", message: "Provide one focused query between 2 and 120 characters." };
     }
-    const staticResults = searchAgentSkills(query, 6, args.currentRoute);
+    const staticResults = searchAgentSkills(query, 6, args.currentRoute).map((skill) => ({
+      ...skill,
+      allowedBlocks: filterAllowedBlockTypesForRoute(args.currentRoute ?? "", skill.allowedBlocks),
+    }));
     const knowledgeResults = (args.knowledgeSkills ?? []).map((skill) => ({
       id: skill.id,
       kind: "knowledge" as const,
@@ -230,7 +234,8 @@ export function executeAgentSkillToolCall(args: {
     ok: true,
     skill: {
       id: skill.id, kind: "capability", name: skill.name, version: skill.version,
-      allowedTools: [...skill.allowedTools], allowedBlocks: [...skill.allowedBlocks],
+      allowedTools: [...skill.allowedTools],
+      allowedBlocks: filterAllowedBlockTypesForRoute(args.currentRoute ?? "", skill.allowedBlocks),
       promptModules: [...skill.promptModules], tokenBudget: skill.tokenBudget,
       instructions: skill.instructions,
     },
