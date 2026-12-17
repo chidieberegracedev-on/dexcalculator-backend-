@@ -104,6 +104,10 @@ test("daily job respects the local two-hour lead, consent, and low-confidence st
     "money_categories", "money_account_balances", "money_goal_progress",
     "money_goals", "money_subscriptions", "money_checkins", "money_goal_contributions",
   ]) db.seed(table);
+  db.seed("money_checkins", {
+    user_id: "00000000-0000-4000-8000-000000000001",
+    answered_at: "2026-12-17T06:00:00.000Z", deleted_at: null,
+  });
   const result = await processDailyMoneyJob({
     db: db as any, now: new Date("2026-12-17T06:00:00Z"), timeBudgetMs: 5000,
   });
