@@ -4,7 +4,7 @@
  * and writes to money_score_snapshots + money_insights. No model calls occur.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { calculateMoneyScore, moneyDateDaysBetween, moneyDateEpoch } from "./money-manager-scoring.js";
+import { calculateMoneyScore, moneyDateDaysBetween, moneyDateEpoch, moneyToMinorUnits } from "./money-manager-scoring.js";
 import { generateMoneyInsights, selectDailyMoneyBrief } from "./money-manager-insights.js";
 
 type Row = Record<string, any>;
@@ -48,7 +48,7 @@ export function buildCategorySpikeInputs(
     if (tx.kind !== "expense" || tx.deleted_at) continue;
     const id = asString(tx.category_id);
     if (!id) continue;
-    const amount = Math.max(0, Math.round(Number(tx.amount) * 100));
+    const amount = Math.max(0, moneyToMinorUnits(String(tx.amount)));
     const day = dateOnly(tx.occurred_on);
     if (!day) continue;
     if (day >= monthStart && day <= asOf) {
@@ -235,8 +235,9 @@ async function readPage(
       const score = calculateMoneyScore(scoreInput);
       const monthStart = item.asOf.slice(0, 8) + "01";
       const monthTx = txRows.filter((row) => asString(row.occurred_on) >= monthStart && asString(row.occurred_on) <= item.asOf);
-      const spentMonth = monthTx.reduce((sum, row) =>
-        row.kind === "expense" ? sum + Math.max(0, Number(row.amount)) : sum, 0);
+      const spentMonthCents = monthTx.reduce((sum, row) =>
+        row.kind === "expense" ? sum + Math.max(0, moneyToMinorUnits(String(row.amount))) : sum, 0);
+      const spentMonth = (spentMonthCents / 100).toFixed(2);
       const lastTransactionOn = txRows.map((row) => dateOnly(row.occurred_on)).filter((v): v is string => Boolean(v))
         .sort().at(-1) ?? null;
       const cushion = score.components.find((component) => component.key === "cushion");
@@ -251,7 +252,7 @@ async function readPage(
           createdOn: dateOnly(row.created_at) ?? item.asOf, status: "active" as const,
         })),
         monthlyBudget: monthBudget,
-        spentMonthToDate: spentMonth.toFixed(2),
+        spentMonthToDate: spentMonth,
         previousBudgetPace: budgetPreviousPace,
         goals: goalProgress.map((row) => ({
           id: asString(row.goal_id), name: asString(row.name),
