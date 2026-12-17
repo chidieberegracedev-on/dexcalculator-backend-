@@ -14,6 +14,11 @@ function bearerToken(req: VercelRequest): string | null {
   return match?.[1]?.trim() || null;
 }
 
+/** Returns the existing bearer token for creating a request-scoped RLS client. Never log or return it. */
+export function getRequestAccessToken(req: VercelRequest): string | null {
+  return bearerToken(req);
+}
+
 export async function verifyRequestUser(
   req: VercelRequest,
 ): Promise<AuthResult> {
