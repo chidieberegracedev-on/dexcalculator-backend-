@@ -91,7 +91,7 @@ export function buildRenderableCatalog(route?: string): string {
     .filter((entry) => entry.blocks.length > 0)
     .map((entry) => {
       const description = tablesEnabled ? entry.skill.description
-        : entry.skill.description.replace(/\\btables?\\b/gi, "structured comparisons");
+        : entry.skill.description.replace(/\btables?\b/gi, "structured comparisons");
       return `- ${entry.skill.id}: ${entry.blocks.join(", ")}. ${description}`;
     });
   return [
