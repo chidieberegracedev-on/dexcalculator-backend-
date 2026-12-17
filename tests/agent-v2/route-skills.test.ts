@@ -23,6 +23,7 @@ test("visual route unlocks diagram and chart without the model searching", () =>
   assert.ok(result.skillIds.includes("visual-output"));
   assert.ok(result.allowedBlockTypes.includes("diagram"));
   assert.ok(result.allowedBlockTypes.includes("chart"));
+  assert.ok(result.allowedBlockTypes.includes("table"), "visual route keeps its table capability");
 });
 
 test("chat unlocks drafts only when the message asks for one", () => {
@@ -41,6 +42,7 @@ test("calc route unlocks the calculator skill only when the device supports it",
   const ready = plan("calc", "what is 6 dollars in naira", CALC_TOOLS, ["availableCalculatorIds"]);
   assert.ok(ready.skillIds.includes("calculator-workflows"));
   assert.ok(ready.allowedBlockTypes.includes("calculation_card"));
+  assert.ok(!ready.allowedBlockTypes.includes("table"), "calculator route must not expose table blocks");
   const notReady = plan("calc", "what is 6 dollars in naira", [], []);
   assert.deepEqual(notReady.skillIds, []);
 });
