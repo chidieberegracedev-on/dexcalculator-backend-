@@ -271,7 +271,7 @@ async function getSummary(
 ): Promise<Row> {
   const range = periodRange(period, context.asOf);
   const monthRange = { start: context.asOf.slice(0, 8) + "01", end: context.asOf };
-  const [transactions, monthTransactions, categories, balances, goals, subscriptions, snapshots] = await Promise.all([
+  const [transactions, monthTransactions, categories, balances, goals, goalMetadata, subscriptions, snapshots] = await Promise.all([
     selectRows(db, "money_transactions", "amount,kind,occurred_on,category_id", userId,
       { notDeleted: true, start: range.start, end: range.end, order: "occurred_on", descending: true, limit: 5000 }),
     selectRows(db, "money_transactions", "amount,kind,occurred_on", userId,
@@ -282,6 +282,8 @@ async function getSummary(
       { order: "name", limit: 200 }),
     selectRows(db, "money_goal_progress", "goal_id,name,target_amount,target_date,saved_amount,progress", userId,
       { order: "name", limit: 200 }),
+    selectRows(db, "money_goals", "id,created_at", userId,
+      { notDeleted: true, limit: 200 }),
     selectRows(db, "money_subscriptions", "amount,cycle,last_used_on,created_at,status", userId,
       { notDeleted: true, status: "active", limit: 500 }),
     selectRows(db, "money_score_snapshots", "as_of,score,confidence,components,ruleset_version", userId,
@@ -319,13 +321,27 @@ async function getSummary(
   const expectedBudgetCents = budgetCents === null ? null : budgetCents * day / monthDays;
   const pace = expectedBudgetCents === null ? null : expectedBudgetCents === 0
     ? (monthSpentCents === 0 ? 0 : null) : monthSpentCents / expectedBudgetCents;
-  const goalSummary = goals.map((goal) => ({
-    goal_id: goal.goal_id, name: goal.name, target_amount: Number(goal.target_amount),
-    saved_amount: Number(goal.saved_amount), progress: Number(goal.progress),
-    target_date: goal.target_date ?? null,
-    status: Number(goal.progress) >= 1 ? "completed"
-      : goal.target_date && asString(goal.target_date) < context.asOf ? "past_target" : "in_progress",
-  }));
+  const goalCreatedById = new Map(goalMetadata.map((row) => [asString(row.id), dayFromTimestamp(row.created_at)]));
+  const goalSummary = goals.map((goal) => {
+    const progress = Number(goal.progress);
+    const targetDate = goal.target_date ? asString(goal.target_date) : null;
+    const createdOn = goalCreatedById.get(asString(goal.goal_id));
+    let expectedProgress: number | null = null;
+    if (targetDate && createdOn && validDate(targetDate) && validDate(createdOn)) {
+      const totalDays = moneyDateDaysBetween(createdOn, targetDate);
+      const elapsedDays = moneyDateDaysBetween(createdOn, context.asOf);
+      expectedProgress = totalDays > 0 ? Math.max(0, Math.min(1, elapsedDays / totalDays)) : (context.asOf >= targetDate ? 1 : 0);
+    }
+    const status = progress >= 1 ? "completed"
+      : targetDate && targetDate < context.asOf ? "past_target"
+        : expectedProgress !== null && progress < expectedProgress ? "behind" : "on_track";
+    return {
+      goal_id: goal.goal_id, name: goal.name, target_amount: Number(goal.target_amount),
+      saved_amount: Number(goal.saved_amount), progress,
+      target_date: targetDate, expected_progress: expectedProgress, pace_status: status,
+      status: progress >= 1 ? "completed" : status,
+    };
+  });
   let monthlySubCents = 0;
   let flaggedYearlyCents = 0;
   for (const subscription of subscriptions) {
