@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createAgentRoutePlan } from "../../src/server/agent-routing.js";
 import {
-  autoActivateRouteSkills, getAgentSkillPackage, searchAgentSkills,
+  autoActivateRouteSkills, collectAvailableSkillContextIds, getAgentSkillPackage, searchAgentSkills,
 } from "../../src/server/agent-skill-manager.js";
 
 test("Money Coach is discoverable for personal money questions on every supported route", () => {
@@ -22,6 +22,23 @@ test("Money Coach auto-activates on personal finance chat without granting Andro
   const next = autoActivateRouteSkills(plan, {
     message: "Where is my money going? Review my spending.",
     availableToolIds: [], availableContextIds: [],
+  });
+  assert.ok(next.skillIds.includes("money-coach"));
+  assert.deepEqual(next.toolIds, []);
+});
+
+
+test("Money Coach is active even for ordinary questions inside the Money Manager screen", () => {
+  const availableContextIds = collectAvailableSkillContextIds({
+    clientContext: { currentRoute: "money_manager" },
+  });
+  assert.ok(availableContextIds.includes("moneyManager"));
+  const plan = createAgentRoutePlan({
+    route: "chat", message: "Hello",
+    availableToolIds: [], availableContextIds,
+  });
+  const next = autoActivateRouteSkills(plan, {
+    message: "Hello", availableToolIds: [], availableContextIds,
   });
   assert.ok(next.skillIds.includes("money-coach"));
   assert.deepEqual(next.toolIds, []);
