@@ -68,7 +68,7 @@ test("conversational token budgets increase without changing the established mod
   const plan = routePlan("plan");
 
   assert.equal(chat.maxOutputTokens, 6000);
-  assert.equal(calc.maxOutputTokens, 4500);
+  assert.equal(calc.maxOutputTokens, 15000);
   assert.equal(plan.maxOutputTokens, 7000);
   assert.equal(chat.modelTier, "fast");
   assert.equal(calc.modelTier, "fast");
