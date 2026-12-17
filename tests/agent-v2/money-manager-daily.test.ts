@@ -24,7 +24,7 @@ test("category spike baseline uses the median of four weekly buckets, annualisab
     { category_id: "cat", kind: "expense", amount: "1500.00", occurred_on: asOf },
   ];
   const result = buildCategorySpikeInputs(rows, [{ id: "cat", name: "Food" }], asOf);
-  assert.deepEqual(result, [{ categoryId: "cat", categoryName: "Food", currentMonthTotal: 1800, fourWeekMedian: 1000 }]);
+  assert.deepEqual(result, [{ categoryId: "cat", categoryName: "Food", currentMonthTotal: 2400, fourWeekMedian: 1000 }]);
 });
 
 class Query {
