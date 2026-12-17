@@ -102,6 +102,30 @@ To disable the job:
 select cron.unschedule('dexcalc-money-daily-hourly');
 ~~~
 
+## Resolve pending proposals
+
+The Android app reads its own pending money_agent_actions rows through Supabase. The live project grants authenticated users SELECT but not table-level UPDATE, so after the app applies or rejects a proposal through its normal Room/repository flow, it reports the outcome to:
+
+POST /api/v1/money/actions/resolve
+
+This endpoint requires the user's normal Bearer session, verifies ownership with the request-scoped JWT/RLS client, then uses the backend service client to update only that user's still-pending action row. It accepts resolution values applied, rejected, or failed. An applied resolution must include the app's successful repository result (maximum 4 KB). Expired proposals are marked expired and cannot be applied. No ledger data is written by this endpoint; the app remains responsible for the actual local change and subsequent sync.
+
+Example request body:
+
+~~~json
+{
+  "actionId": "ACTION_UUID_FROM_SYNC",
+  "resolution": "applied",
+  "result": {
+    "success": true,
+    "repository": "money-goals",
+    "entityId": "GOAL_UUID"
+  }
+}
+~~~
+
+For a rejected action, send resolution: rejected. For a local repository failure, send resolution: failed and a short result object describing the failure. The endpoint does not accept arbitrary updates to the action payload, user_id or proposal status.
+
 ## Endpoint request/response
 
 Manual invocation is a real processing run, not a dry run:
