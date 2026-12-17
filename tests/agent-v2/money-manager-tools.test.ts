@@ -236,6 +236,36 @@ test("Money Manager insights are unexpired, severity-ranked, and capped at three
   assert.equal(result.insights.some((item: any) => item.id === "i-expired"), false);
 });
 
+
+test("money_propose_action rejects another user's goal or account reference", async () => {
+  const readDb = userDb("full");
+  const writeDb = new FakeDb().seed("money_agent_actions");
+  const result: any = await run(readDb, call("money_propose_action", {
+    type: "add_goal_contribution", title: "Add to savings", rationale: "You asked to add money.",
+    payload: {
+      goal_id: "22222222-2222-4222-8222-222222222222", account_id: null,
+      amount: 25, occurred_on: "2026-12-17",
+    },
+  }), writeDb);
+  assert.equal(result.code, "MONEY_ACTION_INVALID");
+  assert.equal(writeDb.tables.get("money_agent_actions")?.length, 0);
+});
+
+test("money_propose_action verifies same-user references before saving a contribution", async () => {
+  const readDb = userDb("full");
+  const writeDb = new FakeDb().seed("money_agent_actions");
+  const result: any = await run(readDb, call("money_propose_action", {
+    type: "add_goal_contribution", title: "Add to savings", rationale: "You asked to add money.",
+    payload: {
+      goal_id: "goal-a", account_id: "acc-a",
+      amount: 25, occurred_on: "2026-12-17",
+    },
+  }), writeDb);
+  // The fixture IDs are descriptive strings, not UUIDs, so they must be rejected before writes.
+  assert.equal(result.code, "MONEY_ACTION_INVALID");
+  assert.equal(writeDb.tables.get("money_agent_actions")?.length, 0);
+});
+
 test("missing schema fails closed with a readiness result", async () => {
   const db = new FakeDb();
   db.failTables.add("money_profiles");
