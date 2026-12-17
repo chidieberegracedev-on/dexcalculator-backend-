@@ -496,7 +496,20 @@ async function getInsights(db: SupabaseClient, userId: string, context: ProfileC
   const rows = await selectRows(db, "money_insights",
     "id,kind,severity,title,body,data,impact_amount,dedupe_key,generated_for,expires_at,status",
     userId, { statuses: ["new", "seen"], order: "generated_for", descending: true, limit: 200 });
-  const pending = rows.filter((row) => row.status === "new" || row.status === "seen");
+  const now = Date.now();
+  const severityRank: Record<string, number> = { warning: 4, celebrate: 3, tip: 2, info: 1 };
+  const pending = rows
+    .filter((row) => {
+      if (row.status !== "new" && row.status !== "seen") return false;
+      if (typeof row.expires_at !== "string") return true;
+      const expiry = Date.parse(row.expires_at);
+      return !Number.isFinite(expiry) || expiry > now;
+    })
+    .sort((a, b) =>
+      (severityRank[asString(b.severity)] ?? 0) - (severityRank[asString(a.severity)] ?? 0)
+      || Number(b.impact_amount ?? 0) - Number(a.impact_amount ?? 0)
+      || asString(a.dedupe_key).localeCompare(asString(b.dedupe_key)))
+    .slice(0, 3);
   return {
     ok: true, asOf: context.asOf, currency: context.currency, access: context.access,
     insights: pending, count: pending.length, untrusted: true,
