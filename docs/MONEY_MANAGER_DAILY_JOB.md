@@ -33,14 +33,20 @@ The current DexCalc project has Postgres 17.12, but pg_cron and pg_net are not i
 
 ~~~sql
 create extension if not exists pg_cron with schema pg_catalog;
-create extension if not exists pg_net;
+grant usage on schema cron to postgres;
+grant all privileges on all tables in schema cron to postgres;
+
+create schema if not exists extensions;
+create extension if not exists pg_net with schema extensions;
 ~~~
 
-pg_net is currently documented by Supabase as beta; confirm the current extension behavior before a production enablement.
+Supabase currently documents pg_net as beta and recommends installing it in the extensions schema rather than public. Its API signatures may change; re-check the current documentation before production enablement.
 
 ## Schedule the hourly request (not yet run)
 
-This invokes the endpoint hourly. The processor checks each user's timezone and processes that user's local day only when the local hour is exactly two hours before brief_local_hour. It scans profiles in pages of 100 and stops at a 45-second processing budget. If hasMore is returned, use the returned nextCursor to continue the same run through an orchestrator; the cron trigger itself does not store that cursor.
+This invokes the endpoint hourly. The processor checks each user's timezone and processes that user's local day only when the local hour is exactly two hours before brief_local_hour. Each invocation scans profile pages of 100 and uses a maximum 25-second processing budget inside the configured 60-second Vercel function duration.
+
+When more profiles remain, the endpoint uses Vercel waitUntil to invoke the next page with the returned cursor, the same batch size and budget, and an incremented continuationDepth. The chain is bounded at 50 continuation invocations. Set DEXCALC_BACKEND_URL to the public production origin if you use a custom domain; otherwise the route uses Vercel's VERCEL_URL deployment origin. The response field continuationScheduled means the next HTTP request was queued as a background task, not that the entire chain has finished. If no origin is available, the chain fails, or continuationLimitReached is true, use nextCursor to resume manually. Vercel waitUntil work shares the function's maximum duration, which is why each batch has a shorter budget.
 
 ~~~sql
 select cron.schedule(
@@ -63,7 +69,7 @@ select cron.schedule(
     ),
     body := jsonb_build_object(
       'batchSize', 100,
-      'timeBudgetMs', 45000
+      'timeBudgetMs', 25000
     ),
     timeout_milliseconds := 55000
   ) as request_id;
@@ -107,7 +113,7 @@ curl -X POST "$DEXCALC_BACKEND_URL/api/v1/money/jobs/daily" \\
   -d '{"batchSize":100,"timeBudgetMs":45000}'
 ~~~
 
-The JSON response reports processed, skipped, failed, number of scanned batches, elapsed time, and whether continuation is available. Supply cursor from nextCursor in the next request to continue after a time-budget boundary.
+The JSON response reports processed, skipped, failed, number of scanned profile pages, elapsed time, hasMore, nextCursor, continuationScheduled, and (if applicable) continuationLimitReached. For a one-off manual run, poll the job logs; for a partial run, supply cursor from nextCursor and increment continuationDepth until all profiles are scanned or the bounded depth is reached.
 
 ## Determinism and idempotency
 
