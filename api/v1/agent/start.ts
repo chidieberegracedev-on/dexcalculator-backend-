@@ -542,6 +542,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     const result = await processInteraction({
       db: context.db,
+      moneyDb: context.moneyDb,
       interaction,
       runId,
       threadId: thread.id,
