@@ -180,7 +180,7 @@ async function readPage(
     readRows(db, "money_goal_contributions", "user_id,occurred_on,updated_at,deleted_at", userIds, minStart, maxEnd, 10_000),
   ]);
 
-  const snapshotKeys = new Set(existingSnapshots.map((row) => asString(row.user_id) + ":" + asString(row.as_of).slice(0, 10)));
+  const snapshotKeys = new Set((existingSnapshots as Row[]).map((row: Row) => asString(row.user_id) + ":" + asString(row.as_of).slice(0, 10)));
   const txByUser = groupByUser(transactions);
   const catsByUser = groupByUser(categories);
   const balancesByUser = groupByUser(accountBalances);
