@@ -28,11 +28,13 @@ test("specialist route plans start with base renderers and keep skills unloaded"
   });
   assert.deepEqual(calc.skillIds, []);
   assert.ok(!calc.allowedBlockTypes.includes("calculation_card"));
+  assert.ok(!calc.allowedBlockTypes.includes("table"), "table blocks are suspended on calc");
   assert.deepEqual(calc.toolIds, []);
 
   const visual = createAgentRoutePlan({ route: "visual", message: "Draw a flowchart", availableToolIds: [] });
   assert.deepEqual(visual.skillIds, []);
   assert.ok(!visual.allowedBlockTypes.includes("diagram"));
+  assert.ok(visual.allowedBlockTypes.includes("table"), "table remains enabled outside calc");
 
   const missingCalcContext = createAgentRoutePlan({
     route: "calc", message: "Calculate interest",
@@ -61,6 +63,7 @@ test("base route prompt omits specialist renderer instructions until a skill is 
   assert.match(basePrompt, /HOW TO COMMUNICATE/);
   assert.doesNotMatch(basePrompt, /INTERACTIVE CALCULATOR:/);
   assert.doesNotMatch(basePrompt, /CALCULATION CARD:/);
+  assert.match(basePrompt, /table blocks are suspended on this route/i);
 
   const skill = getAgentSkillPackage("calculator-workflows");
   assert.ok(skill);
@@ -68,6 +71,7 @@ test("base route prompt omits specialist renderer instructions until a skill is 
   const activePrompt = buildAgentV2Instructions(active);
   assert.match(activePrompt, /INTERACTIVE CALCULATOR:/);
   assert.match(activePrompt, /CALCULATION CARD:/);
+  assert.match(activePrompt, /TEMPORARY CALCULATOR FORMATTING TEST/);
   assert.doesNotMatch(activePrompt, /The initial response schema permits only/);
 });
 
@@ -94,6 +98,7 @@ test("loading calculator-workflows adds only its supported blocks and intent-aut
   assert.ok(active.skillIds.includes("calculator-workflows"));
   assert.ok(active.allowedBlockTypes.includes("interactive_calculator"));
   assert.ok(active.allowedBlockTypes.includes("calculation_card"));
+  assert.ok(!active.allowedBlockTypes.includes("table"), "calculator skill cannot re-enable tables");
   assert.ok(active.toolIds.includes("calc.list"));
   assert.ok(active.toolIds.includes("calc.get_schema"));
   assert.ok(active.toolIds.includes("calc.run"));
@@ -104,11 +109,12 @@ test("loading calculator-workflows adds only its supported blocks and intent-aut
   const schema = createRouteResponseSchema(
     AGENT_STRUCTURED_RESPONSE_SCHEMA as Record<string, any>,
     active.route,
-    active.allowedBlockTypes,
+    [...active.allowedBlockTypes, "table"],
   ) as any;
   const enabledTypes = schema.properties.blocks.items.anyOf.map((item: any) => item.properties.type.enum[0]);
   assert.ok(enabledTypes.includes("interactive_calculator"));
   assert.ok(enabledTypes.includes("calculation_card"));
+  assert.ok(!enabledTypes.includes("table"), "route schema must reject tables even if a caller attempts to re-enable them");
   assert.ok(!enabledTypes.includes("website"));
 });
 

@@ -10,6 +10,7 @@ import { AGENT_SKILL_PACKAGES } from "../../src/server/agent-skills.generated.js
 import { buildAgentV2Instructions } from "../../src/server/agent-prompts.js";
 import { isEmptyBlock, repairResponseBlocks } from "../../src/server/agent-response-repair.js";
 import { validateAgentResponse } from "../../src/server/agent-response-validator.js";
+import { executeAgentSkillToolCall } from "../../src/server/agent-skill-tools.js";
 
 const CALC_TOOLS = ["calc.list", "calc.get_schema", "calc.run"];
 
@@ -23,6 +24,7 @@ test("visual route unlocks diagram and chart without the model searching", () =>
   assert.ok(result.skillIds.includes("visual-output"));
   assert.ok(result.allowedBlockTypes.includes("diagram"));
   assert.ok(result.allowedBlockTypes.includes("chart"));
+  assert.ok(result.allowedBlockTypes.includes("table"), "visual route keeps its table capability");
 });
 
 test("chat unlocks drafts only when the message asks for one", () => {
@@ -41,8 +43,25 @@ test("calc route unlocks the calculator skill only when the device supports it",
   const ready = plan("calc", "what is 6 dollars in naira", CALC_TOOLS, ["availableCalculatorIds"]);
   assert.ok(ready.skillIds.includes("calculator-workflows"));
   assert.ok(ready.allowedBlockTypes.includes("calculation_card"));
+  assert.ok(!ready.allowedBlockTypes.includes("table"), "calculator route must not expose table blocks");
   const notReady = plan("calc", "what is 6 dollars in naira", [], []);
   assert.deepEqual(notReady.skillIds, []);
+});
+
+test("calculator-route skill loads do not advertise table blocks", () => {
+  const result = executeAgentSkillToolCall({
+    call: {
+      callId: "load-visual-output",
+      name: "agent_skill_load",
+      arguments: { skill_id: "visual-output" },
+    },
+    availableToolIds: CALC_TOOLS,
+    availableContextIds: ["availableCalculatorIds"],
+    currentRoute: "calc",
+  });
+  const skill = result.skill as { allowedBlocks?: string[] } | undefined;
+  assert.ok(skill);
+  assert.ok(!skill.allowedBlocks?.includes("table"));
 });
 
 test("other specialist routes load their own skill", () => {

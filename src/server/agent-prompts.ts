@@ -80,17 +80,25 @@ const CITATION_RULES = [
  * A short, always-current list of every card the app can show and how to unlock it.
  * Built from the skill registry so it cannot go stale when skills are added.
  */
-export function buildRenderableCatalog(): string {
+export function buildRenderableCatalog(route?: string): string {
+  const tablesEnabled = route !== "calc";
   const specialist = AGENT_SKILL_PACKAGES
     .map((skill) => ({
       skill,
-      blocks: skill.allowedBlocks.filter((block) => !BASIC_BLOCK_TYPES.has(block) && SCHEMA_TEXT.includes(`"${block}"`)),
+      blocks: skill.allowedBlocks.filter((block) => (tablesEnabled || block !== "table")
+        && !BASIC_BLOCK_TYPES.has(block) && SCHEMA_TEXT.includes(`"${block}"`)),
     }))
     .filter((entry) => entry.blocks.length > 0)
-    .map((entry) => `- ${entry.skill.id}: ${entry.blocks.join(", ")}. ${entry.skill.description}`);
+    .map((entry) => {
+      const description = tablesEnabled ? entry.skill.description
+        : entry.skill.description.replace(/\btables?\b/gi, "structured comparisons");
+      return `- ${entry.skill.id}: ${entry.blocks.join(", ")}. ${description}`;
+    });
   return [
     "RENDERABLE CATALOG (everything you can show in this app, all yours to combine freely):",
-    "Core forms: heading, paragraph (Markdown prose), list (structured cards), table, code (syntax-highlighted source), citation (sources), copy_card (copyable text), partial_result, error_card.",
+    tablesEnabled
+      ? "Core forms: heading, paragraph (Markdown prose), list (structured cards), table, code (syntax-highlighted source), citation (sources), copy_card (copyable text), partial_result, error_card."
+      : "Core forms: heading, paragraph (Markdown prose), list (structured cards), code (syntax-highlighted source), citation (sources), copy_card (copyable text), partial_result, error_card.",
     "Richer forms, active through skills (communication skills are already on; the others load with agent_skill_load):",
     ...specialist,
     "Live web: when agent_web_search is available you can look things up. Anything current, changeable or uncertain (prices, rates, laws, news, records such as the tallest building, who holds a position) deserves a search in your first step, with several searches and page reads at once when the question has several parts. Then cite what you used. Do not state such facts from memory when you can check.",
@@ -116,15 +124,27 @@ const COMMUNICATION_GUIDE = [
 
 function buildBaseRenderingModule(plan: AgentRoutePlan): string {
   const specialist = plan.allowedBlockTypes.filter((type) => !BASIC_BLOCK_TYPES.has(type));
+  const communicationGuide = plan.route === "calc"
+    ? COMMUNICATION_GUIDE.replace(
+      "- A table puts two things side by side, attribute against attribute, for a reader who needs to compare across. It earns its place when the content is a comparison of that kind. When the content is a collection, a summary, an explanation or a set of capabilities, another form reads better.",
+      "- Table blocks are temporarily suspended for calculator requests. Use prose, headings, bullets, metrics or charts to explain and compare information.",
+    )
+    : COMMUNICATION_GUIDE;
+  const baseRules = plan.route === "calc"
+    ? REST_OF_BASE_RULES.replace(
+      "Choose a table when the content is a side-by-side comparison, and",
+      "For comparisons, use prose, bullets, metrics or charts, and",
+    )
+    : REST_OF_BASE_RULES;
   const intro = [
-    COMMUNICATION_GUIDE,
+    communicationGuide,
     specialist.length
       ? `Forms active for this request: ${specialist.join(", ")}. Use whichever of them, together with the core forms, serves the reader best.`
       : "Specialist forms (calculation, chart, diagram, plan, schedule, draft, recipe, map, document, download and others) are available through skills: call agent_skill_search with what the person needs, then agent_skill_load for each skill that applies.",
     CITATION_RULES,
-    buildRenderableCatalog(),
+    buildRenderableCatalog(plan.route),
   ];
-  return [...intro, REST_OF_BASE_RULES].join("\n");
+  return [...intro, baseRules].join("\n");
 }
 
 const REST_OF_BASE_RULES = [
@@ -180,5 +200,10 @@ export function buildAgentV2Instructions(
   if (blocks.has("website") || blocks.has("download") || blocks.has("bundle")) modules.push(ARTIFACT_MODULE);
   if (blocks.has("document_summary")) modules.push(DOCUMENT_MODULE);
   modules.push(...buildActiveSkillInstructions(plan.skillIds));
+  if (plan.route === "calc") {
+    modules.push(
+      "TEMPORARY CALCULATOR FORMATTING TEST: table blocks are suspended on this route. Do not emit or request a table block, even for side-by-side comparisons, historical schedules or assumptions registers. Present narrative analysis in paragraphs with Markdown headings and bullets. Use metrics for headline figures and charts only when they make a numeric trend easier to understand. Keep every explanation readable as ordinary prose.",
+    );
+  }
   return modules.join("\n\n");
 }

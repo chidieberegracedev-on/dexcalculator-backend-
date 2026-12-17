@@ -43,9 +43,17 @@ const BASE_RENDER_BLOCK_TYPES = [
   "heading", "paragraph", "list", "table", "code", "citation", "copy_card",
 ] as const;
 
+// Tables are temporarily suspended on calculator requests while response structure is tested.
+export function filterAllowedBlockTypesForRoute(route: string, blockTypes: readonly string[]): string[] {
+  const excluded = route === "calc" ? new Set(["table"]) : new Set<string>();
+  return [...new Set(blockTypes)].filter((type) => !excluded.has(type));
+}
+
+const CALC_BASE_RENDER_BLOCK_TYPES = filterAllowedBlockTypesForRoute("calc", BASE_RENDER_BLOCK_TYPES);
+
 export const ROUTE_BLOCK_TYPES: Record<AgentRoute, readonly string[]> = {
   chat: BASE_RENDER_BLOCK_TYPES,
-  calc: BASE_RENDER_BLOCK_TYPES,
+  calc: CALC_BASE_RENDER_BLOCK_TYPES,
   plan: BASE_RENDER_BLOCK_TYPES,
   schedule: BASE_RENDER_BLOCK_TYPES,
   document: BASE_RENDER_BLOCK_TYPES,
@@ -213,7 +221,10 @@ export function activateAgentSkillInRoutePlan(
     skillVersions: { ...(plan.skillVersions ?? {}), [skill.id]: skill.version },
     skillActivationReasons: { ...(plan.skillActivationReasons ?? {}), [skill.id]: reason },
     toolIds: [...new Set([...plan.toolIds, ...skillTools])],
-    allowedBlockTypes: [...new Set([...plan.allowedBlockTypes, ...skill.allowedBlocks])],
+    allowedBlockTypes: filterAllowedBlockTypesForRoute(
+      plan.route,
+      [...new Set([...plan.allowedBlockTypes, ...skill.allowedBlocks])],
+    ),
   };
 }
 
@@ -322,7 +333,10 @@ export function createRouteResponseSchema<T extends Record<string, any>>(baseSch
   const schema = JSON.parse(JSON.stringify(baseSchema)) as T;
   const variants = (schema as any).properties?.blocks?.items?.anyOf;
   if (!Array.isArray(variants)) throw new Error("AGENT_RESPONSE_SCHEMA_BLOCK_UNION_MISSING");
-  const allowed = new Set([...(allowedBlockTypes ?? ROUTE_BLOCK_TYPES[route]), ...UNIVERSAL_BLOCKS]);
+  const allowed = new Set(filterAllowedBlockTypesForRoute(
+    route,
+    [...(allowedBlockTypes ?? ROUTE_BLOCK_TYPES[route]), ...UNIVERSAL_BLOCKS],
+  ));
   (schema as any).properties.blocks.items.anyOf = variants.filter((variant: any) => {
     const type = variant?.properties?.type?.enum;
     return Array.isArray(type) && typeof type[0] === "string" && allowed.has(type[0]);
